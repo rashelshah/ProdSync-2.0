@@ -25,10 +25,9 @@ function requireProjectId(req: Request) {
 
 function resolveScope(req: Request) {
   return resolveReportsScope({
-    authRole: req.authUser?.role,
     membershipRole: req.projectAccess?.membershipRole,
     projectRole: req.projectAccess?.projectRole,
-    department: req.projectAccess?.department ?? req.authUser?.department,
+    department: req.projectAccess?.department,
     isOwner: req.projectAccess?.isOwner,
   })
 }

@@ -1,11 +1,8 @@
 import type { Request } from 'express'
+import { hasModule } from './projectRoles'
 
 function normalize(value?: string | null) {
   return value?.trim().toUpperCase().replace(/[\s-]+/g, '_') ?? null
-}
-
-function authRole(req: Request) {
-  return normalize(req.authUser?.role)
 }
 
 function membershipRole(req: Request) {
@@ -13,18 +10,16 @@ function membershipRole(req: Request) {
 }
 
 function projectRole(req: Request) {
-  return normalize(req.projectAccess?.projectRole ?? req.authUser?.projectRoleTitle)
+  return normalize(req.projectAccess?.projectRole)
 }
 
 function department(req: Request) {
-  return normalize(req.projectAccess?.department ?? req.authUser?.department)
+  return normalize(req.projectAccess?.department)
 }
 
 export function isProducerRequest(req: Request) {
   return Boolean(
     req.projectAccess?.isOwner
-      || authRole(req) === 'EP'
-      || authRole(req) === 'LINE_PRODUCER'
       || membershipRole(req) === 'EP'
       || membershipRole(req) === 'LINE_PRODUCER'
       || projectRole(req) === 'EXECUTIVE_PRODUCER'
@@ -34,16 +29,7 @@ export function isProducerRequest(req: Request) {
 }
 
 export function canAccessCameraModule(req: Request) {
-  return Boolean(
-    isProducerRequest(req)
-      || projectRole(req) === 'DOP'
-      || projectRole(req) === '1ST_AC'
-      || projectRole(req) === 'CAMERA_OPERATOR'
-      || projectRole(req) === 'DATA_WRANGLER'
-      || authRole(req) === 'DATA_WRANGLER'
-      || department(req) === 'CAMERA'
-      || department(req) === 'POST',
-  )
+  return hasModule(req, 'camera')
 }
 
 export function canManageCameraWishlist(req: Request) {
@@ -82,12 +68,7 @@ export function resolveCameraApprovalStage(req: Request) {
 }
 
 export function canAccessArtModule(req: Request) {
-  return Boolean(
-    isProducerRequest(req)
-      || projectRole(req) === 'ART_DIRECTOR'
-      || projectRole(req) === 'ART_ASSISTANT'
-      || department(req) === 'ART',
-  )
+  return hasModule(req, 'expenses')
 }
 
 export function canCreateArtExpense(req: Request) {
@@ -123,21 +104,11 @@ export function canViewArtBudget(req: Request) {
 }
 
 export function canAccessWardrobeModule(req: Request) {
-  return Boolean(
-    isProducerRequest(req)
-      || projectRole(req) === 'COSTUME_SUPERVISOR'
-      || projectRole(req) === 'WARDROBE_STYLIST'
-      || department(req) === 'WARDROBE',
-  )
+  return hasModule(req, 'wardrobe')
 }
 
 export function canAccessActorsModule(req: Request) {
-  return Boolean(
-    isProducerRequest(req)
-      || projectRole(req) === 'ACTOR_COORDINATOR'
-      || projectRole(req) === 'JUNIOR_ARTIST_COORDINATOR'
-      || department(req) === 'ACTORS',
-  )
+  return hasModule(req, 'actors')
 }
 
 export function canManageActorsModule(req: Request) {

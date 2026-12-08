@@ -1,37 +1,10 @@
 import { Router } from 'express'
-import { z } from 'zod'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { authMiddleware } from '../../middleware/auth.middleware'
-import { completeGoogleOnboarding, syncGoogleLogin, type AuthenticatedUserContext } from '../../services/auth.service'
+import { syncGoogleLogin, type AuthenticatedUserContext } from '../../services/auth.service'
 import { HttpError } from '../../utils/httpError'
 
 export const authRouter = Router()
-
-const googleOnboardingSchema = z.object({
-  departmentId: z.enum(['camera', 'art', 'transport', 'production', 'wardrobe', 'post', 'actors']),
-  projectRoleTitle: z.enum([
-    'Executive Producer',
-    'Line Producer',
-    'Production Manager',
-    'Production Coordinator',
-    '1st AD',
-    'DOP',
-    '1st AC',
-    'Camera Operator',
-    'Art Director',
-    'Art Assistant',
-    'Transport Captain',
-    'Driver',
-    'Editor',
-    'Colorist',
-    'Costume Supervisor',
-    'Wardrobe Stylist',
-    'Actor Coordinator',
-    'Junior Artist Coordinator',
-    'Crew Member',
-    'Data Wrangler',
-  ]),
-})
 
 function getBearerToken(headerValue?: string) {
   if (!headerValue?.startsWith('Bearer ')) {
@@ -47,9 +20,6 @@ function serializeAuthUser(user: AuthenticatedUserContext) {
     authUserId: user.authUserId,
     email: user.email,
     fullName: user.fullName,
-    role: user.role,
-    department: user.department,
-    projectRoleTitle: user.projectRoleTitle,
     avatarUrl: user.avatarUrl,
     authProvider: user.authProvider,
     isGoogleLinked: user.isGoogleLinked,
@@ -63,7 +33,6 @@ authRouter.get(
   asyncHandler(async (req, res) => {
     res.json({
       user: serializeAuthUser(req.authUser!),
-      needsOnboarding: req.authUser?.needsOnboarding ?? false,
       sessionProvider: req.authUser?.sessionProvider ?? null,
     })
   }),
@@ -82,28 +51,6 @@ authRouter.post(
 
     res.json({
       user: serializeAuthUser(refreshedUser),
-      needsOnboarding: refreshedUser.needsOnboarding,
-      isNewUser: refreshedUser.needsOnboarding,
-      sessionProvider: refreshedUser.sessionProvider,
-    })
-  }),
-)
-
-authRouter.post(
-  '/google-onboarding',
-  authMiddleware,
-  asyncHandler(async (req, res) => {
-    if (!req.authUser) {
-      throw new HttpError(401, 'Authenticated user context is missing.')
-    }
-
-    const payload = googleOnboardingSchema.parse(req.body)
-    const accessToken = getBearerToken(req.headers.authorization)
-    const refreshedUser = await completeGoogleOnboarding(req.authUser, payload, accessToken ?? undefined)
-
-    res.json({
-      user: serializeAuthUser(refreshedUser),
-      needsOnboarding: refreshedUser.needsOnboarding,
       sessionProvider: refreshedUser.sessionProvider,
     })
   }),

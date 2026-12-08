@@ -14,18 +14,19 @@ import {
   updateAllocationController,
   updateHotelController,
 } from './accommodation.controller'
+import { requireModule } from '../../utils/projectRoles'
 
 export const accommodationRouter = Router()
 
-accommodationRouter.get('/hotels', authMiddleware, projectAccessMiddleware, asyncHandler(getHotelsController))
-accommodationRouter.post('/hotels', authMiddleware, projectAccessMiddleware, asyncHandler(createHotelController))
-accommodationRouter.patch('/hotels/:id', authMiddleware, projectAccessMiddleware, asyncHandler(updateHotelController))
+accommodationRouter.get('/hotels', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(getHotelsController))
+accommodationRouter.post('/hotels', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(createHotelController))
+accommodationRouter.patch('/hotels/:id', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(updateHotelController))
 
-accommodationRouter.get('/allocations', authMiddleware, projectAccessMiddleware, asyncHandler(getAllocationsController))
-accommodationRouter.post('/allocations', authMiddleware, projectAccessMiddleware, asyncHandler(createAllocationController))
-accommodationRouter.patch('/allocations/:id', authMiddleware, projectAccessMiddleware, asyncHandler(updateAllocationController))
-accommodationRouter.delete('/allocations/:id', authMiddleware, projectAccessMiddleware, asyncHandler(deleteAllocationController))
+accommodationRouter.get('/allocations', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(getAllocationsController))
+accommodationRouter.post('/allocations', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(createAllocationController))
+accommodationRouter.patch('/allocations/:id', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(updateAllocationController))
+accommodationRouter.delete('/allocations/:id', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(deleteAllocationController))
 
-accommodationRouter.get('/reminders', authMiddleware, projectAccessMiddleware, asyncHandler(getRemindersController))
-accommodationRouter.get('/travel-sync', authMiddleware, projectAccessMiddleware, asyncHandler(getTravelSyncController))
-accommodationRouter.get('/alerts', authMiddleware, projectAccessMiddleware, asyncHandler(getAccommodationAlertsController))
+accommodationRouter.get('/reminders', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(getRemindersController))
+accommodationRouter.get('/travel-sync', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(getTravelSyncController))
+accommodationRouter.get('/alerts', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(getAccommodationAlertsController))

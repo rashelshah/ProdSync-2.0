@@ -86,7 +86,7 @@ export async function listVehiclesForActor(
 export async function listAssignableDrivers(projectId: string): Promise<AssignableDriverRecord[]> {
   const { data, error } = await adminClient
     .from('project_members')
-    .select('user_id, department, access_role, role, user:users!project_members_user_id_fkey(full_name, role)')
+    .select('user_id, department, access_role, role, user:users!project_members_user_id_fkey(full_name)')
     .eq('project_id', projectId)
     .eq('status', 'active')
     .order('approved_at', { ascending: false })
@@ -107,8 +107,7 @@ export async function listAssignableDrivers(projectId: string): Promise<Assignab
     }
 
     const user = row.user as Record<string, unknown> | null
-    const userRole = normalizeRoleValue(user?.role)
-    const isDriver = [memberRole, accessRole, userRole].includes('DRIVER')
+    const isDriver = memberRole === 'DRIVER'
     if (!isDriver) {
       continue
     }
@@ -118,7 +117,7 @@ export async function listAssignableDrivers(projectId: string): Promise<Assignab
       userId,
       fullName: user?.full_name ? String(user.full_name) : 'Driver',
       department: row.department ? String(row.department) : null,
-      role: memberRole || accessRole || userRole || null,
+      role: memberRole || accessRole || null,
     })
   }
 

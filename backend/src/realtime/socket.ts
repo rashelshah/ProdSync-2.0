@@ -5,8 +5,8 @@ import { getUserFromAccessToken } from '../services/auth.service'
 import { getProjectAccess } from '../services/project-access.service'
 import { recordVehicleLocationUpdate } from '../services/tracking.service'
 import { env, isProduction } from '../utils/env'
-import { hasTransportTrackingViewerAccess } from '../utils/role'
-import type { TransportAccessRole } from '../utils/role'
+import { roleHasModule } from '../utils/projectRoles'
+import { getTransportAccessRoles, hasTransportTrackingViewerAccess } from '../utils/role'
 
 export interface TransportRealtimeEventPayload {
   projectId: string
@@ -30,61 +30,8 @@ function trackingRoom(projectId: string) {
   return `tracking:${projectId}`
 }
 
-function normalizeRole(value?: string | null) {
-  if (!value) {
-    return null
-  }
-
-  return value.trim().toUpperCase().replace(/[\s-]+/g, '_')
-}
-
-function deriveSocketTransportRoles(
-  access: Awaited<ReturnType<typeof getProjectAccess>>,
-  authRole: string | null,
-): Set<TransportAccessRole> {
-  const roles = new Set<TransportAccessRole>()
-  const normalizedAuthRole = normalizeRole(authRole)
-  const membershipRole = normalizeRole(access.membershipRole)
-  const projectRole = normalizeRole(access.projectRole)
-  const department = normalizeRole(access.department)
-
-  if (access.isOwner || membershipRole === 'EP' || membershipRole === 'LINE_PRODUCER' || normalizedAuthRole === 'EP' || normalizedAuthRole === 'LINE_PRODUCER') {
-    roles.add('LINE_PRODUCER')
-  }
-
-  if (projectRole === 'DRIVER' || normalizedAuthRole === 'DRIVER') {
-    roles.add('DRIVER')
-  }
-
-  if (
-    projectRole === 'TRANSPORT_CAPTAIN' ||
-    (department === 'TRANSPORT' && (membershipRole === 'HOD' || membershipRole === 'SUPERVISOR'))
-  ) {
-    roles.add('TRANSPORT_CAPTAIN')
-  }
-
-  return roles
-}
-
-function canAccessTrackingFeed(
-  access: Awaited<ReturnType<typeof getProjectAccess>>,
-  user: {
-    role?: string | null
-    projectRoleTitle?: string | null
-  } | null | undefined,
-) {
-  return hasTransportTrackingViewerAccess({
-    authUser: {
-      role: user?.role ?? null,
-      projectRoleTitle: user?.projectRoleTitle ?? null,
-    },
-    projectAccess: {
-      membershipRole: access.membershipRole,
-      projectRole: access.projectRole,
-      department: access.department,
-      isOwner: access.isOwner,
-    },
-  })
+function canAccessTrackingFeed(access: Awaited<ReturnType<typeof getProjectAccess>>) {
+  return roleHasModule(access.projectRole, 'transport') && hasTransportTrackingViewerAccess({ projectAccess: access })
 }
 
 export function initializeRealtimeServer(server: HttpServer) {
@@ -159,7 +106,7 @@ export function initializeRealtimeServer(server: HttpServer) {
           return
         }
 
-        if (!canAccessTrackingFeed(access, socket.data.user ?? null)) {
+        if (!canAccessTrackingFeed(access)) {
           callback?.({ ok: false, error: 'Tracking access denied.' })
           return
         }
@@ -195,7 +142,12 @@ export function initializeRealtimeServer(server: HttpServer) {
           return
         }
 
-        const roles = deriveSocketTransportRoles(access, socket.data.user?.role ?? null)
+        if (!roleHasModule(access.projectRole, 'transport')) {
+          callback?.({ ok: false, error: 'Tracking access denied.' })
+          return
+        }
+
+        const roles = getTransportAccessRoles({ projectAccess: access })
         const update = await recordVehicleLocationUpdate(parsed, userId, roles)
         callback?.({ ok: true, data: update })
       } catch (error) {

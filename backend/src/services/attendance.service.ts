@@ -4,6 +4,7 @@ import { HttpError } from '../utils/httpError'
 import type { PaginatedResult } from '../models/transport.types'
 import { createPagination, rangeFromPagination, toPaginatedResult } from '../utils/pagination'
 import { createSimplePdf } from '../utils/simplePdf'
+import { roleHasModule } from '../utils/projectRoles'
 
 const CREW_TIMEZONE = 'Asia/Kolkata'
 const CREW_UTC_OFFSET = '+05:30'
@@ -70,7 +71,6 @@ interface LegacyAttendanceRow {
 }
 
 export interface CrewAccessContext {
-  authRole?: string | null
   membershipRole?: string | null
   projectRole?: string | null
   department?: string | null
@@ -477,7 +477,7 @@ async function ensureCrewMember(projectId: string, userId: string, access: CrewA
   throwIfError(projectMemberError as SupabaseLikeError | null)
 
   const typedProjectMember = projectMember as ProjectMemberRow | null
-  const roleTitle = formatProjectRole(typedProjectMember?.role ?? access.projectRole ?? access.authRole ?? 'crew_member')
+  const roleTitle = formatProjectRole(typedProjectMember?.role ?? access.projectRole ?? 'crew_member')
   const department = (typedProjectMember?.department ?? access.department ?? 'production').toLowerCase()
 
   const { data: insertedCrewMember, error: insertCrewMemberError } = await adminClient
@@ -636,66 +636,26 @@ export async function getProjectLocation(projectId: string) {
 }
 
 export function getCrewModulePermissions(access: CrewAccessContext): CrewModulePermissions {
-  const authRole = normalizeRole(access.authRole)
   const membershipRole = normalizeRole(access.membershipRole)
   const projectRole = normalizeRole(access.projectRole)
   const department = normalizeRole(access.department)
 
   const isProducer = Boolean(
     access.isOwner ||
-    authRole === 'EP' ||
-    authRole === 'LINE_PRODUCER' ||
     membershipRole === 'EP' ||
     membershipRole === 'LINE_PRODUCER',
   )
-
-  const isTransportCaptain = Boolean(
-    projectRole === 'TRANSPORT_CAPTAIN' ||
-    (department === 'TRANSPORT' && membershipRole === 'HOD'),
-  )
-
-  const isProductionManager = Boolean(
-    projectRole === 'PRODUCTION_MANAGER' ||
-    authRole === 'PRODUCTION_MANAGER',
-  )
-
+  const isProductionManager = projectRole === 'PRODUCTION_MANAGER'
+  const canAccessModule = Boolean(access.isOwner || roleHasModule(access.projectRole, 'crew'))
   const isDepartmentHead = Boolean(
-    !isTransportCaptain &&
+    canAccessModule &&
     membershipRole === 'HOD' &&
     department &&
     department !== 'PRODUCTION',
   )
+  const canManageLocation = isProducer || isProductionManager
+  const isCrewActor = canAccessModule && !isProducer && !isProductionManager && !isDepartmentHead
 
-  const canManageLocation = Boolean(
-    authRole === 'ADMIN' ||
-    membershipRole === 'ADMIN' ||
-    isProducer ||
-    isProductionManager,
-  )
-
-  const crewProjectRoles = new Set([
-    'CREW_MEMBER',
-    'DRIVER',
-    'DATA_WRANGLER',
-    'FIRST_AC',
-    'CAMERA_OPERATOR',
-    'ART_ASSISTANT',
-    'WARDROBE_STYLIST',
-    'EDITOR',
-    'COLORIST',
-  ])
-
-  const isCrewActor = !isProducer && !isProductionManager && !isDepartmentHead && !isTransportCaptain && Boolean(
-    membershipRole === 'CREW' ||
-    membershipRole === 'DRIVER' ||
-    membershipRole === 'DATA_WRANGLER' ||
-    authRole === 'CREW' ||
-    authRole === 'DRIVER' ||
-    authRole === 'DATA_WRANGLER' ||
-    (projectRole && crewProjectRoles.has(projectRole)),
-  )
-
-  const canAccessModule = Boolean(isProducer || isProductionManager || isDepartmentHead || isCrewActor)
   const crewScope: CrewModulePermissions['crewScope'] = isProducer || isProductionManager
     ? 'project'
     : isDepartmentHead

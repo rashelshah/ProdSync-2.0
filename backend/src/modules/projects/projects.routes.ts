@@ -4,7 +4,6 @@ import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
-import { roleMiddleware } from '../../middleware/role.middleware'
 import { emitProjectEvent } from '../../realtime/socket'
 import { BUDGET_ALLOCATION_DEPARTMENTS, listBudgetAllocations, saveBudgetAllocations } from '../../services/budgetAllocation.service'
 import { canManageProjectWorkflow, listProjectPhaseHistory, recordProjectPhaseChange } from '../../services/projectPhase.service'
@@ -14,6 +13,7 @@ import { getProjectProgressSnapshot } from '../../services/reportService'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
 import { buildDefaultCrewTemplatePayload, buildDefaultExpenseTemplatePayload, PLANNING_TEMPLATE_SEED_VERSION } from './expenseTemplate.registry'
+import { getRoleDefinition, hasModule, requireModule, resolveProjectRole } from '../../utils/projectRoles'
 
 export const projectsRouter = Router()
 
@@ -115,7 +115,6 @@ const reviewJoinRequestSchema = z.object({
 const joinProjectSchema = z.object({
   codeOrToken: z.string().trim().min(3),
   roleRequested: frontendProjectRoleSchema,
-  department: z.enum(['camera', 'art', 'transport', 'production', 'wardrobe', 'post', 'actors']),
 })
 
 function generateProjectCode() {
@@ -296,17 +295,7 @@ type ProjectPayload = {
 }
 
 function formatProjectRole(role?: string | null) {
-  if (!role) {
-    return 'Crew Member'
-  }
-
-  return role
-    .split('_')
-    .map(part => (part ? part[0].toUpperCase() + part.slice(1) : ''))
-    .join(' ')
-    .replace(/\bAd\b/, 'AD')
-    .replace(/\bAc\b/, 'AC')
-    .replace(/\bDop\b/, 'DOP')
+  return getRoleDefinition(role)?.title ?? 'Crew Member'
 }
 
 async function buildProjectPayloads(projectIds: string[]) {
@@ -447,15 +436,22 @@ async function listAccessibleProjects(userId: string) {
   const projectsById = await buildProjectPayloads(memberships.map(membership => membership.project_id))
 
   return memberships
-    .map(membership => ({
-      id: membership.id,
-      projectId: membership.project_id,
-      role: formatProjectRole(membership.role),
-      accessRole: membership.access_role,
-      department: membership.department,
-      approvedAt: membership.approved_at,
-      project: projectsById.get(membership.project_id) ?? null,
-    }))
+    .map(membership => {
+      const project = projectsById.get(membership.project_id) ?? null
+      const projectRole = resolveProjectRole(membership.role, project?.ownerId === userId)
+      const definition = getRoleDefinition(projectRole)
+
+      return {
+        id: membership.id,
+        projectId: membership.project_id,
+        role: formatProjectRole(projectRole),
+        accessRole: definition?.accessRole ?? 'CREW',
+        department: definition?.department ?? 'production',
+        modules: definition?.modules ?? [],
+        approvedAt: membership.approved_at,
+        project,
+      }
+    })
     .filter(item => item.project)
 }
 
@@ -478,6 +474,13 @@ async function getProjectPayload(projectId: string) {
   return (await buildProjectPayloads([projectId])).get(projectId) ?? null
 }
 
+// Someone still waiting for approval may see which project it is, not its budget or crew.
+function toPendingProject(project: ProjectPayload | null | undefined) {
+  return project
+    ? { id: project.id, name: project.name, location: project.location, status: project.status, ownerName: project.ownerName }
+    : null
+}
+
 async function listRelevantJoinRequests(userId: string) {
   const [{ data: manageableMemberships, error: manageableError }, { data: ownRequests, error: ownRequestsError }] = await Promise.all([
     adminClient
@@ -485,7 +488,7 @@ async function listRelevantJoinRequests(userId: string) {
       .select('project_id')
       .eq('user_id', userId)
       .eq('status', 'active')
-      .or('is_owner.eq.true,access_role.eq.EP,access_role.eq.LINE_PRODUCER'),
+      .or('is_owner.eq.true,role.eq.executive_producer,role.eq.line_producer'),
     adminClient
       .from('project_join_requests')
       .select('id, user_id, project_id, role_requested, status, message, created_at')
@@ -540,7 +543,7 @@ async function listRelevantJoinRequests(userId: string) {
     userName: userNamesById.get(row.user_id) ?? 'ProdSync User',
     projectId: row.project_id,
     projectName: projectsById.get(row.project_id)?.name ?? 'Project',
-    projectDetails: projectsById.get(row.project_id) ?? null,
+    projectDetails: toPendingProject(projectsById.get(row.project_id)),
     roleRequested: formatProjectRole(row.role_requested),
     status: row.status,
     message: row.message ?? undefined,
@@ -645,7 +648,7 @@ projectsRouter.post(
       .insert({
         user_id: userId,
         project_id: projectId,
-        department: payload.department,
+        department: frontendRoleToDepartment[payload.roleRequested as FrontendProjectRole],
         role_requested: dbRole,
         access_role_requested: accessRole,
         status: 'pending',
@@ -653,14 +656,12 @@ projectsRouter.post(
 
     if (insertError) {
       if (insertError.code === '23505') { // unique violation
-        const project = await getProjectPayload(projectId)
-        return res.json({ project, joinStatus: 'pending' })
+        return res.json({ project: toPendingProject(await getProjectPayload(projectId)), joinStatus: 'pending' })
       }
       throw insertError ?? new Error('Failed to request to join project.')
     }
 
-    const project = await getProjectPayload(projectId)
-    res.json({ project, joinStatus: 'pending' })
+    res.json({ project: toPendingProject(await getProjectPayload(projectId)), joinStatus: 'pending' })
   }),
 )
 
@@ -794,7 +795,7 @@ projectsRouter.get(
         phase: project.projectPhase,
         entityType: 'project',
       }] : []),
-      ...((locationsResult.data ?? []) as Array<{ id: string; name: string | null; address: string | null }>).map(row => ({
+      ...((hasModule(req, 'locations') ? locationsResult.data ?? [] : []) as Array<{ id: string; name: string | null; address: string | null }>).map(row => ({
         id: row.id,
         title: row.name ?? 'Location',
         subtitle: row.address ?? 'Locations workspace',
@@ -803,7 +804,7 @@ projectsRouter.get(
         phase: 'pre_production',
         entityType: 'location',
       })),
-      ...((approvalsResult.data ?? []) as Array<{ id: string; request_title: string | null; request_description: string | null; source_module: string | null; department: string | null }>).map(row => ({
+      ...((hasModule(req, 'approvals') ? approvalsResult.data ?? [] : []) as Array<{ id: string; request_title: string | null; request_description: string | null; source_module: string | null; department: string | null }>).map(row => ({
         id: row.id,
         title: row.request_title ?? 'Approval',
         subtitle: row.request_description ?? row.department ?? 'Approvals',
@@ -812,7 +813,7 @@ projectsRouter.get(
         phase: row.source_module === 'locations' ? 'pre_production' : 'production',
         entityType: 'approval',
       })),
-      ...((activityResult.data ?? []) as Array<{ id: string; entity: string | null; entity_label: string | null; action: string | null }>).map(row => ({
+      ...((hasModule(req, 'dashboard') ? activityResult.data ?? [] : []) as Array<{ id: string; entity: string | null; entity_label: string | null; action: string | null }>).map(row => ({
         id: row.id,
         title: row.entity_label ?? row.action ?? 'Activity',
         subtitle: row.entity ?? 'Recent project activity',
@@ -852,7 +853,6 @@ projectsRouter.patch(
 
     const access = await getProjectAccess(projectId, userId)
     if (!canManageProjectWorkflow({
-      authRole: req.authUser?.role,
       membershipRole: access.membershipRole,
       projectRole: access.projectRole,
       isOwner: access.isOwner,
@@ -956,6 +956,7 @@ projectsRouter.get(
   '/:projectId/budget-allocation',
   authMiddleware,
   projectAccessMiddleware,
+  requireModule('settings'),
   asyncHandler(async (req, res) => {
     const projectId = String(req.params.projectId ?? '')
     const allocations = await listBudgetAllocations(projectId)
@@ -977,7 +978,6 @@ projectsRouter.post(
 
     const access = await getProjectAccess(projectId, userId)
     const canEditProject = canManageProjectWorkflow({
-      authRole: req.authUser?.role,
       membershipRole: access.membershipRole,
       projectRole: access.projectRole,
       isOwner: access.isOwner,
@@ -1125,6 +1125,7 @@ projectsRouter.get(
   '/:projectId/planning',
   authMiddleware,
   projectAccessMiddleware,
+  requireModule('settings'),
   asyncHandler(async (req, res) => {
     const projectId = String(req.params.projectId ?? '')
     const [project, planning] = await Promise.all([
@@ -1156,7 +1157,6 @@ projectsRouter.put(
 
     const access = await getProjectAccess(projectId, userId)
     const canEditProject = canManageProjectWorkflow({
-      authRole: req.authUser?.role,
       membershipRole: access.membershipRole,
       projectRole: access.projectRole,
       isOwner: access.isOwner,
@@ -1257,7 +1257,6 @@ projectsRouter.delete(
 
     const access = await getProjectAccess(projectId, userId)
     const canDeleteProject = canManageProjectWorkflow({
-      authRole: req.authUser?.role,
       membershipRole: access.membershipRole,
       projectRole: access.projectRole,
       isOwner: access.isOwner,
@@ -1305,7 +1304,6 @@ projectsRouter.delete(
 projectsRouter.post(
   '/',
   authMiddleware,
-  roleMiddleware(['EP', 'LINE_PRODUCER']),
   asyncHandler(async (req, res) => {
     console.log('[projects][create] route hit', { userId: req.authUser?.id ?? null, body: req.body })
     const payload = createProjectSchema.parse(req.body)
@@ -1430,7 +1428,6 @@ projectsRouter.put(
 
     const access = await getProjectAccess(projectId, userId)
     const canEditProject = canManageProjectWorkflow({
-      authRole: req.authUser?.role,
       membershipRole: access.membershipRole,
       projectRole: access.projectRole,
       isOwner: access.isOwner,

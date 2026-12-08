@@ -217,23 +217,23 @@ async function resolveGoogleMapsUrl(urlCandidate: string, originalInput: string)
   return null
 }
 
-export function getLocationAudience(req: Pick<Request, 'authUser' | 'projectAccess'>): LocationAudience {
-  const roles = getTransportAccessRoles(req as Request)
+export function getLocationAudience(req: Pick<Request, 'projectAccess'>): LocationAudience {
+  const roles = getTransportAccessRoles(req)
   if (req.projectAccess?.isOwner || roles.has('LINE_PRODUCER') || roles.has('TRANSPORT_CAPTAIN')) {
     return 'admin'
   }
 
-  if (roles.has('DRIVER') || req.authUser?.role === 'DRIVER' || req.authUser?.projectRoleTitle === 'Driver') {
+  if (roles.has('DRIVER')) {
     return 'driver'
   }
 
   return 'member'
 }
 
-export function getLocationProviderRole(req: Pick<Request, 'authUser' | 'projectAccess'>): MapProviderRole {
-  const roles = getTransportAccessRoles(req as Request)
+export function getLocationProviderRole(req: Pick<Request, 'projectAccess'>): MapProviderRole {
+  const roles = getTransportAccessRoles(req)
 
-  if (req.projectAccess?.isOwner || req.authUser?.role === 'EP') {
+  if (req.projectAccess?.isOwner || req.projectAccess?.membershipRole === 'EP') {
     return 'ADMIN'
   }
 
@@ -245,7 +245,7 @@ export function getLocationProviderRole(req: Pick<Request, 'authUser' | 'project
     return 'CAPTAIN'
   }
 
-  if (roles.has('DRIVER') || req.authUser?.role === 'DRIVER' || req.authUser?.projectRoleTitle === 'Driver') {
+  if (roles.has('DRIVER')) {
     return 'DRIVER'
   }
 

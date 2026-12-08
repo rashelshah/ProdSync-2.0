@@ -5,6 +5,7 @@ import { resolveTransportApprovalDecision } from '../../services/transportApprov
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
 import { HttpError } from '../../utils/httpError'
 import { resolveArtExpenseApprovalDecision } from '../art/art.service'
+import { requireModule } from '../../utils/projectRoles'
 
 export const requestsRouter = Router()
 
@@ -52,14 +53,11 @@ function normalizeRole(value?: string | null) {
 }
 
 function canManageApprovals(req: Request) {
-  const authRole = normalizeRole(req.authUser?.role)
   const membershipRole = normalizeRole(req.projectAccess?.membershipRole)
   const projectRole = normalizeRole(req.projectAccess?.projectRole)
 
   return Boolean(
     req.projectAccess?.isOwner
-      || authRole === 'EP'
-      || authRole === 'LINE_PRODUCER'
       || membershipRole === 'EP'
       || membershipRole === 'LINE_PRODUCER'
       || projectRole === 'EXECUTIVE_PRODUCER'
@@ -82,15 +80,13 @@ function isArtExpenseApproval(row: ApprovalRow) {
 }
 
 function canManageArtDirectorExpenseApprovals(req: Request) {
-  const authRole = normalizeRole(req.authUser?.role)
   const membershipRole = normalizeRole(req.projectAccess?.membershipRole)
   const projectRole = normalizeRole(req.projectAccess?.projectRole)
   const department = normalizeRole(req.projectAccess?.department)
 
   return Boolean(
     projectRole === 'ART_DIRECTOR'
-      || (department === 'ART' && membershipRole === 'HOD')
-      || (department === 'ART' && authRole === 'HOD'),
+      || (department === 'ART' && membershipRole === 'HOD'),
   )
 }
 
@@ -299,7 +295,7 @@ async function getUserMap(userIds: string[]): Promise<Map<string, UserRow>> {
 
   const { data, error } = await adminClient
     .from('users')
-    .select('id, full_name, role')
+    .select('id, full_name')
     .in('id', userIds)
 
   if (error) {
@@ -323,7 +319,7 @@ async function getApprovalsForProject(projectId: string) {
   return (data ?? []) as ApprovalRow[]
 }
 
-requestsRouter.get('/:projectId', authMiddleware, projectAccessMiddleware, async (req, res, next) => {
+requestsRouter.get('/:projectId', authMiddleware, projectAccessMiddleware, requireModule('approvals'), async (req, res, next) => {
   try {
     const projectId = String(req.params.projectId ?? '')
     console.log('[requests][pending][list] route hit', { projectId })
@@ -368,7 +364,7 @@ requestsRouter.get('/:projectId', authMiddleware, projectAccessMiddleware, async
   }
 })
 
-requestsRouter.get('/:projectId/history', authMiddleware, projectAccessMiddleware, async (req, res, next) => {
+requestsRouter.get('/:projectId/history', authMiddleware, projectAccessMiddleware, requireModule('approvals'), async (req, res, next) => {
   try {
     const projectId = String(req.params.projectId ?? '')
     console.log('[requests][history][list] route hit', { projectId })
@@ -413,7 +409,7 @@ requestsRouter.get('/:projectId/history', authMiddleware, projectAccessMiddlewar
   }
 })
 
-requestsRouter.get('/:projectId/kpis', authMiddleware, projectAccessMiddleware, async (req, res, next) => {
+requestsRouter.get('/:projectId/kpis', authMiddleware, projectAccessMiddleware, requireModule('approvals'), async (req, res, next) => {
   try {
     const projectId = String(req.params.projectId ?? '')
     console.log('[requests][kpis] route hit', { projectId })

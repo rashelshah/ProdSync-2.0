@@ -5,6 +5,7 @@ import { calculateProjectProgress } from './projectFinance.service'
 import { buildBudgetWorkbook } from './financialWorkbook.service'
 import { HttpError } from '../utils/httpError'
 import { runtimeBuffer } from '../utils/runtime'
+import { roleHasModule } from '../utils/projectRoles'
 
 const REPORT_CACHE_TTL_SECONDS = 120
 const SNAPSHOT_STALE_AFTER_MS = 15 * 60 * 1000
@@ -111,7 +112,6 @@ interface ReportSnapshotRow {
 }
 
 export interface ReportsAccessContext {
-  authRole?: string | null
   membershipRole?: string | null
   projectRole?: string | null
   department?: string | null
@@ -363,21 +363,22 @@ function mapProjectRoleToDepartment(projectRole?: string | null): ReportDepartme
 }
 
 export function resolveReportsScope(access: ReportsAccessContext): ReportsScope {
-  const authRole = normalize(access.authRole)
   const membershipRole = normalize(access.membershipRole)
   const projectRole = normalize(access.projectRole)
   const department = normalize(access.department)?.toLowerCase()
 
   const isFullAccess = Boolean(
     access.isOwner
-      || authRole === 'EP'
-      || authRole === 'LINE_PRODUCER'
       || membershipRole === 'EP'
       || membershipRole === 'LINE_PRODUCER'
       || projectRole === 'EXECUTIVE_PRODUCER'
       || projectRole === 'LINE_PRODUCER'
       || projectRole === 'PRODUCTION_MANAGER',
   )
+
+  if (!access.isOwner && !roleHasModule(access.projectRole, 'reports')) {
+    throw new HttpError(403, 'Your role can only access reports through producer or HOD scope.')
+  }
 
   if (isFullAccess) {
     return {
@@ -391,7 +392,7 @@ export function resolveReportsScope(access: ReportsAccessContext): ReportsScope 
     ? department
     : mapProjectRoleToDepartment(access.projectRole)
 
-  if (!scopedDepartment || (authRole !== 'HOD' && membershipRole !== 'HOD' && !mapProjectRoleToDepartment(access.projectRole))) {
+  if (!scopedDepartment) {
     throw new HttpError(403, 'Your role can only access reports through producer or HOD scope.')
   }
 
