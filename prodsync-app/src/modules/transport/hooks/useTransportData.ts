@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { invalidateProjectData } from '@/context/project-sync'
-import { useAuthStore } from '@/features/auth/auth.store'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { transportService } from '@/services/transport.service'
 import { mapTransportKpis, transformFuelLog, transformTripForUI } from '@/services/adapters/transport.adapter'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
@@ -11,7 +11,7 @@ import type { TransportAlert, TripFilters } from '../types'
 export function useTransportData(filters: TripFilters = {}) {
   const queryClient = useQueryClient()
   const { activeProjectId, isLoadingProjectContext, isErrorProjectContext } = useResolvedProjectContext()
-  const user = useAuthStore(state => state.user)
+  const user = useProjectUser()
   const canViewAlerts = user?.role === 'EP' || user?.role === 'LineProducer' || user?.projectRoleTitle === 'Transport Captain'
   const canManageTransport = user?.role === 'EP' || user?.role === 'LineProducer' || user?.projectRoleTitle === 'Transport Captain'
   const sanitizedFilters = {

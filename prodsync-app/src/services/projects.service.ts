@@ -32,7 +32,8 @@ interface AccessibleProjectRow {
   projectId: string
   role: ProjectRequestedRole
   accessRole: string
-  department: string
+  department: ProjectDepartment
+  modules: string[]
   approvedAt: string | null
   project: BackendProject | null
 }
@@ -128,6 +129,9 @@ function toProjectMember(row: AccessibleProjectRow, userId: string): ProjectMemb
     userId,
     projectId: row.projectId,
     role: row.role,
+    accessRole: row.accessRole,
+    department: row.department,
+    modules: row.modules ?? [],
     permissions: [],
     approvedAt: row.approvedAt ?? new Date(0).toISOString(),
   }

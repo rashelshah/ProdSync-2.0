@@ -7,7 +7,7 @@ import { KpiCard } from '@/components/shared/KpiCard'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
-import { useAuthStore } from '@/features/auth/auth.store'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { canAccessWardrobeWorkspace, canDeleteWardrobeContinuity, canManageWardrobeOperations } from '@/features/auth/role-capabilities'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { useWardrobeData } from '@/modules/wardrobe/hooks/useWardrobeData'
@@ -276,7 +276,7 @@ function splitLaundryItems(value: string) {
 
 export function WardrobeView() {
   const queryClient = useQueryClient()
-  const user = useAuthStore(state => state.user)
+  const user = useProjectUser()
   const { activeProjectId, activeProject, isLoadingProjectContext, isErrorProjectContext } = useResolvedProjectContext()
   const canAccess = canAccessWardrobeWorkspace(user)
   const canManage = canManageWardrobeOperations(user)

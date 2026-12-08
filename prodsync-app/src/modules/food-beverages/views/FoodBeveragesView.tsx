@@ -6,7 +6,7 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { SectionSelectorSheet } from '@/components/shared/SectionSelectorSheet'
-import { useAuthStore } from '@/features/auth/auth.store'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
 import { formatCurrency, formatDate, timeAgo } from '@/utils'
@@ -211,7 +211,7 @@ function SectionCard({
 export function FoodBeveragesView() {
   const queryClient = useQueryClient()
   const { activeProjectId, activeProject, isLoadingProjectContext, isErrorProjectContext } = useResolvedProjectContext()
-  const user = useAuthStore(state => state.user)
+  const user = useProjectUser()
   const isForecastOnly = user?.role === 'HOD'
   const visibleTabs = useMemo(() => (isForecastOnly ? ['forecasting'] as FoodBeveragesTabId[] : TAB_CONFIG.map(tab => tab.id)), [isForecastOnly])
   const visibleTabConfig = useMemo(() => TAB_CONFIG.filter(tab => visibleTabs.includes(tab.id)), [visibleTabs])

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
-import { useAuthStore } from '@/features/auth/auth.store'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { canAccessActorsWorkspace, canManageActorsOperations } from '@/features/auth/role-capabilities'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
@@ -129,12 +129,13 @@ function resolveActorsLoadError(error: unknown) {
 
 export function ActorsView() {
   const queryClient = useQueryClient()
-  const user = useAuthStore(state => state.user)
+  const user = useProjectUser()
   const { activeProjectId, activeProject, isLoadingProjectContext } = useResolvedProjectContext()
   const planningQ = useQuery({
     queryKey: ['project-planning', activeProjectId],
     queryFn: () => projectsService.getProjectPlanning(activeProjectId!),
-    enabled: Boolean(activeProjectId),
+    // Planning holds cost estimates, so only roles that can edit it may read it.
+    enabled: Boolean(activeProjectId && user?.modules.includes('settings')),
     staleTime: 30_000,
   })
   const canManageActors = canManageActorsOperations(user)

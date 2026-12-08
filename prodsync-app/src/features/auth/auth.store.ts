@@ -1,9 +1,8 @@
 import { create } from 'zustand'
 import type { Session, User as SupabaseAuthUser } from '@supabase/supabase-js'
 import { apiBaseUrl } from '@/lib/api'
-import { getDepartmentLabel, getProjectRoleTitle, getUserRoleLabel } from './onboarding'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
-import type { ProjectDepartment, ProjectRequestedRole, User, UserRole } from '@/types'
+import type { User } from '@/types'
 
 type SignInResult =
   | { ok: true; user: User }
@@ -14,10 +13,6 @@ type GoogleSignInResult =
   | { ok: false; reason: 'not_configured' | 'unexpected'; message?: string }
 
 type GoogleCallbackResult =
-  | { ok: true; user: User; needsOnboarding: boolean }
-  | { ok: false; reason: 'not_configured' | 'not_authenticated' | 'unexpected'; message?: string }
-
-type GoogleOnboardingResult =
   | { ok: true; user: User }
   | { ok: false; reason: 'not_configured' | 'not_authenticated' | 'unexpected'; message?: string }
 
@@ -30,16 +25,7 @@ interface RegisterAccountInput {
   phone: string
   email: string
   password: string
-  role: UserRole
-  roleLabel: string
-  projectRoleTitle: ProjectRequestedRole
-  departmentId: ProjectDepartment
   avatarUrl?: string
-}
-
-interface CompleteGoogleOnboardingInput {
-  departmentId: ProjectDepartment
-  projectRoleTitle: ProjectRequestedRole
 }
 
 interface BackendAuthUser {
@@ -47,9 +33,6 @@ interface BackendAuthUser {
   authUserId: string
   email: string | null
   fullName: string | null
-  role: string | null
-  department: string | null
-  projectRoleTitle: string | null
   avatarUrl: string | null
   authProvider: string | null
   isGoogleLinked: boolean
@@ -58,7 +41,6 @@ interface BackendAuthUser {
 
 interface BackendAuthStateResponse {
   user: BackendAuthUser
-  needsOnboarding: boolean
   sessionProvider: string | null
 }
 
@@ -67,85 +49,32 @@ interface AuthStore {
   isAuthenticated: boolean
   isAuthReady: boolean
   sessionExpiresAt: number | null
-  needsOnboarding: boolean
   sessionProvider: 'email' | 'google' | null
   initializeAuth: () => Promise<void>
   setSession: (session: Session | null) => Promise<void>
   signInWithEmail: (email: string, password: string) => Promise<SignInResult>
   signInWithGoogle: () => Promise<GoogleSignInResult>
   finalizeGoogleSignIn: () => Promise<GoogleCallbackResult>
-  completeGoogleOnboarding: (input: CompleteGoogleOnboardingInput) => Promise<GoogleOnboardingResult>
   registerAccount: (account: RegisterAccountInput) => Promise<RegisterResult>
   logout: () => Promise<void>
-  switchRole: (_role: UserRole) => Promise<void>
 }
 
 let authSubscriptionBound = false
 
-function normalizeUserRole(rawRole?: string | null): UserRole {
-  const role = rawRole?.trim()
-
-  if (role === 'EP') return 'EP'
-  if (role === 'LINE_PRODUCER' || role === 'LineProducer') return 'LineProducer'
-  if (role === 'HOD') return 'HOD'
-  if (role === 'SUPERVISOR' || role === 'Supervisor') return 'Supervisor'
-  if (role === 'DRIVER' || role === 'Driver') return 'Driver'
-  if (role === 'DATA_WRANGLER' || role === 'DataWrangler') return 'DataWrangler'
-
-  return 'Crew'
-}
-
-function normalizeDepartment(rawDepartment?: string | null): ProjectDepartment {
-  const department = rawDepartment?.trim()
-  if (department === 'camera' || department === 'art' || department === 'transport' || department === 'production' || department === 'wardrobe' || department === 'post' || department === 'actors') {
-    return department
-  }
-
-  return 'production'
-}
-
-function normalizeProjectRoleTitle(rawRoleTitle: unknown, role: UserRole): ProjectRequestedRole {
-  if (typeof rawRoleTitle === 'string' && rawRoleTitle.trim()) {
-    return rawRoleTitle as ProjectRequestedRole
-  }
-
-  return getProjectRoleTitle({ role, departmentId: undefined, projectRoleTitle: undefined })
-}
-
 function mapAuthUserToAppUser(authUser: SupabaseAuthUser): User {
-  const role = normalizeUserRole(typeof authUser.user_metadata?.role === 'string' ? authUser.user_metadata.role : null)
-  const departmentId = normalizeDepartment(typeof authUser.user_metadata?.department_id === 'string' ? authUser.user_metadata.department_id : null)
-  const projectRoleTitle = normalizeProjectRoleTitle(authUser.user_metadata?.project_role_title, role)
-  const name = authUser.user_metadata?.full_name ?? authUser.user_metadata?.name ?? authUser.email ?? 'ProdSync User'
-
   return {
     id: authUser.id,
-    name,
+    name: authUser.user_metadata?.full_name ?? authUser.user_metadata?.name ?? authUser.email ?? 'ProdSync User',
     email: authUser.email ?? undefined,
-    role,
-    roleLabel: getUserRoleLabel({ role, projectRoleTitle, departmentId }),
-    projectRoleTitle,
-    departmentId,
-    departmentLabel: getDepartmentLabel(departmentId),
     avatarUrl: typeof authUser.user_metadata?.avatar_url === 'string' ? authUser.user_metadata.avatar_url : undefined,
   }
 }
 
 function mapBackendUserToAppUser(authUser: BackendAuthUser): User {
-  const role = normalizeUserRole(authUser.role)
-  const departmentId = normalizeDepartment(authUser.department)
-  const projectRoleTitle = normalizeProjectRoleTitle(authUser.projectRoleTitle, role)
-  const name = authUser.fullName?.trim() || authUser.email || 'ProdSync User'
-
   return {
     id: authUser.id,
-    name,
+    name: authUser.fullName?.trim() || authUser.email || 'ProdSync User',
     email: authUser.email ?? undefined,
-    role,
-    roleLabel: getUserRoleLabel({ role, projectRoleTitle, departmentId }),
-    projectRoleTitle,
-    departmentId,
-    departmentLabel: getDepartmentLabel(departmentId),
     avatarUrl: authUser.avatarUrl ?? undefined,
   }
 }
@@ -167,7 +96,6 @@ function clearAuthState() {
     user: null,
     isAuthenticated: false,
     sessionExpiresAt: null,
-    needsOnboarding: false,
     sessionProvider: null,
   }
 }
@@ -211,7 +139,6 @@ async function hydrateFromSession(session: Session) {
     user: mapBackendUserToAppUser(payload.user),
     isAuthenticated: true,
     sessionExpiresAt: sessionExpiresAt(session),
-    needsOnboarding: payload.needsOnboarding,
     sessionProvider: normalizeSessionProvider(payload.sessionProvider),
   }
 }
@@ -221,7 +148,6 @@ export const useAuthStore = create<AuthStore>()((set, get) => ({
   isAuthenticated: false,
   isAuthReady: false,
   sessionExpiresAt: null,
-  needsOnboarding: false,
   sessionProvider: null,
 
   initializeAuth: async () => {
@@ -353,7 +279,7 @@ export const useAuthStore = create<AuthStore>()((set, get) => ({
     }
 
     try {
-      const payload = await readAuthenticatedJson<BackendAuthStateResponse & { isNewUser: boolean }>(
+      const payload = await readAuthenticatedJson<BackendAuthStateResponse>(
         '/auth/google-login',
         session.access_token,
         { method: 'POST' },
@@ -365,49 +291,6 @@ export const useAuthStore = create<AuthStore>()((set, get) => ({
         isAuthenticated: true,
         isAuthReady: true,
         sessionExpiresAt: sessionExpiresAt(session),
-        needsOnboarding: payload.needsOnboarding,
-        sessionProvider: normalizeSessionProvider(payload.sessionProvider),
-      })
-
-      return { ok: true, user: nextUser, needsOnboarding: payload.needsOnboarding }
-    } catch (error) {
-      return {
-        ok: false,
-        reason: 'unexpected',
-        message: error instanceof Error ? error.message : 'Google sign-in could not be completed.',
-      }
-    }
-  },
-
-  completeGoogleOnboarding: async (input) => {
-    if (!isSupabaseConfigured) {
-      return { ok: false, reason: 'not_configured', message: 'Supabase environment variables are missing.' }
-    }
-
-    const { data } = await supabase.auth.getSession()
-    const session = data.session
-
-    if (!session) {
-      return { ok: false, reason: 'not_authenticated', message: 'No authenticated Google session was found.' }
-    }
-
-    try {
-      const payload = await readAuthenticatedJson<BackendAuthStateResponse>(
-        '/auth/google-onboarding',
-        session.access_token,
-        {
-          method: 'POST',
-          body: JSON.stringify(input),
-        },
-      )
-
-      const nextUser = mapBackendUserToAppUser(payload.user)
-      set({
-        user: nextUser,
-        isAuthenticated: true,
-        isAuthReady: true,
-        sessionExpiresAt: sessionExpiresAt(session),
-        needsOnboarding: payload.needsOnboarding,
         sessionProvider: normalizeSessionProvider(payload.sessionProvider),
       })
 
@@ -416,7 +299,7 @@ export const useAuthStore = create<AuthStore>()((set, get) => ({
       return {
         ok: false,
         reason: 'unexpected',
-        message: error instanceof Error ? error.message : 'Google onboarding could not be completed.',
+        message: error instanceof Error ? error.message : 'Google sign-in could not be completed.',
       }
     }
   },
@@ -433,10 +316,6 @@ export const useAuthStore = create<AuthStore>()((set, get) => ({
         data: {
           full_name: account.name.trim(),
           phone: account.phone.trim(),
-          role: account.role,
-          role_label: account.roleLabel,
-          project_role_title: account.projectRoleTitle,
-          department_id: account.departmentId,
           avatar_url: account.avatarUrl,
         },
       },
@@ -482,26 +361,8 @@ export const useAuthStore = create<AuthStore>()((set, get) => ({
       isAuthReady: true,
     })
   },
-
-  switchRole: async () => {
-    return
-  },
 }))
 
 export function hasActiveSession(state: Pick<AuthStore, 'isAuthenticated' | 'user' | 'sessionExpiresAt'>) {
   return Boolean(state.isAuthenticated && state.user && (!state.sessionExpiresAt || state.sessionExpiresAt > Date.now()))
-}
-
-export const Permissions = {
-  canApproveExpense: (role: UserRole) =>
-    (['EP', 'LineProducer'] as UserRole[]).includes(role),
-  canViewFinancials: (role: UserRole) =>
-    (['EP', 'LineProducer'] as UserRole[]).includes(role),
-  canManageCrew: (role: UserRole) =>
-    (['EP', 'LineProducer', 'HOD', 'Supervisor'] as UserRole[]).includes(role),
-  canAccessAllModules: (role: UserRole) =>
-    (['EP', 'LineProducer'] as UserRole[]).includes(role),
-  canManageProjects: (role: UserRole) =>
-    (['EP', 'LineProducer'] as UserRole[]).includes(role),
-  canViewOwnData: () => true,
 }

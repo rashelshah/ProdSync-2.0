@@ -3,41 +3,23 @@ import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
-  Briefcase,
-  Building2,
-  Camera,
   CheckCircle2,
   Clapperboard,
   Eye,
   EyeOff,
-  Film,
-  Globe,
-  KeyRound,
   Mail,
   Moon,
-  Palette,
   Phone,
-  ShieldCheck,
-  Sparkles,
   Sun,
-  Truck,
   User as UserIcon,
-  Users,
   XCircle,
   type LucideIcon,
 } from 'lucide-react'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { getDefaultAuthorizedPath } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
-import {
-  DEPARTMENT_OPTIONS,
-  getDefaultProjectRoleForDepartment,
-  getPermissionCopy,
-  getRoleOptionsForDepartment,
-  mapProjectRoleToUserRole,
-} from '@/features/auth/onboarding'
 import { showError, showInfo, showLoading, showSuccess } from '@/lib/toast'
-import type { ProjectDepartment, ProjectRequestedRole, User } from '@/types'
+import type { User } from '@/types'
 
 import {
   getThemeVars,
@@ -60,41 +42,7 @@ interface PasswordChecks {
   special: boolean
 }
 
-// For regular email signup we only show 2 step-dots (identity + confirmation)
-const regularStageSteps: SignupStep[] = ['identity', 'confirmation']
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-const departmentIcons: Record<ProjectDepartment, LucideIcon> = {
-  production: Briefcase,
-  camera: Camera,
-  art: Palette,
-  transport: Truck,
-  post: Film,
-  wardrobe: Sparkles,
-  actors: Users,
-}
-
-const roleIcons: Partial<Record<ProjectRequestedRole, LucideIcon>> = {
-  'Executive Producer': Building2,
-  'Line Producer': Briefcase,
-  'Production Manager': Users,
-  '1st AD': Clapperboard,
-  DOP: Camera,
-  '1st AC': Camera,
-  'Camera Operator': Clapperboard,
-  'Art Director': Palette,
-  'Art Assistant': Palette,
-  'Transport Captain': Truck,
-  Driver: Truck,
-  Editor: Film,
-  Colorist: Film,
-  'Costume Supervisor': Sparkles,
-  'Wardrobe Stylist': Sparkles,
-  'Actor Coordinator': Users,
-  'Junior Artist Coordinator': Users,
-  'Crew Member': Clapperboard,
-  'Data Wrangler': Film,
-}
 
 const localStyles = `
 .authfx-root{position:relative;min-height:100vh;overflow:hidden;background:var(--auth-bg);color:var(--auth-text)}
@@ -102,17 +50,16 @@ const localStyles = `
 .authfx-stage{width:100%;max-width:var(--stage-width);padding:12px;border-radius:32px;background:var(--stage-bg);border:1px solid var(--stage-border);box-shadow:var(--stage-shadow);backdrop-filter:blur(20px)}
 .authfx-panel{animation:authfx-enter .42s cubic-bezier(.22,1,.36,1) both}
 .authfx-grid{display:grid;gap:16px}
-.authfx-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .authfx-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
-.authfx-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.authfx-summary{display:grid;gap:12px}
 .authfx-meter{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .authfx-meter span{height:8px;border-radius:999px;background:rgba(160,160,170,.24);transition:background .24s ease,transform .24s ease}
 .authfx-meter span.is-on{background:linear-gradient(90deg,#ff8a5f 0%,#ff6a3d 100%);transform:scaleY(1.08)}
 .authfx-shell:before,.authfx-shell:after{content:'';position:absolute;border-radius:999px;filter:blur(72px);pointer-events:none}
 .authfx-shell:before{left:7%;top:10%;width:300px;height:300px;background:rgba(255,106,61,.16)}
 .authfx-shell:after{right:8%;bottom:10%;width:340px;height:340px;background:rgba(118,164,255,.14)}
-@media (max-width:900px){.authfx-grid-3{grid-template-columns:1fr 1fr}.authfx-summary{grid-template-columns:1fr}}
-@media (max-width:680px){.authfx-shell{padding-top:88px}.authfx-grid-3,.authfx-grid-2{grid-template-columns:1fr}.authfx-stage{padding:12px;border-radius:28px}}
+@media (max-width:900px){.authfx-summary{grid-template-columns:1fr}}
+@media (max-width:680px){.authfx-shell{padding-top:88px}.authfx-grid-2{grid-template-columns:1fr}.authfx-stage{padding:12px;border-radius:28px}}
 @keyframes authfx-enter{from{opacity:0;transform:translateY(18px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 `
 
@@ -142,12 +89,10 @@ export function AuthPage() {
 
   const signInWithEmail = useAuthStore(state => state.signInWithEmail)
   const signInWithGoogle = useAuthStore(state => state.signInWithGoogle)
-  const completeGoogleOnboarding = useAuthStore(state => state.completeGoogleOnboarding)
   const registerAccount = useAuthStore(state => state.registerAccount)
   const user = useAuthStore(state => state.user)
   const isAuthenticated = useAuthStore(state => state.isAuthenticated)
   const sessionExpiresAt = useAuthStore(state => state.sessionExpiresAt)
-  const needsOnboarding = useAuthStore(state => state.needsOnboarding)
 
   const [mode, setMode] = useState<AuthMode>('signin')
   const [signupStep, setSignupStep] = useState<SignupStep>('identity')
@@ -158,8 +103,6 @@ export function AuthPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [departmentId, setDepartmentId] = useState<ProjectDepartment>('production')
-  const [projectRoleTitle, setProjectRoleTitle] = useState<ProjectRequestedRole>(getDefaultProjectRoleForDepartment('production'))
   const [signInPasswordVisible, setSignInPasswordVisible] = useState(false)
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false)
@@ -167,49 +110,17 @@ export function AuthPage() {
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
   const [authAction, setAuthAction] = useState<'signin' | 'google' | 'signup' | 'workspace' | null>(null)
-  const isGoogleOnboarding = Boolean(isAuthenticated && user && needsOnboarding)
 
   useEffect(() => {
-    if (isAuthenticated && user && sessionExpiresAt && sessionExpiresAt > Date.now() && !needsOnboarding) {
-      navigate(getDefaultAuthorizedPath(user), { replace: true })
+    if (isAuthenticated && user && sessionExpiresAt && sessionExpiresAt > Date.now()) {
+      navigate(getDefaultAuthorizedPath(), { replace: true })
     }
-  }, [isAuthenticated, navigate, needsOnboarding, sessionExpiresAt, user])
+  }, [isAuthenticated, navigate, sessionExpiresAt, user])
 
-  useEffect(() => {
-    if (!isGoogleOnboarding || !user) {
-      return
-    }
-
-    setMode('signup')
-    setSignupStep('identity')
-    setFullName(current => current || user.name)
-    setEmail(current => current || user.email || '')
-    setDepartmentId(user.departmentId ?? 'production')
-    setProjectRoleTitle(user.projectRoleTitle ?? getDefaultProjectRoleForDepartment(user.departmentId ?? 'production'))
-    setInfo('Your Google account is connected. Finish department and role setup to continue.')
-  }, [isGoogleOnboarding, user])
-
-  const roleOptions = useMemo(() => getRoleOptionsForDepartment(departmentId), [departmentId])
-  const selectedDepartment = useMemo(
-    () => DEPARTMENT_OPTIONS.find(option => option.id === departmentId) ?? DEPARTMENT_OPTIONS[0],
-    [departmentId],
-  )
-  const selectedRole = useMemo(
-    () => roleOptions.find(option => option.id === projectRoleTitle) ?? roleOptions[0],
-    [projectRoleTitle, roleOptions],
-  )
-  const accessRole = useMemo(() => mapProjectRoleToUserRole(selectedRole.id), [selectedRole.id])
-  const permissionCopy = useMemo(() => getPermissionCopy(accessRole), [accessRole])
   const passwordChecks = useMemo(() => getPasswordChecks(password), [password])
   const passwordStrength = useMemo(() => getPasswordStrength(password), [password])
   const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword
   const stepKey = `${mode}-${signupStep}`
-
-  useEffect(() => {
-    if (!roleOptions.some(option => option.id === projectRoleTitle)) {
-      setProjectRoleTitle(roleOptions[0].id)
-    }
-  }, [projectRoleTitle, roleOptions])
 
   function resetMessages() {
     setError(null)
@@ -222,10 +133,6 @@ export function AuthPage() {
   }
 
   function openSignIn() {
-    if (isGoogleOnboarding) {
-      return
-    }
-
     resetMessages()
     setAuthAction(null)
     setMode('signin')
@@ -233,20 +140,10 @@ export function AuthPage() {
   }
 
   function openSignUp() {
-    if (isGoogleOnboarding) {
-      return
-    }
-
     resetMessages()
     setAuthAction(null)
     setMode('signup')
     setSignupStep('identity')
-  }
-
-  function handleBack() {
-    resetMessages()
-    setAuthAction(null)
-    if (signupStep === 'confirmation') setSignupStep('identity')
   }
 
   async function handleSignIn(event: FormEvent<HTMLFormElement>) {
@@ -329,43 +226,26 @@ export function AuthPage() {
       return
     }
 
-    // For regular signup: skip department/role/permissions steps, register immediately
-    if (!isGoogleOnboarding) {
-      void completeSignup()
-    } else {
-      setSignupStep('confirmation')
-    }
+    void completeSignup()
   }
 
   async function completeSignup() {
     resetMessages()
     setAuthAction('signup')
-    showLoading(isGoogleOnboarding ? 'Saving onboarding...' : 'Creating account...', { id: 'auth-signup' })
+    showLoading('Creating account...', { id: 'auth-signup' })
 
-    const result = isGoogleOnboarding
-      ? await completeGoogleOnboarding({
-          departmentId,
-          projectRoleTitle: selectedRole.id,
-        })
-      : await registerAccount({
-          name: fullName.trim(),
-          phone: phone.trim(),
-          email: email.trim(),
-          password,
-          role: accessRole,
-          roleLabel: selectedRole.label,
-          projectRoleTitle: selectedRole.id,
-          departmentId,
-          avatarUrl: undefined,
-        })
+    const result = await registerAccount({
+      name: fullName.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      password,
+    })
 
     if (!result.ok) {
       setAuthAction(null)
       publishError(
         result.reason === 'not_configured'
           ? 'Supabase is not configured yet. Add the frontend environment keys before creating accounts.'
-          : result.reason === 'not_authenticated'
-          ? 'Your Google session expired. Please sign in again.'
           : result.reason === 'email_exists'
           ? 'An account with this email already exists.'
           : result.reason === 'phone_exists'
@@ -377,18 +257,12 @@ export function AuthPage() {
     }
 
     setCreatedUser(result.user)
-    if ('requiresEmailConfirmation' in result && result.requiresEmailConfirmation) {
+    if (result.requiresEmailConfirmation) {
       setInfo('Account created. Confirm your email in Supabase, then sign in to enter the workspace.')
-    } else if (isGoogleOnboarding) {
-      setInfo('Your Google account is ready. Continue through the Projects Hub for project access.')
     }
     setAuthAction(null)
     showSuccess(
-      'requiresEmailConfirmation' in result && result.requiresEmailConfirmation
-        ? 'Account created. Check your email to continue.'
-        : isGoogleOnboarding
-          ? 'Onboarding completed successfully.'
-          : 'Account created successfully.',
+      result.requiresEmailConfirmation ? 'Account created. Check your email to continue.' : 'Account created successfully.',
       { id: 'auth-signup' },
     )
     setSignupStep('confirmation')
@@ -523,12 +397,8 @@ export function AuthPage() {
 
             <form onSubmit={handleIdentityContinue} style={{ display: 'grid', gap: '14px', marginTop: '20px' }}>
               <div>
-                <h1 style={sectionTitleStyle}>{isGoogleOnboarding ? 'Create Your Workspace Profile' : 'Create Your Account'}</h1>
-                <p style={copyStyle}>
-                  {isGoogleOnboarding
-                    ? 'Your Google identity is already verified. We just need department and role details to finish setup.'
-                    : 'Start with your identity and password, then we’ll guide you through department, role, and access setup.'}
-                </p>
+                <h1 style={sectionTitleStyle}>Create Your Account</h1>
+                <p style={copyStyle}>Set up your identity and password. Your role is chosen per project, when you create or join one.</p>
               </div>
 
               <div className="authfx-grid authfx-grid-2">
@@ -573,7 +443,7 @@ export function AuthPage() {
 
               <button type="submit" disabled={authAction === 'signup'} style={primaryButtonStyle(authAction === 'signup')}>
                 {authAction === 'signup' ? <span className="ui-spinner" /> : null}
-                {authAction === 'signup' ? (isGoogleOnboarding ? 'Continue Setup...' : 'Creating Account...') : (isGoogleOnboarding ? 'Continue Setup' : 'Create Account')}
+                {authAction === 'signup' ? 'Creating Account...' : 'Create Account'}
                 {authAction !== 'signup' ? <ArrowRight size={18} /> : null}
               </button>
             </form>
@@ -585,16 +455,10 @@ export function AuthPage() {
                 <CheckCircle2 size={24} />
               </div>
               <h1 style={sectionTitleStyle}>You&apos;re Ready</h1>
-              <p style={copyStyle}>
-                {isGoogleOnboarding
-                  ? 'Your Google login is fully linked. Use a project code or invite link from your producer to join a project and access your workspace.'
-                  : 'Your account is set up. Use a project code or invite link from your producer to join a project and access your workspace.'}
-              </p>
+              <p style={copyStyle}>Your account is set up. Use a project code or invite link from your producer to join a project and access your workspace.</p>
 
               <div className="authfx-summary" style={{ margin: '22px 0 20px', padding: '14px 16px', borderRadius: '26px', textAlign: 'left', ...surfaceStyle(isDark) }}>
                 <SummaryCard title="User Name" value={createdUser?.name ?? (fullName || user?.name || 'ProdSync User')} icon={UserIcon} isDark={isDark} />
-                <SummaryCard title="Role" value={selectedRole.label} icon={roleIcons[selectedRole.id] ?? ShieldCheck} isDark={isDark} />
-                <SummaryCard title="Department" value={selectedDepartment.label} icon={departmentIcons[selectedDepartment.id]} isDark={isDark} />
               </div>
 
               <button
@@ -639,83 +503,6 @@ function Notice({ tone, children }: { tone: 'error' | 'info'; children: ReactNod
   return (
     <div style={{ padding: '12px 14px', borderRadius: '18px', background: tone === 'error' ? 'rgba(239,68,68,0.1)' : 'rgba(255,106,61,0.1)', color: tone === 'error' ? '#c33f2f' : '#c54a22', fontSize: '0.92rem', lineHeight: 1.6 }}>
       {children}
-    </div>
-  )
-}
-
-function StepDots({ currentStep, isGoogle }: { currentStep: SignupStep; isGoogle: boolean }) {
-  const steps = regularStageSteps
-  return (
-    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '22px' }}>
-      {steps.map(step => (
-        <span key={step} style={{ width: step === currentStep ? '60px' : '34px', height: '10px', borderRadius: '999px', background: step === currentStep ? 'linear-gradient(90deg,#ff8a5f 0%,#ff6a3d 100%)' : 'rgba(255,255,255,0.68)', boxShadow: step === currentStep ? '0 12px 24px rgba(255,106,61,0.16)' : 'none', transition: 'all .24s ease' }} />
-      ))}
-    </div>
-  )
-}
-
-function StepFooter({
-  isDark,
-  onBack,
-  backLabel,
-  showBack = true,
-  onNext,
-  note,
-}: {
-  isDark: boolean
-  onBack: () => void
-  backLabel: string
-  showBack?: boolean
-  onNext: () => void
-  note: string
-}) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', marginTop: '28px', flexWrap: 'wrap' }}>
-      {showBack ? (
-        <button type="button" onClick={onBack} style={secondaryButtonStyle(isDark)}>
-          <ArrowLeft size={18} />
-          {backLabel}
-        </button>
-      ) : <span />}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderRadius: '999px', padding: '12px 18px', fontSize: '0.88rem', color: 'var(--auth-muted)', ...surfaceStyle(isDark) }}>
-          <Sparkles size={16} style={{ color: '#ff6a3d', flexShrink: 0 }} />
-          {note}
-        </div>
-        <button type="button" onClick={onNext} style={primaryButtonStyle()}>
-          Continue
-          <ArrowRight size={18} />
-        </button>
-      </div>
-    </div>
-  )
-}
-
-function PermissionPanel({
-  title,
-  items,
-  tone,
-  isDark,
-}: {
-  title: string
-  items: string[]
-  tone: 'positive' | 'negative'
-  isDark: boolean
-}) {
-  return (
-    <div style={{ borderRadius: '24px', padding: '18px', ...surfaceStyle(isDark) }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>
-        {tone === 'positive' ? <CheckCircle2 size={18} style={{ color: '#ff6a3d' }} /> : <XCircle size={18} style={{ color: '#ff6a3d' }} />}
-        {title}
-      </div>
-      <div style={{ marginTop: '16px', display: 'grid', gap: '12px' }}>
-        {items.map(item => (
-          <div key={item} style={{ display: 'grid', gridTemplateColumns: '18px 1fr', gap: '12px', alignItems: 'start', fontSize: '0.94rem', lineHeight: 1.65, color: 'var(--auth-muted)' }}>
-            <span style={{ color: '#ff6a3d', fontWeight: 700 }}>{tone === 'positive' ? '✔' : '✖'}</span>
-            <span>{item}</span>
-          </div>
-        ))}
-      </div>
     </div>
   )
 }

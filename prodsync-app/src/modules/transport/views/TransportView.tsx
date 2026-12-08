@@ -6,7 +6,7 @@ import { DataTable } from '@/components/shared/DataTable'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, LoadingState, PageLoader } from '@/components/system/SystemStates'
-import { useAuthStore } from '@/features/auth/auth.store'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { apiOrigin } from '@/lib/api'
 import { resolveErrorMessage, showError, showInfo, showLoading, showSuccess } from '@/lib/toast'
@@ -17,7 +17,7 @@ import { useTransportData } from '../hooks/useTransportData'
 import { useTransportLiveTracking } from '../hooks/useTransportLiveTracking'
 import { TransportTrackingMap } from './TransportTrackingMap'
 import { useMobileScrollHide } from '@/hooks/useMobileScrollHide'
-import type { User } from '@/types'
+import type { ProjectUser } from '@/types'
 import {
   getCurrentDeviceLocation,
   reverseGeocode,
@@ -127,7 +127,7 @@ function tripDestinationLabel(trip: TripUI) {
   return trip.destination?.trim() || trip.endLocation?.address?.trim() || 'Location unavailable'
 }
 
-function isProducerTrackingUser(user: User | null | undefined) {
+function isProducerTrackingUser(user: ProjectUser | null | undefined) {
   return Boolean(
     user?.role === 'EP' ||
     user?.role === 'LineProducer' ||
@@ -172,7 +172,7 @@ function formatMapModeLabel(mode: MapProviderMode, liveMeta: LiveTrackingMeta | 
 
 export function TransportView() {
   const queryClient = useQueryClient()
-  const user = useAuthStore(state => state.user)
+  const user = useProjectUser()
   const { activeProjectId, activeProject, isLoadingProjectContext } = useResolvedProjectContext()
 
   const [activeMobileTab, setActiveMobileTab] = useState<'home' | 'fleet' | 'history' | 'ledger'>('home')

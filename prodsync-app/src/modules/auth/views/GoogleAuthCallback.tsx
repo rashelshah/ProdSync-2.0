@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { PageLoader } from '@/components/system/SystemStates'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { supabase } from '@/lib/supabase'
-import { showError, showInfo, showSuccess } from '@/lib/toast'
+import { showError, showSuccess } from '@/lib/toast'
 
 async function waitForGoogleSession(timeoutMs = 8_000) {
   const startedAt = Date.now()
@@ -44,12 +44,6 @@ export function GoogleAuthCallback() {
 
       if (!result.ok) {
         showError(result.message ?? 'Google sign-in could not be completed.', { id: 'auth-google-callback' })
-        navigate('/auth', { replace: true })
-        return
-      }
-
-      if (result.needsOnboarding) {
-        showInfo('Finish your onboarding setup to continue.', { id: 'auth-google-callback' })
         navigate('/auth', { replace: true })
         return
       }

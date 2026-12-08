@@ -1,9 +1,10 @@
 import { useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
 import { APP_NAV_ITEMS, canAccessRoute, type AppRouteId } from '@/features/auth/access-rules'
-import { useAuthStore } from '@/features/auth/auth.store'
+import { isProducerUser } from '@/features/auth/role-capabilities'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
-import type { ProjectPhase, User } from '@/types'
+import type { ProjectPhase, ProjectUser } from '@/types'
 
 export type WorkflowModuleId = AppRouteId
 
@@ -39,14 +40,8 @@ export function formatProjectPhase(phase: ProjectPhase | null | undefined) {
   return PROJECT_PHASE_OPTIONS.find(option => option.value === phase)?.label ?? 'Planning'
 }
 
-export function canManageProjectWorkflowClient(user: User | null | undefined) {
-  return Boolean(
-    user?.role === 'EP'
-      || user?.role === 'LineProducer'
-      || user?.projectRoleTitle === 'Executive Producer'
-      || user?.projectRoleTitle === 'Line Producer'
-      || user?.projectRoleTitle === 'Production Manager',
-  )
+export function canManageProjectWorkflowClient(user: ProjectUser | null | undefined) {
+  return isProducerUser(user)
 }
 
 const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
@@ -83,6 +78,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
       { routeId: 'food-beverages' },
       { routeId: 'crew' },
       { routeId: 'actors' },
+      { routeId: 'wardrobe' },
       { routeId: 'camera' },
       { routeId: 'expenses', label: 'Art Department' },
       { routeId: 'approvals' },
@@ -111,6 +107,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
       { routeId: 'food-beverages' },
       { routeId: 'crew' },
       { routeId: 'actors' },
+      { routeId: 'wardrobe' },
       { routeId: 'camera' },
       { routeId: 'expenses', label: 'Art Department' },
       { routeId: 'locations' },
@@ -136,6 +133,8 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'post_production',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'projects', label: 'Project Workspace' },
+      { routeId: 'camera' },
       { routeId: 'reports' },
       { routeId: 'approvals' },
       { routeId: 'settings' },
@@ -156,6 +155,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'completed',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'projects', label: 'Project Workspace' },
       { routeId: 'reports' },
       { routeId: 'settings' },
     ],
@@ -182,28 +182,35 @@ export function getWorkflowPhaseConfig(phase: ProjectPhase | null | undefined) {
   return PHASE_CONFIG[phase ?? 'planning'] ?? PHASE_CONFIG.planning
 }
 
+export function getPhaseNavItems(user: ProjectUser | null, phase: ProjectPhase | null | undefined) {
+  return getWorkflowPhaseConfig(phase).nav.flatMap(entry => {
+    const item = itemForRoute(entry.routeId)
+    return item && canAccessRoute(user, entry.routeId) ? [{ ...item, label: entry.label ?? item.label }] : []
+  })
+}
+
+/** Where to land after opening a project: the first module this role can use in the current phase. */
+export function getDefaultWorkspacePath(user: ProjectUser | null, phase: ProjectPhase | null | undefined) {
+  const visible = new Set(getPhaseNavItems(user, phase).map(item => item.routeId))
+  return APP_NAV_ITEMS.find(item => item.routeId !== 'projects' && visible.has(item.routeId))?.path ?? '/projects'
+}
+
 export function useProjectWorkflow() {
-  const user = useAuthStore(state => state.user)
+  const user = useProjectUser()
   const { activeProject } = useResolvedProjectContext()
   const location = useLocation()
   const phase = activeProject?.projectPhase ?? 'planning'
   const config = getWorkflowPhaseConfig(phase)
-
-  const visibleNavItems = useMemo(() => {
-    if (!user) return []
-
-    return config.nav
-      .map(entry => {
-        const item = itemForRoute(entry.routeId)
-        if (!item || !canAccessRoute(user, entry.routeId)) return null
-        return { ...item, label: entry.label ?? item.label }
-      })
-      .filter((item): item is NonNullable<typeof item> => Boolean(item))
-  }, [config.nav, user])
+  const visibleNavItems = useMemo(() => getPhaseNavItems(user, phase), [phase, user])
 
   const visibleRouteIds = new Set(visibleNavItems.map(item => item.routeId))
   const currentNavItem = APP_NAV_ITEMS.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)) ?? null
-  const isCurrentRouteHiddenByPhase = Boolean(currentNavItem && !visibleRouteIds.has(currentNavItem.routeId))
+  const isCurrentRouteHiddenByPhase = Boolean(
+    currentNavItem
+      && currentNavItem.routeId !== 'projects'
+      && canAccessRoute(user, currentNavItem.routeId)
+      && !visibleRouteIds.has(currentNavItem.routeId),
+  )
 
   return {
     phase,

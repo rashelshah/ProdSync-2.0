@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useAuthStore } from '@/features/auth/auth.store'
-import { isProducerRole } from '@/features/auth/access-rules'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { reportsService } from '@/services/reports.service'
 import type { BudgetAllocationDepartment, ProjectCurrency } from '@/types'
 import { formatCurrency } from '@/utils'
@@ -18,17 +17,16 @@ export function ModuleBudgetBadge({
   department: BudgetAllocationDepartment
   currency?: ProjectCurrency
 }) {
+  const user = useProjectUser()
+  const canView = Boolean(user?.modules.includes('reports'))
   const departmentQ = useQuery({
     queryKey: ['reports-departments', projectId],
     queryFn: () => reportsService.getDepartments(projectId),
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId) && canView,
     staleTime: 30_000,
   })
 
   const row = departmentQ.data?.find(item => normalizeDepartment(item.department) === department)
-
-  const user = useAuthStore(s => s.user)
-  const canView = user && (isProducerRole(user.role) || user.role === 'HOD')
 
   if (!row || !canView) {
     return null

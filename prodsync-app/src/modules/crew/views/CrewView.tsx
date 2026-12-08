@@ -8,7 +8,7 @@ import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, LoadingState, PageLoader } from '@/components/system/SystemStates'
 import { useProject } from '@/context/ProjectContext'
 import { invalidateProjectData } from '@/context/project-sync'
-import { useAuthStore } from '@/features/auth/auth.store'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
 import { normalizeCrewPlanningDepartments, summarizeCrewPlanningDepartments } from '@/modules/projects/planningTemplates'
 import { projectsService } from '@/services/projects.service'
@@ -184,7 +184,7 @@ function formatRoleLabel(role: ProjectRequestedRole | string | undefined | null)
 
 export function CrewView() {
   const queryClient = useQueryClient()
-  const user = useAuthStore(state => state.user)
+  const user = useProjectUser()
   const { project: activeProject } = useProject()
   const {
     activeProjectId,
@@ -204,7 +204,8 @@ export function CrewView() {
   const planningQ = useQuery({
     queryKey: ['project-planning', activeProjectId],
     queryFn: () => projectsService.getProjectPlanning(activeProjectId!),
-    enabled: Boolean(activeProjectId),
+    // Planning holds cost estimates, so only roles that can edit it may read it.
+    enabled: Boolean(activeProjectId && user?.modules.includes('settings')),
     staleTime: 30_000,
   })
 

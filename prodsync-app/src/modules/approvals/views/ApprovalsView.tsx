@@ -6,7 +6,7 @@ import { KpiCard } from '@/components/shared/KpiCard'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
-import { RoleGuard } from '@/features/auth/RoleGuard'
+import { ProducerOnly } from '@/features/auth/RoleGuard'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
@@ -129,7 +129,7 @@ export function ApprovalsView() {
           <h1 className="page-title page-title-compact">Approvals Center</h1>
           <p className="page-subtitle">Approval workflows now read and update the live backend queue for the selected project.</p>
         </div>
-        <RoleGuard permission="canApproveExpense">
+        <ProducerOnly>
           <button
             onClick={() => runApprovalAction(() => approveAllMutation.mutateAsync(), {
               successMessage: 'All pending requests approved.',
@@ -143,7 +143,7 @@ export function ApprovalsView() {
             <span className="material-symbols-outlined text-sm">done_all</span>
             {activeAction === 'approve-all' ? 'Updating...' : 'Approve All'}
           </button>
-        </RoleGuard>
+        </ProducerOnly>
       </header>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6">
@@ -227,7 +227,7 @@ export function ApprovalsView() {
                         Visible for sync. Action unlocks after the current department approval stage is completed.
                       </p>
                     )}
-                    <RoleGuard permission="canApproveExpense">
+                    <ProducerOnly>
                       <div className="mt-4 flex gap-3">
                         <button
                           onClick={() => runApprovalAction(() => approvalsService.approveItem(activeProjectId!, item.id), {
@@ -254,7 +254,7 @@ export function ApprovalsView() {
                           {activeAction === `reject-${item.id}` ? 'Denying...' : 'Deny'}
                         </button>
                       </div>
-                    </RoleGuard>
+                    </ProducerOnly>
                   </div>
                 ))
               )}
@@ -306,7 +306,7 @@ export function ApprovalsView() {
             <span className="page-kicker text-orange-500">Decision Layer</span>
             <h1 className="page-title page-title-compact mt-1 text-zinc-900 dark:text-white tracking-tight leading-none">Approvals Center</h1>
           </div>
-          <RoleGuard permission="canApproveExpense">
+          <ProducerOnly>
             <button
               onClick={() => runApprovalAction(() => approveAllMutation.mutateAsync(), {
                   successMessage: 'All pending requests approved.',
@@ -319,7 +319,7 @@ export function ApprovalsView() {
              >
               Approve<br/>All
             </button>
-          </RoleGuard>
+          </ProducerOnly>
         </div>
       </header>
 
@@ -389,7 +389,7 @@ export function ApprovalsView() {
                        </div>
                     </div>
                   </div>
-                  <RoleGuard permission="canApproveExpense">
+                  <ProducerOnly>
                      <div className="flex w-full mt-2">
                         <button
                           onClick={() => runApprovalAction(() => approvalsService.rejectItem(activeProjectId!, item.id), {
@@ -416,7 +416,7 @@ export function ApprovalsView() {
                           {activeAction === `approve-${item.id}` ? 'APPROVING' : 'APPROVE'}
                         </button>
                      </div>
-                  </RoleGuard>
+                  </ProducerOnly>
                 </div>
                ))
              )}
