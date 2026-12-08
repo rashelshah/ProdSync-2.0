@@ -1,7 +1,7 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { cn } from '@/utils'
 
-import { getUserRoleLabel } from '@/features/auth/onboarding'
+import { useActiveProjectRole } from '@/features/projects/useActiveProjectRole'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useProjectAlerts } from '@/features/alerts/useProjectAlerts'
 import { useProjectWorkflow } from '@/features/workflow/projectWorkflow'
@@ -24,6 +24,7 @@ export function Sidebar({
   onMobileClose,
 }: SidebarProps) {
   const user = useAuthStore(s => s.user)
+  const projectRole = useActiveProjectRole()
   const logout = useAuthStore(s => s.logout)
   const { alerts } = useProjectAlerts()
   const criticalAlerts = alerts.filter(a => a.severity === 'critical' && !a.acknowledged)
@@ -31,7 +32,6 @@ export function Sidebar({
   const navigate = useNavigate()
   const { visibleNavItems } = useProjectWorkflow()
   const navItems = user ? visibleNavItems : []
-  const userRoleLabel = user ? getUserRoleLabel(user) : 'Crew Member'
   const effectiveCollapsed = isMobileViewport ? false : isCollapsed
   const showMobileBackdrop = isMobileViewport && isMobileOpen
   const handleCollapseAction = () => {
@@ -166,7 +166,7 @@ export function Sidebar({
             {!effectiveCollapsed && (
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-zinc-900 dark:text-white">{user?.name}</p>
-                <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-zinc-500 dark:text-zinc-400">{userRoleLabel}</p>
+                {projectRole && <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-zinc-500 dark:text-zinc-400">{projectRole.role}</p>}
               </div>
             )}
             <button

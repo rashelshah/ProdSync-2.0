@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useProjectAlerts } from '@/features/alerts/useProjectAlerts'
-import { getUserRoleLabel } from '@/features/auth/onboarding'
+import { useActiveProjectRole } from '@/features/projects/useActiveProjectRole'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { showSuccess } from '@/lib/toast'
@@ -27,13 +27,13 @@ export function Header({
   const navigate = useNavigate()
   const { alerts, unreadCount, acknowledgeAll, isAcknowledgingAll } = useProjectAlerts()
   const user = useAuthStore(s => s.user)
+  const projectRole = useActiveProjectRole()
   const { theme, toggleTheme } = useTheme()
   const logout = useAuthStore(s => s.logout)
   const [showAlerts, setShowAlerts] = useState(false)
   const [showProfileMenu, setShowProfileMenu] = useState(false)
 
   const recentAlerts = alerts.slice(0, 5)
-  const userRoleLabel = user ? getUserRoleLabel(user) : 'Crew Member'
 
   return (
     <header
@@ -151,7 +151,7 @@ export function Header({
             <button onClick={() => setShowProfileMenu(prev => !prev)} className="flex items-center gap-3 rounded-full border border-zinc-200 bg-white px-2 py-2 pl-3 pr-2.5 dark:border-zinc-800 dark:bg-zinc-900 transition-colors hover:border-orange-200 hover:bg-orange-50 dark:hover:border-orange-500/20 dark:hover:bg-orange-500/10 max-md:border-white/60 max-md:bg-white/88 max-md:p-1.5 max-md:pl-1.5 max-md:pr-1.5 max-md:shadow-[0_12px_24px_rgba(15,23,42,0.08)] max-md:dark:border-white/10 max-md:dark:bg-zinc-900/78 pointer-events-auto outline-none">
               <div className="hidden text-right sm:block">
                 <p className="text-sm font-semibold text-zinc-900 dark:text-white">{user?.name}</p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">{userRoleLabel}</p>
+                {projectRole && <p className="max-w-56 truncate text-xs text-zinc-500 dark:text-zinc-400">{projectRole.role} · {projectRole.projectName}</p>}
               </div>
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-zinc-900 text-sm font-bold text-white dark:bg-white dark:text-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm shadow-black/5 dark:shadow-black/20">
                 {user?.name.charAt(0) ?? 'U'}
