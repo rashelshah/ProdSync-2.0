@@ -120,7 +120,7 @@ function getPasswordChecks(password: string): PasswordChecks {
   return {
     minLength: password.length >= 8,
     uppercase: /[A-Z]/.test(password),
-    number: /\\d/.test(password),
+    number: /\d/.test(password),
     special: /[^A-Za-z0-9]/.test(password),
   }
 }
@@ -527,7 +527,7 @@ export function AuthPage() {
                 <p style={copyStyle}>
                   {isGoogleOnboarding
                     ? 'Your Google identity is already verified. We just need department and role details to finish setup.'
-                    : 'Start with your identity and password, then we&apos;ll guide you through department, role, and access setup.'}
+                    : 'Start with your identity and password, then we’ll guide you through department, role, and access setup.'}
                 </p>
               </div>
 
