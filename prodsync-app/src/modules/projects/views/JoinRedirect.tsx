@@ -7,14 +7,13 @@ import { useProjectsStore } from '@/features/projects/projects.store'
 import { projectsService, type ProjectPreview } from '@/services/projects.service'
 import { resolveErrorMessage, showError, showSuccess, showLoading } from '@/lib/toast'
 import { invalidateProjectData } from '@/context/project-sync'
-import { getDefaultWorkspacePath } from '@/features/auth/access-rules'
 import {
   DEPARTMENT_OPTIONS,
   getRoleOptionsForDepartment,
 } from '@/features/auth/onboarding'
 import { cn, formatDate } from '@/utils'
 import { Users, CheckCircle2, ShieldCheck, Briefcase, Camera, Palette, Truck, Film, Sparkles, Building2, Clapperboard, type LucideIcon } from 'lucide-react'
-import type { ProjectDepartment, ProjectRequestedRole, ProjectStage, UserRole } from '@/types'
+import type { ProjectDepartment, ProjectRequestedRole, ProjectStage } from '@/types'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { getThemeVars, surfaceStyle, insetStyle, StageFrame, StepFooter } from '@/features/auth/components/AuthUI'
 
@@ -98,10 +97,8 @@ export function JoinRedirect() {
   const [showRoleModal, setShowRoleModal] = useState(false)
   const [modalStep, setModalStep] = useState<'department' | 'role'>('department')
 
-  // Default to user's own department if available, otherwise 'production'
-  const userDept: ProjectDepartment = (user?.departmentId as ProjectDepartment | undefined) ?? 'production'
-  const [joinDepartment, setJoinDepartment] = useState<ProjectDepartment>(userDept)
-  const [joinRole, setJoinRole] = useState<ProjectRequestedRole>('Crew Member')
+  const [joinDepartment, setJoinDepartment] = useState<ProjectDepartment>('production')
+  const [joinRole, setJoinRole] = useState<ProjectRequestedRole>('1st AD')
 
   const roleOptions = useMemo(() => getRoleOptionsForDepartment(joinDepartment), [joinDepartment])
   const selectedDepartment = useMemo(
@@ -150,24 +147,15 @@ export function JoinRedirect() {
 
     try {
       const response = await projectsService.joinProject(token, joinRole, selectedDepartment.id)
-      if (response && response.project) {
-        if (response.joinStatus === 'pending') {
-          showSuccess('Request sent! Waiting for EP approval.', { id: 'join-flow' })
-          navigate('/projects')
-        } else {
-          showSuccess('Successfully joined project!', { id: 'join-flow' })
-          setActiveProject(response.project.id, response.project.currency)
-          await invalidateProjectData(queryClient, { userId: user?.id })
-          
-          // user is non-null here (we guard \`if (!user) return null\` before render)
-          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-          navigate(getDefaultWorkspacePath({ ...user!, role: 'Crew' as UserRole }))
-        }
-      } else {
-        // Already a member?
-        showSuccess('Opened project.', { id: 'join-flow' })
-        navigate('/projects') 
+      if (response.joinStatus === 'pending') {
+        showSuccess('Request sent! Waiting for producer approval.', { id: 'join-flow' })
+      } else if (response.project) {
+        // The server only skips approval for people who are already on the project.
+        showSuccess('You are already on this project.', { id: 'join-flow' })
+        setActiveProject(response.project.id, response.project.currency)
+        await invalidateProjectData(queryClient, { userId: user?.id })
       }
+      navigate('/projects')
     } catch (err) {
       showError(resolveErrorMessage(err, 'Failed to join the project.'), { id: 'join-flow' })
       setIsJoining(false)

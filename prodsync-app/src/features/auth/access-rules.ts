@@ -1,6 +1,4 @@
-import type { User, UserRole } from '@/types'
-import { canAccessActorsWorkspace, canAccessArtWorkspace, canAccessCameraWorkspace, canAccessFoodBeveragesWorkspace, canAccessLocationsWorkspace, canAccessReportsWorkspace, isProducerUser } from './role-capabilities'
-import { canAccessCrewModule } from '@/utils/permissionGuard'
+import type { ProjectMember, ProjectUser, User, UserRole } from '@/types'
 
 export type AppRouteId =
   | 'dashboard'
@@ -35,78 +33,33 @@ export const APP_NAV_ITEMS: { path: string; label: string; icon: string; routeId
   { path: '/settings', label: 'Settings', icon: 'settings', routeId: 'settings' },
 ]
 
-const COMMAND_ROLES: UserRole[] = ['EP', 'LineProducer']
-const FIELD_ROLES: UserRole[] = ['Crew', 'Driver', 'DataWrangler']
-
-function hasDepartmentAccess(user: User, departments: string[]) {
-  return Boolean(user.departmentId && departments.includes(user.departmentId))
+const ACCESS_LEVELS: Record<string, UserRole> = {
+  EP: 'EP',
+  LINE_PRODUCER: 'LineProducer',
+  HOD: 'HOD',
+  SUPERVISOR: 'Supervisor',
+  CREW: 'Crew',
+  DRIVER: 'Driver',
+  DATA_WRANGLER: 'DataWrangler',
 }
 
-export function isProducerRole(role: UserRole) {
-  return COMMAND_ROLES.includes(role)
-}
+export function toProjectUser(user: User | null | undefined, member: ProjectMember | null | undefined): ProjectUser | null {
+  if (!user || !member) return null
 
-export function isFieldRole(role: UserRole) {
-  return FIELD_ROLES.includes(role)
-}
-
-export function canAccessRoute(user: User, routeId: AppRouteId) {
-  switch (routeId) {
-    case 'dashboard':
-      return isProducerUser(user)
-    case 'projects':
-      return true
-    case 'transport':
-      return isProducerRole(user.role) || user.role === 'Driver' || hasDepartmentAccess(user, ['transport', 'production'])
-    case 'camera':
-      return canAccessCameraWorkspace(user) || user.role === 'DataWrangler' || hasDepartmentAccess(user, ['camera', 'post'])
-    case 'crew':
-      return canAccessCrewModule(user)
-    case 'expenses':
-      return canAccessArtWorkspace(user) || hasDepartmentAccess(user, ['production'])
-    case 'actors':
-      return canAccessActorsWorkspace(user) || hasDepartmentAccess(user, ['actors'])
-    case 'wardrobe':
-      return isProducerRole(user.role) || hasDepartmentAccess(user, ['wardrobe'])
-    case 'accommodation':
-      return isProducerRole(user.role) || hasDepartmentAccess(user, ['production', 'actors'])
-    case 'food-beverages':
-      return canAccessFoodBeveragesWorkspace(user)
-    case 'locations':
-      return canAccessLocationsWorkspace(user)
-    case 'approvals':
-      return isProducerUser(user)
-    case 'reports':
-      return canAccessReportsWorkspace(user)
-    case 'settings':
-      return isProducerUser(user)
-    default:
-      return false
+  return {
+    ...user,
+    role: ACCESS_LEVELS[member.accessRole] ?? 'Crew',
+    projectRoleTitle: member.role,
+    departmentId: member.department,
+    modules: member.modules,
   }
 }
 
-export function getDefaultAuthorizedPath(user: User) {
+// The server decides which modules a role gets (backend/src/utils/projectRoles.ts); the app only mirrors it.
+export function canAccessRoute(user: ProjectUser | null, routeId: AppRouteId) {
+  return routeId === 'projects' || Boolean(user?.modules.includes(routeId))
+}
+
+export function getDefaultAuthorizedPath() {
   return '/projects'
 }
-
-export function getDefaultWorkspacePath(user: User) {
-  for (const item of APP_NAV_ITEMS) {
-    if (item.routeId === 'projects') continue
-    if (canAccessRoute(user, item.routeId)) {
-      return item.path
-    }
-  }
-  return '/projects'
-}
-
-export function resolveAuthorizedPath(user: User, requestedPath?: string | null) {
-  if (!requestedPath) return getDefaultAuthorizedPath(user)
-
-  const matchingRoute = APP_NAV_ITEMS.find(item => requestedPath === item.path || requestedPath.startsWith(`${item.path}/`))
-  if (matchingRoute?.routeId === 'projects' && canAccessRoute(user, 'projects')) {
-    return '/projects'
-  }
-
-  return getDefaultAuthorizedPath(user)
-}
-

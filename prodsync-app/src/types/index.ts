@@ -6,12 +6,15 @@ export interface User {
   id: string
   name: string
   email?: string
-  role: UserRole
-  roleLabel?: string
-  projectRoleTitle?: ProjectRequestedRole
-  departmentId?: ProjectDepartment
-  departmentLabel?: string
   avatarUrl?: string
+}
+
+/** The signed-in user as a member of one project. Roles only exist per project, never on the account. */
+export interface ProjectUser extends User {
+  role: UserRole
+  projectRoleTitle: ProjectRequestedRole
+  departmentId: ProjectDepartment
+  modules: string[]
 }
 
 export type ProjectStage = 'pre-production' | 'shooting' | 'post'
@@ -97,6 +100,9 @@ export interface ProjectMember {
   userId: string
   projectId: string
   role: ProjectRequestedRole
+  accessRole: string
+  department: ProjectDepartment
+  modules: string[]
   permissions: string[]
   approvedAt: string
 }
@@ -106,7 +112,7 @@ export interface ProjectJoinRequest {
   userId: string
   userName: string
   projectId: string
-  projectDetails?: ProjectRecord | null
+  projectDetails?: Pick<ProjectRecord, 'id' | 'name' | 'location' | 'status' | 'ownerName'> | null
   roleRequested: ProjectRequestedRole
   status: 'pending' | 'approved' | 'rejected'
   message?: string

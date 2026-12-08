@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { invalidateProjectData } from '@/context/project-sync'
+import { toProjectUser } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
+import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { canManageProjectWorkflowClient, formatProjectPhase, PROJECT_PHASE_OPTIONS } from '@/features/workflow/projectWorkflow'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
 import { projectsService } from '@/services/projects.service'
@@ -16,7 +18,10 @@ interface ProjectPhaseControlProps {
 export function ProjectPhaseControl({ project, showHistory = false, compact = false }: ProjectPhaseControlProps) {
   const queryClient = useQueryClient()
   const user = useAuthStore(state => state.user)
-  const canManagePhase = canManageProjectWorkflowClient(user) || project.ownerId === user?.id
+  const { projectMembers } = useResolvedProjectContext()
+  // This card can belong to any project, not just the active one, so use that project's membership.
+  const projectUser = toProjectUser(user, projectMembers.find(member => member.projectId === project.id))
+  const canManagePhase = canManageProjectWorkflowClient(projectUser) || project.ownerId === user?.id
 
   const historyQ = useQuery({
     queryKey: ['project-phase-history', project.id],

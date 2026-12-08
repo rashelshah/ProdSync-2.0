@@ -7,7 +7,7 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
-import { useAuthStore } from '@/features/auth/auth.store'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import {
   canApproveArtExpense,
   canCreateArtExpense,
@@ -685,7 +685,7 @@ export function ExpensesView() {
   const [activeMobileTab, setActiveMobileTab] = useState<'home' | 'expenses' | 'props' | 'sets'>('home')
   const { navRef: bottomNavRef, companionRef: floatingActionsRef } = useMobileScrollHide()
   const queryClient = useQueryClient()
-  const user = useAuthStore(state => state.user)
+  const user = useProjectUser()
   const { activeProjectId, activeProject, isLoadingProjectContext } = useResolvedProjectContext()
   const canCreateExpenses = canCreateArtExpense(user)
   const canRemoveExpenses = canDeleteArtExpense(user)

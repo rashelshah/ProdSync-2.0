@@ -5,7 +5,7 @@ import { Surface } from '@/components/shared/Surface'
 import { ProjectPhaseControl } from '@/components/project/ProjectPhaseControl'
 import { useProject } from '@/context/ProjectContext'
 import { invalidateProjectData } from '@/context/project-sync'
-import { useAuthStore } from '@/features/auth/auth.store'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { canManageProjectWorkflowClient } from '@/features/workflow/projectWorkflow'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
 import { projectsService } from '@/services/projects.service'
@@ -51,7 +51,7 @@ export function SettingsView() {
   const [isEditingBudget, setIsEditingBudget] = useState(false)
   const [showAllDepartments, setShowAllDepartments] = useState(false)
   const queryClient = useQueryClient()
-  const user = useAuthStore(state => state.user)
+  const user = useProjectUser()
   const { project: activeProject, activeProjectId, projectProgress } = useProject()
   const [name, setName] = useState('')
   const [location, setLocation] = useState('')

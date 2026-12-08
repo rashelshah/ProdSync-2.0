@@ -6,7 +6,7 @@ import { KpiCard } from '@/components/shared/KpiCard'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
-import { useAuthStore } from '@/features/auth/auth.store'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import {
   canLogCameraMovement,
   canManageCameraWishlist,
@@ -625,7 +625,7 @@ export function CameraView() {
   const [activeMobileTab, setActiveMobileTab] = useState<'home' | 'activity' | 'reports' | 'alerts' | 'wishlist'>('home')
   const { navRef: bottomNavRef, companionRef: floatingActionsRef } = useMobileScrollHide()
   const queryClient = useQueryClient()
-  const user = useAuthStore(state => state.user)
+  const user = useProjectUser()
   const { activeProjectId, activeProject, isLoadingProjectContext } = useResolvedProjectContext()
   const { wishlist, requests, logs, damageReports, alerts, isLoading, isError } = useCameraData(activeProjectId)
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)

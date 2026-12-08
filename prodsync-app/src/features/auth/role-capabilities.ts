@@ -1,6 +1,6 @@
-import type { User } from '@/types'
+import type { ProjectUser } from '@/types'
 
-type UserLike = Pick<User, 'role' | 'projectRoleTitle' | 'departmentId'> | null | undefined
+type UserLike = Pick<ProjectUser, 'role' | 'projectRoleTitle' | 'departmentId' | 'modules'> | null | undefined
 
 function hasProjectRole(user: UserLike, titles: string[]) {
   return Boolean(user?.projectRoleTitle && titles.includes(user.projectRoleTitle))
@@ -50,7 +50,7 @@ export function isArtAssistant(user: UserLike) {
 }
 
 export function canAccessCameraWorkspace(user: UserLike) {
-  return isProducerUser(user) || isCameraDop(user) || isCameraFirstAc(user) || isCameraOperator(user)
+  return Boolean(user?.modules.includes('camera'))
 }
 
 export function canManageCameraWishlist(user: UserLike) {
@@ -78,7 +78,7 @@ export function canReviewCameraRequestAtProducerStage(user: UserLike) {
 }
 
 export function canAccessArtWorkspace(user: UserLike) {
-  return isProducerUser(user) || isArtDirector(user) || isArtAssistant(user)
+  return Boolean(user?.modules.includes('expenses'))
 }
 
 export function canCreateArtExpense(user: UserLike) {
@@ -109,14 +109,6 @@ export function canApproveArtExpense(user: UserLike) {
   return isProducerUser(user)
 }
 
-export function canAccessReportsWorkspace(user: UserLike) {
-  return Boolean(
-    isProducerUser(user)
-      || user?.role === 'HOD'
-      || hasProjectRole(user, ['DOP', 'Art Director', 'Transport Captain', 'Costume Supervisor', 'Editor', 'Production Manager']),
-  )
-}
-
 export function isActorCoordinator(user: UserLike) {
   return Boolean(
     hasProjectRole(user, ['Actor Coordinator'])
@@ -132,7 +124,7 @@ export function isJuniorArtistCoordinator(user: UserLike) {
 }
 
 export function canAccessActorsWorkspace(user: UserLike) {
-  return isProducerUser(user) || isActorCoordinator(user) || isJuniorArtistCoordinator(user)
+  return Boolean(user?.modules.includes('actors'))
 }
 
 export function canManageActorsOperations(user: UserLike) {
@@ -158,7 +150,7 @@ export function isWardrobeStylist(user: UserLike) {
 }
 
 export function canAccessWardrobeWorkspace(user: UserLike) {
-  return isProducerUser(user) || isCostumeSupervisor(user) || isWardrobeStylist(user)
+  return Boolean(user?.modules.includes('wardrobe'))
 }
 
 export function canManageWardrobeOperations(user: UserLike) {
@@ -167,28 +159,4 @@ export function canManageWardrobeOperations(user: UserLike) {
 
 export function canDeleteWardrobeContinuity(user: UserLike) {
   return isProducerUser(user) || isCostumeSupervisor(user)
-}
-
-export function canAccessLocationsWorkspace(user: UserLike) {
-  return Boolean(
-    isProducerUser(user)
-      || user?.role === 'HOD'
-      || hasProjectRole(user, ['Production Manager', 'DOP', 'Art Director', 'Transport Captain', 'Costume Supervisor', 'Editor', 'Actor Coordinator']),
-  )
-}
-
-export function canAccessFoodBeveragesWorkspace(user: UserLike) {
-  return Boolean(
-    isProducerUser(user)
-      || user?.role === 'HOD'
-      || hasProjectRole(user, ['Production Manager', 'Production Coordinator']),
-  )
-}
-
-export function canSubmitFoodForecast(user: UserLike) {
-  return Boolean(
-    canAccessFoodBeveragesWorkspace(user)
-      || user?.role === 'HOD'
-      || hasProjectRole(user, ['Production Manager', 'Production Coordinator']),
-  )
 }

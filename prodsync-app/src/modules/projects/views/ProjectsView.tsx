@@ -6,11 +6,12 @@ import { Surface } from '@/components/shared/Surface'
 import { ProjectPhaseControl } from '@/components/project/ProjectPhaseControl'
 import { EmptyState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
-import { getDefaultWorkspacePath, isProducerRole } from '@/features/auth/access-rules'
-import { getProjectRoleTitle, getRoleOptionsForDepartment } from '@/features/auth/onboarding'
+import { toProjectUser } from '@/features/auth/access-rules'
+import { getRoleOptionsForDepartment } from '@/features/auth/onboarding'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { useProjectsStore } from '@/features/projects/projects.store'
+import { canManageProjectWorkflowClient, getDefaultWorkspacePath } from '@/features/workflow/projectWorkflow'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
 import { projectsService, type ProjectPreview } from '@/services/projects.service'
 import { cn, formatCurrency, formatDate, timeAgo } from '@/utils'
@@ -43,7 +44,7 @@ export function ProjectsView() {
   const [isVerifyingCode, setIsVerifyingCode] = useState(false)
   const [showJoinModal, setShowJoinModal] = useState(false)
   const [joinDepartment, setJoinDepartment] = useState<ProjectDepartment>('production')
-  const [joinRole, setJoinRole] = useState<ProjectRequestedRole>('Crew Member')
+  const [joinRole, setJoinRole] = useState<ProjectRequestedRole>('1st AD')
 
   const joinRequestsQ = useQuery({
     queryKey: ['project-join-requests'],
@@ -53,41 +54,20 @@ export function ProjectsView() {
   })
   const joinRequests = joinRequestsQ.data ?? []
 
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
-  const [requestedRole, setRequestedRole] = useState<ProjectRequestedRole>('Crew Member')
-  const [requestMessage, setRequestMessage] = useState('')
   const [projectAction, setProjectAction] = useState<string | null>(null)
   const [deleteProjectTarget, setDeleteProjectTarget] = useState<ProjectRecord | null>(null)
 
-  const currentUser = user ?? {
-    id: '',
-    name: '',
-    role: 'Crew' as const,
-    roleLabel: 'Crew Member',
-    projectRoleTitle: 'Crew Member' as ProjectRequestedRole,
-    departmentId: 'production' as ProjectDepartment,
-  }
-
-  const ownedProjects = projects.filter(project => project.ownerId === currentUser.id)
-  const producerView = isProducerRole(currentUser.role) || ownedProjects.length > 0
-  const visibleProjects = producerView ? projects : projects
-  const membershipProjectIds = new Set(projectMembers.filter(member => member.userId === currentUser.id).map(member => member.projectId))
+  const userId = user?.id ?? ''
+  const ownedProjects = projects.filter(project => project.ownerId === userId)
+  const membershipProjectIds = new Set(projectMembers.filter(member => member.userId === userId).map(member => member.projectId))
   const accessibleProjectIds = Array.from(new Set([...ownedProjects.map(project => project.id), ...Array.from(membershipProjectIds)]))
   const joinRoleOptions = getRoleOptionsForDepartment(joinDepartment).map(option => option.id)
-  const relevantJoinRequests = producerView
-    ? joinRequests.filter(request => request.status === 'pending')
-    : joinRequests.filter(request => request.userId === currentUser.id && request.status === 'pending')
-
-  const selectedProject = selectedProjectId ? visibleProjects.find(project => project.id === selectedProjectId) ?? null : null
-
-  const requestJoinMutation = useMutation({
-    mutationFn: projectsService.createJoinRequest,
-    onSuccess: async () => {
-      setSelectedProjectId(null)
-      setRequestMessage('')
-      await invalidateProjectData(queryClient, { userId: user?.id })
-    },
-  })
+  // Shown to anyone who can review join requests on at least one project; the server scopes the list.
+  const canReviewJoinRequests = ownedProjects.length > 0
+    || projectMembers.some(member => member.accessRole === 'EP' || member.accessRole === 'LINE_PRODUCER')
+  const pendingRequests = joinRequests.filter(request => request.status === 'pending')
+  const myPendingRequests = pendingRequests.filter(request => request.userId === userId)
+  const requestsToReview = pendingRequests.filter(request => request.userId !== userId)
 
   async function verifyProjectCode(code: string) {
     if (!code.trim()) return
@@ -122,19 +102,17 @@ export function ProjectsView() {
         const upperCode = joinCodeInput.toUpperCase()
         const token = upperCode.includes('/JOIN/') ? upperCode.split('/JOIN/')[1].trim() : joinCodeInput.trim()
         const joined = await projectsService.joinProject(token, joinRole, joinDepartment)
-        if (joined?.project) {
-          setShowJoinModal(false)
-          setPreviewProject(null)
-          setJoinCodeInput('')
-          setActiveProject(joined.project.id, joined.project.currency)
-          await invalidateProjectData(queryClient, { userId: user?.id })
-          navigate(getDefaultWorkspacePath(currentUser))
-        }
+        setShowJoinModal(false)
+        setPreviewProject(null)
+        setJoinCodeInput('')
+        await invalidateProjectData(queryClient, { userId: user?.id })
+        await joinRequestsQ.refetch()
+        return joined
       },
       {
         actionKey: 'project-join',
-        loadingMessage: 'Joining project...',
-        successMessage: 'Successfully joined project!',
+        loadingMessage: 'Sending join request...',
+        successMessage: 'Request sent. You get access once a producer approves it.',
         errorMessage: 'Could not join project at this time.',
       }
     )
@@ -147,18 +125,6 @@ export function ProjectsView() {
       await invalidateProjectData(queryClient, { userId: user?.id })
     },
   })
-
-  useEffect(() => {
-    if (!user) return
-    setRequestedRole(getProjectRoleTitle(currentUser))
-  }, [currentUser, user])
-
-  useEffect(() => {
-    if (!user) return
-    if (!joinRoleOptions.includes(requestedRole)) {
-      setRequestedRole(joinRoleOptions[0])
-    }
-  }, [joinRoleOptions, requestedRole, user])
 
   useEffect(() => {
     if (!user) return
@@ -194,7 +160,7 @@ export function ProjectsView() {
   }
 
   function openPlanning(projectId: string) {
-    const project = projects.find(item => item.id === projectId) ?? visibleProjects.find(item => item.id === projectId) ?? null
+    const project = projects.find(item => item.id === projectId) ?? null
     setActiveProject(projectId, project?.currency ?? 'INR')
     navigate(`/projects/${projectId}/planning`)
   }
@@ -204,30 +170,13 @@ export function ProjectsView() {
   }
 
   function openProject(projectId: string) {
-    const project = projects.find(item => item.id === projectId) ?? visibleProjects.find(item => item.id === projectId) ?? null
+    const project = projects.find(item => item.id === projectId) ?? null
     setActiveProject(projectId, project?.currency ?? 'INR')
-    navigate(getDefaultWorkspacePath(currentUser))
+    navigate(getDefaultWorkspacePath(projectUserFor(projectId), project?.projectPhase))
   }
 
-  function submitJoinRequest() {
-    if (!selectedProject) {
-      showError('Select a project before sending a request.', { id: 'project-join-request' })
-      return
-    }
-
-    void runProjectAction(
-      () => requestJoinMutation.mutateAsync({
-        projectId: selectedProject.id,
-        roleRequested: requestedRole,
-        message: requestMessage.trim() || undefined,
-      }),
-      {
-        actionKey: 'project-join-request',
-        loadingMessage: 'Sending access request...',
-        successMessage: 'Access request sent.',
-        errorMessage: 'Access request could not be sent.',
-      },
-    )
+  function projectUserFor(projectId: string) {
+    return toProjectUser(user, projectMembers.find(member => member.projectId === projectId))
   }
 
   function confirmDeleteProject() {
@@ -253,10 +202,6 @@ export function ProjectsView() {
     )
   }
 
-  function getRequestForProject(projectId: string) {
-    return joinRequests.find(request => request.projectId === projectId && request.userId === currentUser.id)
-  }
-
   if (isLoadingProjectContext) {
     return <PageLoader open message="Loading project access..." />
   }
@@ -268,7 +213,7 @@ export function ProjectsView() {
           <span className="page-kicker max-md:text-[10px]">Access Control</span>
           <h1 className="page-title page-title-compact max-md:text-2xl mt-1">Projects Hub</h1>
           <p className="page-subtitle mt-2 max-md:text-xs max-md:leading-snug">
-            Project membership is the gatekeeper for every module. Producers manage creation and approvals, while crew and department users can only request access.
+            Your role is set per project. Create a project to lead it, or join one with a code and wait for a producer to approve you.
           </p>
         </div>
 
@@ -286,45 +231,51 @@ export function ProjectsView() {
         </div>
       </header>
 
-      {producerView ? (
-        <>
+      <div className="space-y-8">
+        {(accessibleProjectIds.length > 0 || myPendingRequests.length > 0) && (
           <section className="space-y-5">
             <div className="section-heading">
               <div>
-                <p className="section-kicker">Producer View</p>
-                <h2 className="section-title">My Projects</h2>
+                <p className="section-kicker">Membership Access</p>
+                <h2 className="section-title">Your Projects</h2>
               </div>
             </div>
 
-            {ownedProjects.length === 0 ? (
-              <Surface variant="muted" padding="lg">
-                <EmptyState icon="workspaces" title="No projects yet" description="Create your first project to unlock the workspace and start inviting departments." />
-                <div className="mt-6 flex justify-center">
-                  <button onClick={startPlanning} className="btn-primary">
-                    <Plus className="h-4 w-4" />
-                    Start Project Planning
-                  </button>
-                </div>
-              </Surface>
-            ) : (
-              <div className="grid gap-5 xl:grid-cols-2">
-                {ownedProjects.map(project => (
+            <div className="grid gap-5 xl:grid-cols-2">
+              {projects.map(project => {
+                const isOwner = project.ownerId === userId
+                const projectUser = projectUserFor(project.id)
+
+                return (
                   <ProjectCard
                     key={project.id}
                     project={project}
                     badgeClass={statusTone[project.status]}
-                    membershipLabel="Owner"
+                    membershipLabel={isOwner ? 'Owner' : projectUser?.projectRoleTitle}
                     onOpen={() => openProject(project.id)}
-                    onPlanning={() => openPlanning(project.id)}
-                    onDelete={() => setDeleteProjectTarget(project)}
+                    onPlanning={isOwner || canManageProjectWorkflowClient(projectUser) ? () => openPlanning(project.id) : undefined}
+                    onDelete={isOwner ? () => setDeleteProjectTarget(project) : undefined}
                     openLabel="Enter Workspace"
                   />
-                ))}
-              </div>
-            )}
+                )
+              })}
+              {myPendingRequests.map(request => (
+                <Surface key={request.id} variant="raised" className="rounded-[30px] max-md:rounded-[24px] max-md:p-4">
+                  <div className="inline-flex rounded-full bg-zinc-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-600 dark:bg-white/6 dark:text-zinc-300">
+                    Pending approval
+                  </div>
+                  <h3 className="mt-4 text-2xl font-semibold tracking-[-0.04em] text-zinc-900 dark:text-white">{request.projectDetails?.name ?? 'Project'}</h3>
+                  <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+                    You asked to join as {request.roleRequested}. A producer has to approve it before you get access.
+                  </p>
+                </Surface>
+              ))}
+            </div>
           </section>
+        )}
 
-          <section className="pt-4">
+        {canReviewJoinRequests && (
+          <section>
             <div className="section-heading">
               <div>
                 <p className="section-kicker">Approvals</p>
@@ -333,7 +284,7 @@ export function ProjectsView() {
             </div>
 
             <Surface variant="raised" className="mt-5">
-              {relevantJoinRequests.length === 0 ? (
+              {requestsToReview.length === 0 ? (
                 <EmptyState
                   icon="mark_email_unread"
                   title="No pending requests"
@@ -341,7 +292,7 @@ export function ProjectsView() {
                 />
               ) : (
                 <div className="space-y-4">
-                  {relevantJoinRequests.map(request => (
+                  {requestsToReview.map(request => (
                     <JoinRequestRow
                       key={request.id}
                       request={request}
@@ -375,48 +326,7 @@ export function ProjectsView() {
               )}
             </Surface>
           </section>
-        </>
-      ) : (
-        <div className="space-y-8">
-          {(accessibleProjectIds.length > 0 || relevantJoinRequests.length > 0) && (
-            <section className="space-y-5">
-              <div className="section-heading">
-                <div>
-                  <p className="section-kicker">Membership Access</p>
-                  <h2 className="section-title">Your Projects</h2>
-                </div>
-              </div>
-
-              <div className="grid gap-5 xl:grid-cols-2">
-                {visibleProjects
-                  .filter(project => membershipProjectIds.has(project.id))
-                  .map(project => (
-                    <ProjectCard
-                      key={project.id}
-                      project={project}
-                      badgeClass={statusTone[project.status]}
-                      membershipLabel="Member"
-                      onOpen={() => openProject(project.id)}
-                      onPlanning={() => openPlanning(project.id)}
-                      openLabel="Enter Workspace"
-                    />
-                  ))}
-                {relevantJoinRequests
-                  .filter(request => request.projectDetails)
-                  .map(request => (
-                    <ProjectCard
-                      key={request.id}
-                      project={request.projectDetails!}
-                      badgeClass={statusTone[request.projectDetails!.status] ?? 'bg-zinc-100 text-zinc-700'}
-                      membershipLabel="Pending"
-                      joinDisabled={true}
-                      joinLabel="Request Submitted"
-                      onJoin={() => {}}
-                    />
-                  ))}
-              </div>
-            </section>
-          )}
+        )}
 
           <section className="space-y-5">
             <div className="section-heading">
@@ -466,8 +376,7 @@ export function ProjectsView() {
               </Surface>
             )}
           </section>
-        </div>
-      )}
+      </div>
 
       {deleteProjectTarget && (
         <ModalShell title="Delete Project" onClose={() => setDeleteProjectTarget(null)}>
@@ -556,10 +465,7 @@ function ProjectCard({
   membershipLabel,
   onOpen,
   onPlanning,
-  onJoin,
   onDelete,
-  joinDisabled,
-  joinLabel = 'Join Project',
   openLabel = 'Open',
 }: {
   project: ProjectRecord
@@ -567,10 +473,7 @@ function ProjectCard({
   membershipLabel?: string
   onOpen?: () => void
   onPlanning?: () => void
-  onJoin?: () => void
   onDelete?: () => void
-  joinDisabled?: boolean
-  joinLabel?: string
   openLabel?: string
 }) {
   const planningLabel = project.projectPhase !== 'planning' || project.progressPercent >= 100
@@ -647,11 +550,6 @@ function ProjectCard({
       <div className="mt-8 flex flex-wrap items-center gap-3 max-md:mt-5 max-md:gap-2">
         {onPlanning && <button onClick={onPlanning} className="btn-soft max-md:flex-1 max-md:h-10 max-md:text-xs">{planningLabel}</button>}
         {onOpen && <button onClick={onOpen} className="btn-primary max-md:flex-1 max-md:h-10 max-md:text-xs">{openLabel}</button>}
-        {onJoin && (
-          <button onClick={onJoin} disabled={joinDisabled} className={cn('btn-soft max-md:flex-1 max-md:h-10 max-md:text-xs', joinDisabled && 'cursor-not-allowed opacity-60')}>
-            {joinLabel}
-          </button>
-        )}
         {onDelete && (
           <button
             type="button"
