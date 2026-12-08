@@ -1,4 +1,5 @@
 import { adminClient } from '../config/supabaseClient'
+import { getRoleDefinition, resolveProjectRole } from '../utils/projectRoles'
 
 export interface ProjectAccessResult {
   isMember: boolean
@@ -6,37 +7,34 @@ export interface ProjectAccessResult {
   membershipRole: string | null
   projectRole: string | null
   department: string | null
-  hasApprovedJoinRequest: boolean
 }
 
 export async function getProjectAccess(projectId: string, userId: string): Promise<ProjectAccessResult> {
-  const [{ data: membership }, { data: project }, { data: joinRequest }] = await Promise.all([
+  const [{ data: membership }, { data: project }] = await Promise.all([
     adminClient
       .from('project_members')
-      .select('access_role, role, department')
+      .select('role')
       .eq('project_id', projectId)
       .eq('user_id', userId)
+      .eq('status', 'active')
       .maybeSingle(),
     adminClient
       .from('projects')
       .select('owner_id')
       .eq('id', projectId)
       .maybeSingle(),
-    adminClient
-      .from('project_join_requests')
-      .select('id')
-      .eq('project_id', projectId)
-      .eq('user_id', userId)
-      .eq('status', 'approved')
-      .maybeSingle(),
   ])
+
+  const isOwner = project?.owner_id === userId
+  const projectRole = resolveProjectRole(membership?.role, isOwner)
+  // Access level and department follow from the role, so a mismatched stored value grants nothing.
+  const definition = getRoleDefinition(projectRole)
 
   return {
     isMember: Boolean(membership),
-    isOwner: project?.owner_id === userId,
-    membershipRole: membership?.access_role ?? null,
-    projectRole: membership?.role ?? null,
-    department: membership?.department ?? null,
-    hasApprovedJoinRequest: Boolean(joinRequest),
+    isOwner,
+    membershipRole: definition?.accessRole ?? null,
+    projectRole,
+    department: definition?.department ?? null,
   }
 }

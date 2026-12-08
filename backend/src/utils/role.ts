@@ -1,10 +1,8 @@
 import type { Request } from 'express'
-import type { AuthenticatedUserContext } from '../services/auth.service'
 
 export type TransportAccessRole = 'DRIVER' | 'TRANSPORT_CAPTAIN' | 'LINE_PRODUCER'
 
 type TransportAccessContext = {
-  authUser?: Pick<AuthenticatedUserContext, 'role' | 'projectRoleTitle'> | null
   projectAccess?: {
     projectId?: string
     membershipRole: string | null
@@ -20,18 +18,17 @@ function normalizeRole(value?: string | null) {
   return value.trim().toUpperCase().replace(/[\s-]+/g, '_')
 }
 
-export function getTransportAccessRoles(req: Request): Set<TransportAccessRole> {
+export function getTransportAccessRoles(req: TransportAccessContext): Set<TransportAccessRole> {
   const roles = new Set<TransportAccessRole>()
-  const authRole = normalizeRole(req.authUser?.role)
   const membershipRole = normalizeRole(req.projectAccess?.membershipRole)
   const projectRole = normalizeRole(req.projectAccess?.projectRole)
   const department = normalizeRole(req.projectAccess?.department)
 
-  if (req.projectAccess?.isOwner || membershipRole === 'EP' || membershipRole === 'LINE_PRODUCER' || authRole === 'EP' || authRole === 'LINE_PRODUCER') {
+  if (req.projectAccess?.isOwner || membershipRole === 'EP' || membershipRole === 'LINE_PRODUCER') {
     roles.add('LINE_PRODUCER')
   }
 
-  if (projectRole === 'DRIVER' || authRole === 'DRIVER') {
+  if (projectRole === 'DRIVER') {
     roles.add('DRIVER')
   }
 
@@ -51,8 +48,8 @@ export function hasTransportAccessRole(req: Request, allowed: TransportAccessRol
 }
 
 export function hasTransportTrackingViewerAccess(req: TransportAccessContext) {
-  const roles = getTransportAccessRoles(req as Request)
-  const projectRole = normalizeRole(req.projectAccess?.projectRole ?? req.authUser?.projectRoleTitle)
+  const roles = getTransportAccessRoles(req)
+  const projectRole = normalizeRole(req.projectAccess?.projectRole)
 
   return Boolean(
     req.projectAccess?.isOwner ||

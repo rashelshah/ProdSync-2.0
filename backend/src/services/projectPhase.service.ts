@@ -52,19 +52,15 @@ export function formatProjectPhaseLabel(phase: ProjectPhase | string | null | un
 }
 
 export function canManageProjectWorkflow(input: {
-  authRole?: string | null
   membershipRole?: string | null
   projectRole?: string | null
   isOwner?: boolean
 }) {
-  const authRole = normalizeRole(input.authRole)
   const membershipRole = normalizeRole(input.membershipRole)
   const projectRole = normalizeProjectRole(input.projectRole)
 
   return Boolean(
     input.isOwner
-      || authRole === 'EP'
-      || authRole === 'LINEPRODUCER'
       || membershipRole === 'EP'
       || membershipRole === 'LINE_PRODUCER'
       || projectRole === 'EXECUTIVE_PRODUCER'

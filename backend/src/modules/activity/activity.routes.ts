@@ -3,6 +3,7 @@ import { adminClient } from '../../config/supabaseClient'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
 import { HttpError } from '../../utils/httpError'
+import { requireModule } from '../../utils/projectRoles'
 
 function requireProjectId(projectId: string | undefined) {
   if (!projectId) {
@@ -26,7 +27,7 @@ function formatWords(value: string | null | undefined) {
 
 export const activityRouter = Router()
 
-activityRouter.get('/', authMiddleware, projectAccessMiddleware, async (req, res, next) => {
+activityRouter.get('/', authMiddleware, projectAccessMiddleware, requireModule('dashboard'), async (req, res, next) => {
   try {
     const projectId = requireProjectId(req.projectAccess?.projectId)
     console.log('[activity][list] route hit', { projectId, query: req.query })

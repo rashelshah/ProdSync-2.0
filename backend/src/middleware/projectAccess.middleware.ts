@@ -4,11 +4,18 @@ import { HttpError } from '../utils/httpError'
 
 export async function projectAccessMiddleware(req: Request, _res: Response, next: NextFunction) {
   try {
-    const projectId = String(req.params?.projectId ?? req.body?.projectId ?? req.query?.projectId ?? '')
+    // Controllers read the id from whichever place suits them, so every copy sent must agree.
+    // Otherwise a caller could be checked against one project and act on another.
+    const sentIds = [req.params?.projectId, req.body?.projectId, req.query?.projectId].filter(Boolean).map(String)
+    const projectId = sentIds[0] ?? ''
     const userId = req.authUser?.id
 
     if (!projectId) {
       throw new HttpError(400, 'Project id is required for this request.')
+    }
+
+    if (sentIds.some(id => id !== projectId)) {
+      throw new HttpError(400, 'Conflicting project ids in this request.')
     }
 
     if (!userId) {
@@ -17,7 +24,7 @@ export async function projectAccessMiddleware(req: Request, _res: Response, next
 
     const access = await getProjectAccess(projectId, userId)
 
-    if (!access.isMember && !access.isOwner && !access.hasApprovedJoinRequest) {
+    if (!access.isMember && !access.isOwner) {
       throw new HttpError(403, 'Cross-project access is not allowed.')
     }
 

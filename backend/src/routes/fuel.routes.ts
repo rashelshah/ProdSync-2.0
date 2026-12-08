@@ -4,15 +4,16 @@ import { transportUpload } from '../config/uploads'
 import { requireAuth } from '../middlewares/auth'
 import { requireProjectAccess, requireRole } from '../middlewares/rbac'
 import { asyncHandler } from '../utils/asyncHandler'
+import { requireModule } from '../utils/projectRoles'
 
 export const fuelRouter = Router()
 
-fuelRouter.get('/', requireAuth, requireProjectAccess, asyncHandler(getFuelLogsController))
+fuelRouter.get('/', requireAuth, requireProjectAccess, requireModule('transport'), asyncHandler(getFuelLogsController))
 fuelRouter.post(
   '/ocr-odometer',
   requireAuth,
   transportUpload.single('odometerImage'),
-  requireProjectAccess,
+  requireProjectAccess, requireModule('transport'),
   requireRole('DRIVER', 'TRANSPORT_CAPTAIN', 'LINE_PRODUCER'),
   asyncHandler(validateFuelOdometerController),
 )
@@ -23,8 +24,8 @@ fuelRouter.post(
     { name: 'receiptImage', maxCount: 1 },
     { name: 'odometerImage', maxCount: 1 },
   ]),
-  requireProjectAccess,
+  requireProjectAccess, requireModule('transport'),
   requireRole('DRIVER', 'TRANSPORT_CAPTAIN', 'LINE_PRODUCER'),
   asyncHandler(createFuelLogController),
 )
-fuelRouter.post('/:id/review', requireAuth, requireProjectAccess, requireRole('TRANSPORT_CAPTAIN', 'LINE_PRODUCER'), asyncHandler(reviewFuelLogController))
+fuelRouter.post('/:id/review', requireAuth, requireProjectAccess, requireModule('transport'), requireRole('TRANSPORT_CAPTAIN', 'LINE_PRODUCER'), asyncHandler(reviewFuelLogController))

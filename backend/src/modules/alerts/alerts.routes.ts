@@ -3,6 +3,26 @@ import { adminClient } from '../../config/supabaseClient'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
 import { HttpError } from '../../utils/httpError'
+import { hasModule } from '../../utils/projectRoles'
+
+const ALERT_SOURCE_MODULES = {
+  transport: 'transport',
+  crew: 'crew',
+  camera: 'camera',
+  expenses: 'expenses',
+  wardrobe: 'wardrobe',
+  approvals: 'approvals',
+  locations: 'locations',
+  food_beverages: 'food-beverages',
+} as const
+
+// 'system' alerts reach everyone; the rest only roles that can open the module they came from.
+function visibleAlertSources(req: Parameters<typeof hasModule>[0]) {
+  return [
+    'system',
+    ...Object.entries(ALERT_SOURCE_MODULES).filter(([, module]) => hasModule(req, module)).map(([source]) => source),
+  ]
+}
 
 function requireProjectId(projectId: string | undefined) {
   if (!projectId) {
@@ -29,6 +49,7 @@ alertsRouter.get('/', authMiddleware, projectAccessMiddleware, async (req, res, 
       .from('alerts')
       .select('id, source, severity, title, message, status, created_at')
       .eq('project_id', projectId)
+      .in('source', visibleAlertSources(req))
       .in('status', ['open', 'acknowledged'])
       .order('created_at', { ascending: false })
       .limit(50)
@@ -77,6 +98,7 @@ alertsRouter.post('/acknowledge-all', authMiddleware, projectAccessMiddleware, a
         acknowledged_by: userId,
       })
       .eq('project_id', projectId)
+      .in('source', visibleAlertSources(req))
       .eq('status', 'open')
 
     if (error) {
@@ -106,6 +128,7 @@ alertsRouter.post('/:alertId/acknowledge', authMiddleware, projectAccessMiddlewa
       })
       .eq('project_id', projectId)
       .eq('id', alertId)
+      .in('source', visibleAlertSources(req))
       .select('id')
       .maybeSingle()
 
