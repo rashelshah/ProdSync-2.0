@@ -1,6 +1,7 @@
 import { Router, type Request } from 'express'
 import { adminClient } from '../../config/supabaseClient'
 import { authMiddleware } from '../../middleware/auth.middleware'
+import { resolveBattaApprovalDecision } from '../../services/batta.service'
 import { resolveTransportApprovalDecision } from '../../services/transportApproval.service'
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
 import { HttpError } from '../../utils/httpError'
@@ -494,6 +495,10 @@ requestsRouter.post('/:projectId/:requestId/approve', authMiddleware, projectAcc
       throw new HttpError(409, 'This camera request is not ready for producer approval yet.')
     }
 
+    if (!isCameraApproval(approval) && !isArtExpenseApproval(approval) && approval.status !== 'pending') {
+      throw new HttpError(409, `This request was already ${approval.status}.`)
+    }
+
     const metadata = asObject(approval.metadata)
     const now = new Date().toISOString()
 
@@ -571,6 +576,7 @@ requestsRouter.post('/:projectId/:requestId/approve', authMiddleware, projectAcc
       })
       .eq('project_id', projectId)
       .eq('id', requestId)
+      .eq('status', approval.status)
       .select('id')
       .maybeSingle()
 
@@ -579,7 +585,11 @@ requestsRouter.post('/:projectId/:requestId/approve', authMiddleware, projectAcc
     }
 
     if (!data) {
-      throw new HttpError(404, 'Approval request not found.')
+      throw new HttpError(409, 'This request was just decided by someone else.')
+    }
+
+    if (approval.approvable_table === 'wage_payouts' && approval.approvable_id) {
+      await resolveBattaApprovalDecision({ projectId, payoutId: approval.approvable_id, decision: 'approved', actorUserId: reviewerId ?? null })
     }
 
     await resolveTransportApprovalDecision({
@@ -629,6 +639,10 @@ requestsRouter.post('/:projectId/:requestId/reject', authMiddleware, projectAcce
 
     if (isCameraApproval(approval) && workflowStatus(approval) !== 'pending_producer') {
       throw new HttpError(409, 'This camera request is not ready for producer rejection yet.')
+    }
+
+    if (!isCameraApproval(approval) && !isArtExpenseApproval(approval) && approval.status !== 'pending') {
+      throw new HttpError(409, `This request was already ${approval.status}.`)
     }
 
     const metadata = asObject(approval.metadata)
@@ -707,6 +721,7 @@ requestsRouter.post('/:projectId/:requestId/reject', authMiddleware, projectAcce
       })
       .eq('project_id', projectId)
       .eq('id', requestId)
+      .eq('status', approval.status)
       .select('id')
       .maybeSingle()
 
@@ -715,7 +730,11 @@ requestsRouter.post('/:projectId/:requestId/reject', authMiddleware, projectAcce
     }
 
     if (!data) {
-      throw new HttpError(404, 'Approval request not found.')
+      throw new HttpError(409, 'This request was just decided by someone else.')
+    }
+
+    if (approval.approvable_table === 'wage_payouts' && approval.approvable_id) {
+      await resolveBattaApprovalDecision({ projectId, payoutId: approval.approvable_id, decision: 'rejected', actorUserId: reviewerId ?? null })
     }
 
     await resolveTransportApprovalDecision({

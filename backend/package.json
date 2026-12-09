@@ -10,7 +10,7 @@
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "node --test tests/rbac.test.js"
+    "test": "node --test tests/rbac.test.js tests/approvals.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.58.0",

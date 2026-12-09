@@ -400,8 +400,8 @@ export async function approveBatta(projectId: string, payoutId: string, actorUse
   }
 
   const currentStatus = mapStatus(result.payout.status)
-  if (currentStatus === 'approved' || currentStatus === 'paid') {
-    throw new HttpError(409, 'This batta request has already been approved.')
+  if (currentStatus !== 'requested') {
+    throw new HttpError(409, `This batta request has already been ${currentStatus}.`)
   }
 
   const { data, error } = await adminClient
@@ -448,12 +448,12 @@ export async function markBattaPaid(
   }
 
   const currentStatus = mapStatus(result.payout.status)
-  if (currentStatus === 'requested') {
-    throw new HttpError(409, 'Batta cannot be marked paid before approval.')
-  }
-
   if (currentStatus === 'paid') {
     throw new HttpError(409, 'This batta request is already marked as paid.')
+  }
+
+  if (currentStatus !== 'approved') {
+    throw new HttpError(409, 'Batta cannot be marked paid unless it is approved.')
   }
 
   const normalizedMethod = mapPaymentMethod(paymentMethod)
@@ -472,4 +472,34 @@ export async function markBattaPaid(
   throwIfError(error as SupabaseLikeError | null)
   await syncLegacyBattaRequest(projectId, data as WagePayoutRow)
   return data
+}
+
+/** Applies an Approval Center decision to the batta payout it refers to, so the two never disagree. */
+export async function resolveBattaApprovalDecision(input: {
+  projectId: string
+  payoutId: string
+  decision: 'approved' | 'rejected'
+  actorUserId: string | null
+}) {
+  const result = await getPayoutRowForProject(input.projectId, input.payoutId)
+  if (!result) {
+    throw new HttpError(404, 'Batta request not found for this project.')
+  }
+
+  const { data, error } = await adminClient
+    .from('wage_payouts')
+    .update(input.decision === 'approved'
+      ? { status: 'Approved', approved_by: input.actorUserId }
+      : { status: 'Rejected' })
+    .eq('payout_id', input.payoutId)
+    .eq('status', 'Requested')
+    .select('payout_id, attendance_id, amount, type, status, payment_method, requested_by, approved_by, paid_by, created_at, updated_at')
+    .maybeSingle()
+
+  throwIfError(error as SupabaseLikeError | null)
+  if (!data) {
+    throw new HttpError(409, 'This batta request was already decided in the Crew module.')
+  }
+
+  await syncLegacyBattaRequest(input.projectId, data as WagePayoutRow)
 }
