@@ -20,7 +20,7 @@ import { cn, formatCurrency } from '@/utils'
 
 type ToolResult = { tool_use_id: string; name: string; content: string; is_error?: boolean }
 type PendingAction = { id: string; name: string; input: { target?: string; project_name?: string; confirmed_by_user?: boolean } }
-type ChatResponse = { reply?: string; pendingAction?: PendingAction }
+type ChatResponse = { reply?: string; pendingAction?: PendingAction; changed?: boolean }
 type Bubble = { role: 'user' | 'assistant' | 'error'; text: string }
 type Sheet = { fileName: string; preview: ParsedProjectPreview }
 
@@ -130,6 +130,8 @@ export function AssistantWidget() {
     })
     const data = await readApiJson<ChatResponse>(response)
     undelivered.current = []
+    // The bot changed data through the API: refetch what the open screens show.
+    if (data.changed) void queryClient.invalidateQueries()
     if (data.reply) setBubbles(prev => [...prev, { role: 'assistant', text: data.reply! }])
 
     if (data.pendingAction) {
@@ -152,6 +154,8 @@ export function AssistantWidget() {
       if (attachment) setSheetSent(true)
     } catch (error) {
       setBubbles(prev => [...prev, { role: 'error', text: error instanceof Error ? error.message : 'Something went wrong.' }])
+      // A step may have changed data before the failure; refetching is cheap and keeps screens honest.
+      void queryClient.invalidateQueries()
     } finally {
       setBusy(null)
     }

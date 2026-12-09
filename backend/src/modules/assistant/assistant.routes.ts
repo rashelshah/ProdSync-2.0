@@ -138,6 +138,8 @@ interface Scope {
   port: number
   projectId: string | null
   projectRole: string | null
+  /** Set once the assistant has successfully changed any data, so the app knows to reload what it shows. */
+  changed?: boolean
 }
 
 const apiRequestInput = z.object({
@@ -222,6 +224,7 @@ async function runServerTool(call: FunctionCall, id: string, scope: Scope): Prom
   try {
     const { method, path, query, body } = parsed.data
     const { status, data } = await callApi(scope, method, path, query, body)
+    if (method !== 'GET' && status < 400) scope.changed = true
     let text = JSON.stringify({ status, data })
     if (text.length > MAX_RESULT_CHARS) {
       text = `${text.slice(0, MAX_RESULT_CHARS)}... [response cut at ${MAX_RESULT_CHARS} characters; use a narrower endpoint or filters to see the rest]`
@@ -413,7 +416,7 @@ assistantRouter.post(
     try {
       const outcome = await runConversation(contents, scope, conversation)
       if (outcome.reply) display.push({ role: 'assistant', text: outcome.reply })
-      res.json(outcome)
+      res.json({ ...outcome, changed: Boolean(scope.changed) })
     } finally {
       // Saved even when the model call fails, so a budget import that already ran is never forgotten.
       await saveConversation(userId, conversation)
