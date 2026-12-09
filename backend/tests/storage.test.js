@@ -12,6 +12,7 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...
 
 const db = {
   users: ['owner', 'tc', 'crew'].map(user),
+  actor_looks: [], receipts: [],
   projects: [{ id: A, owner_id: 'owner', name: 'A', is_archived: false, project_phase: 'production' }],
   project_members: [['tc', 'transport_captain'], ['crew', 'crew_member']].map(([user_id, role]) => ({ id: `m-${user_id}`, project_id: A, user_id, role, status: 'active' })),
   locations: [{ id: LOC, project_id: A, name: 'Set', deleted_at: null }],
@@ -95,4 +96,61 @@ test('a food invoice file goes to private storage and comes back as a signed lin
   assert.ok(stored().some(file => file.includes(`/${A}/food-beverages/invoices/`)))
   const { body } = await send('owner', 'GET', `/api/food-beverages/invoices?projectId=${A}`)
   assert.match(body.invoices?.[0]?.fileUrl ?? body.data?.[0]?.fileUrl, /\?token=/)
+})
+
+// ---- art receipts, wardrobe continuity photos and actor look photos: formerly public buckets ----
+const privateTokenUrl = /^https:\/\/files\.test\/.+\?token=/
+
+test('art receipts are stored privately, shown by signed link, and no link is saved in the database', async () => {
+  const sent = await send('owner', 'POST', `/api/art/expenses?projectId=${A}`, form({ projectId: A, description: 'Paint', category: 'materials', quantity: '2', manualAmount: '50' }, { receipt: 'bill.png' }))
+  assert.equal(sent.status, 201, JSON.stringify(sent.body))
+  assert.match(sent.body.expense?.receiptUrl ?? sent.body.receiptUrl, privateTokenUrl)
+  assert.equal(db.__storage.buckets['art-receipts'].public, false)
+  assert.ok(stored().some(file => file.startsWith(`art-receipts/${A}/`)))
+  assert.ok(db.receipts.every(row => !JSON.stringify(row).includes('http')), 'no link may be saved')
+
+  const listed = await send('owner', 'GET', `/api/art/expenses?projectId=${A}`)
+  const rows = listed.body.expenses ?? listed.body.data
+  assert.match(rows[0].receiptUrl, privateTokenUrl)
+})
+
+test('wardrobe continuity photos are stored privately and shown by signed link', async () => {
+  const sent = await send('owner', 'POST', `/api/wardrobe/continuity?projectId=${A}`, form({ projectId: A, sceneNumber: '12', characterName: 'Asha' }, { image: 'look.png' }))
+  assert.equal(sent.status, 201, JSON.stringify(sent.body))
+  assert.equal(db.__storage.buckets['wardrobe-continuity'].public, false)
+  const listed = await send('owner', 'GET', `/api/wardrobe/continuity?projectId=${A}`)
+  const rows = listed.body.logs ?? listed.body.data ?? listed.body.continuity
+  assert.match(rows[0].imageUrl, privateTokenUrl)
+})
+
+test('actor look photos are stored privately; the database keeps the path, never a link', async () => {
+  const sent = await send('owner', 'POST', `/api/actors/look?projectId=${A}`, form({ projectId: A, actorName: 'Ravi' }, { image: 'test.png' }))
+  assert.equal(sent.status, 201, JSON.stringify(sent.body))
+  assert.equal(db.__storage.buckets['actor-looks'].public, false)
+  assert.equal(db.actor_looks[0].image_url.startsWith(`${A}/`), true)
+  const listed = await send('owner', 'GET', `/api/actors/look?projectId=${A}`)
+  const rows = listed.body.looks ?? listed.body.data
+  assert.match(rows[0].imageUrl, privateTokenUrl)
+})
+
+test('a look saved by an older version (a public link in the database) is still shown, by a signed link', async () => {
+  const path = `${A}/old-photo.png`
+  db.__storage.files[`actor-looks/${path}`] = { bytes: 10 }
+  db.actor_looks.push({ id: 'legacy', project_id: A, actor_name: 'Old', image_url: `https://x.supabase.co/storage/v1/object/public/actor-looks/${path}`, metadata: {}, created_at: new Date().toISOString() })
+  const listed = await send('owner', 'GET', `/api/actors/look?projectId=${A}`)
+  const rows = listed.body.looks ?? listed.body.data
+  const legacy = rows.find(row => row.id === 'legacy')
+  assert.match(legacy.imageUrl, privateTokenUrl)
+  assert.equal(legacy.imageUrl.includes('/object/public/'), false)
+})
+
+test('a bucket an older version left public is switched to private on first use and at start-up', async () => {
+  const files = require(path.join(__dirname, '../src/utils/fileStorage.ts'))
+  db.__storage.buckets['legacy-public'] = { public: true }
+  await files.ensurePrivateBucket('legacy-public', {})
+  assert.equal(db.__storage.buckets['legacy-public'].public, false)
+
+  for (const name of ['art-receipts', 'wardrobe-continuity', 'actor-looks']) db.__storage.buckets[name] = { public: true }
+  await files.lockExistingBuckets(['art-receipts', 'wardrobe-continuity', 'actor-looks', 'missing-bucket'])
+  assert.deepEqual(['art-receipts', 'wardrobe-continuity', 'actor-looks'].map(name => db.__storage.buckets[name].public), [false, false, false])
 })

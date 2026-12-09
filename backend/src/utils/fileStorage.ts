@@ -27,6 +27,42 @@ function ensureBucket() {
   return bucketReady
 }
 
+type BucketOptions = { fileSizeLimit?: number; allowedMimeTypes?: string[] }
+
+const privateBuckets = new Map<string, Promise<void>>()
+
+/** Creates the bucket as private, or switches an existing one to private. Safe to call on every upload. */
+export function ensurePrivateBucket(name: string, options: BucketOptions = {}) {
+  let ready = privateBuckets.get(name)
+  if (!ready) {
+    ready = (async () => {
+      const created = await adminClient.storage.createBucket(name, { public: false, ...options })
+      const message = created.error?.message?.toLowerCase() ?? ''
+      if (!created.error) return
+      if (!message.includes('already exists') && !message.includes('duplicate')) throw created.error
+
+      const updated = await adminClient.storage.updateBucket(name, { public: false, ...options })
+      if (updated.error) throw updated.error
+    })().catch(error => {
+      privateBuckets.delete(name)
+      throw error
+    })
+    privateBuckets.set(name, ready)
+  }
+
+  return ready
+}
+
+/** Run at start-up: buckets made public by older versions stop serving files to anyone with the link. */
+export async function lockExistingBuckets(names: string[]) {
+  for (const name of names) {
+    const { error } = await adminClient.storage.updateBucket(name, { public: false })
+    if (error && !/not found/i.test(error.message ?? '')) {
+      console.warn('[files] could not make bucket private', { name, error: error.message })
+    }
+  }
+}
+
 /** Saves a file under the project and returns the path to keep in the database. */
 export async function storeFile(projectId: string, folder: string, file: { buffer?: Uint8Array; originalname?: string; mimetype?: string }) {
   if (!file.buffer) {
@@ -59,12 +95,12 @@ export async function removeFile(storagePath: string | null | undefined) {
 }
 
 /** Signed links for many paths at once. A path with no file behind it (for example an old local upload) gets none. */
-export async function signedFileUrls(storagePaths: Array<string | null | undefined>): Promise<FileUrls> {
+export async function signedFileUrls(storagePaths: Array<string | null | undefined>, bucket: string = BUCKET): Promise<FileUrls> {
   const urls: FileUrls = new Map()
   const paths = [...new Set(storagePaths.filter((value): value is string => Boolean(value)))]
   if (paths.length === 0) return urls
 
-  const { data, error } = await adminClient.storage.from(BUCKET).createSignedUrls(paths, LINK_SECONDS)
+  const { data, error } = await adminClient.storage.from(bucket).createSignedUrls(paths, LINK_SECONDS)
   if (error) {
     console.warn('[files] signing failed', { error: error.message })
     return urls

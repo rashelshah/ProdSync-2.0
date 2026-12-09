@@ -21,6 +21,7 @@ import type {
   ArtSetRecord,
   ArtSetStatus,
 } from './art.types'
+import { ensurePrivateBucket, signedFileUrls, type FileUrls } from '../../utils/fileStorage'
 import { runReceiptOcr } from './services/ocrService'
 
 const ART_RECEIPT_BUCKET = 'art-receipts'
@@ -42,7 +43,6 @@ interface ApprovalRecord {
   metadata: DbRow
 }
 
-let bucketReadyPromise: Promise<void> | null = null
 
 function asString(value: unknown) {
   return typeof value === 'string' && value.trim() ? value : null
@@ -118,36 +118,19 @@ function isOverdueReturn(returnDueDate: string | null, status: ArtPropStatus) {
   return returnDueDate < todayIsoDate()
 }
 
-async function ensureArtReceiptBucket() {
-  if (bucketReadyPromise) {
-    return bucketReadyPromise
-  }
-
-  bucketReadyPromise = (async () => {
-    const created = await adminClient.storage.createBucket(ART_RECEIPT_BUCKET, {
-      public: true,
-      fileSizeLimit: 8 * 1024 * 1024,
-      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'],
-    })
-
-    if (created.error) {
-      const message = created.error.message?.toLowerCase() ?? ''
-      if (!message.includes('already exists') && !message.includes('duplicate')) {
-        throw created.error
-      }
-    }
-  })()
-
-  return bucketReadyPromise
+function ensureArtReceiptBucket() {
+  return ensurePrivateBucket(ART_RECEIPT_BUCKET, {
+    fileSizeLimit: 8 * 1024 * 1024,
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'],
+  })
 }
 
-function buildReceiptUrl(storagePath: string | null) {
-  if (!storagePath) {
-    return null
-  }
-
-  const { data } = adminClient.storage.from(ART_RECEIPT_BUCKET).getPublicUrl(storagePath)
-  return data.publicUrl || null
+/** Receipts are private; one signing call covers a whole list. */
+async function receiptUrls(receipts: Array<DbRow | undefined>, expenses: DbRow[] = []) {
+  return signedFileUrls([
+    ...receipts.map(receipt => (receipt ? asString(receipt.storage_path) : null)),
+    ...expenses.map(expense => asString(asObject(expense.metadata).receiptPath)),
+  ], ART_RECEIPT_BUCKET)
 }
 
 function buildValidationStatus(hasReceipt: boolean, anomaly: boolean): ArtExpenseRecord['status'] {
@@ -541,6 +524,7 @@ function toArtExpenseRecord(
   receipt: DbRow | undefined,
   userNames: Map<string, string>,
   approval: ApprovalRecord | undefined,
+  urls: FileUrls,
 ): ArtExpenseRecord {
   const createdById = asString(row.requested_by)
   const extractedData = receipt ? asObject(receipt.extracted_data) : asObject(asObject(row.metadata).ocrData)
@@ -610,7 +594,7 @@ function toArtExpenseRecord(
     anomaly: mismatchFlag,
     status,
     ocrText,
-    receiptUrl: buildReceiptUrl(receiptPath),
+    receiptUrl: urls.get(receiptPath ?? '') ?? null,
     receiptFileName: receipt ? asString(receipt.file_name) : null,
     createdById,
     createdByName: createdById ? userNames.get(createdById) ?? 'ProdSync User' : null,
@@ -950,11 +934,13 @@ export async function listArtExpenses(projectId: string): Promise<ArtExpenseReco
     loadUserNames([...rows.map(row => asString(row.requested_by)), ...reviewerIds]),
   ])
 
+  const urls = await receiptUrls([...receiptMap.values()], rows)
   return rows.map(row => toArtExpenseRecord(
     row,
     receiptMap.get(String(row.id)),
     userNames,
     approvalMap.get(asString(row.approval_id) ?? ''),
+    urls,
   ))
 }
 
@@ -972,7 +958,7 @@ export async function getArtExpenseById(projectId: string, expenseId: string): P
     ]),
   ])
 
-  return toArtExpenseRecord(expense, receiptMap.get(expenseId), userNames, approval)
+  return toArtExpenseRecord(expense, receiptMap.get(expenseId), userNames, approval, await receiptUrls([receiptMap.get(expenseId)], [expense]))
 }
 
 export async function createArtExpense(
@@ -1026,7 +1012,6 @@ export async function createArtExpense(
 
   const expense = insertedExpense as DbRow
   let receiptRow: DbRow | undefined
-  let receiptUrl: string | null = null
   let nextMetadata = {
     ...asObject(expense.metadata),
     artModuleType: 'expense',
@@ -1074,7 +1059,6 @@ export async function createArtExpense(
     const anomalyDetected = amountMismatch || quantityMismatch
     const mismatchLabel = buildMismatchLabel(amountMismatch, quantityMismatch)
     const validationStatus = buildValidationStatus(true, anomalyDetected)
-    receiptUrl = buildReceiptUrl(objectPath)
     const ocrData = {
       text: ocrResult.text,
       extractedText: ocrResult.text || (ocrResult.errorMessage ?? 'OCR text extraction failed.'),
@@ -1097,7 +1081,7 @@ export async function createArtExpense(
       extractionSource: 'tesseract',
       mismatchFlag: anomalyDetected,
       fileName: receiptFile.originalname,
-      receiptUrl,
+      receiptUrl: null, // a stored link would expire; links are made fresh when shown
     }
 
     const { data: insertedReceipt, error: receiptError } = await adminClient
@@ -1159,8 +1143,6 @@ export async function createArtExpense(
       extractedQuantity,
       shouldExist: Boolean(ocrData.mismatchFlag),
     })
-  } else {
-    receiptUrl = null
   }
 
   await syncArtExpenseMirror({
@@ -1173,7 +1155,7 @@ export async function createArtExpense(
     extractedAmount: Number(nextMetadata.extractedAmount ?? 0),
     anomaly: Boolean(nextMetadata.anomaly),
     ocrText: asString(nextMetadata.ocrText),
-    receiptUrl,
+    receiptUrl: null,
     status: (asString(nextMetadata.validationStatus) ?? 'pending_review') as ArtExpenseRecord['status'],
     createdBy,
     createdAt: String(expense.created_at),
@@ -1285,7 +1267,7 @@ export async function createArtExpense(
           receiptUrl: null,
         },
     },
-  }, receiptRow, userNames, approval)
+  }, receiptRow ?? undefined, userNames, approval, await receiptUrls([receiptRow ?? undefined], []))
 }
 
 export async function deleteArtExpense(projectId: string, expenseId: string): Promise<void> {
