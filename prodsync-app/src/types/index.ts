@@ -43,6 +43,17 @@ export type ProjectRequestedRole =
   | 'Crew Member'
   | 'Data Wrangler'
 
+export interface ProjectTeamMember {
+  userId: string
+  name: string
+  email: string | null
+  role: ProjectRequestedRole
+  isOwner: boolean
+  isYou: boolean
+  canManage: boolean
+  joinedAt: string | null
+}
+
 export interface ProjectRecord {
   id: string
   name: string

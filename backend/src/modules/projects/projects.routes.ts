@@ -1,10 +1,10 @@
-import { Router } from 'express'
+import { Router, type Request } from 'express'
 import crypto from 'crypto'
 import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
-import { emitProjectEvent } from '../../realtime/socket'
+import { emitProjectEvent, revokeProjectRealtime } from '../../realtime/socket'
 import { BUDGET_ALLOCATION_DEPARTMENTS, listBudgetAllocations, saveBudgetAllocations } from '../../services/budgetAllocation.service'
 import { canManageProjectWorkflow, listProjectPhaseHistory, recordProjectPhaseChange } from '../../services/projectPhase.service'
 import { calculateProjectProgress } from '../../services/projectFinance.service'
@@ -1625,6 +1625,155 @@ projectsRouter.patch(
 
     console.log('[projects][joinRequests][review] db result', { requestId, reviewerId, status: payload.status })
     res.json({ request })
+  }),
+)
+
+const memberRoleSchema = z.object({ role: frontendProjectRoleSchema })
+
+type MemberActor = { id: string; isOwner: boolean }
+
+function isProducerRole(role: string | null | undefined) {
+  return role === 'executive_producer' || role === 'line_producer'
+}
+
+/** Producers (owner, Executive and Line Producers) run the team. */
+async function requireMemberManager(req: Request) {
+  const userId = req.authUser?.id
+  if (!userId) {
+    throw new HttpError(401, 'Authenticated user context is missing.')
+  }
+
+  const access = req.projectAccess
+  if (!access || !(access.isOwner || access.projectRole === 'executive_producer' || access.projectRole === 'line_producer')) {
+    throw new HttpError(403, 'Only producers can manage the team.')
+  }
+
+  return { id: userId, isOwner: access.isOwner } satisfies MemberActor
+}
+
+/** The owner is permanent; only the owner may change or remove another producer. Nobody edits themselves here. */
+function canManageMember(actor: MemberActor, target: { userId: string; role: string | null; isOwner: boolean }) {
+  if (target.userId === actor.id || target.isOwner) return false
+  return actor.isOwner || !isProducerRole(target.role)
+}
+
+async function loadMembership(projectId: string, userId: string) {
+  const [{ data: member, error }, { data: project }] = await Promise.all([
+    adminClient.from('project_members').select('user_id, role, status').eq('project_id', projectId).eq('user_id', userId).eq('status', 'active').maybeSingle(),
+    adminClient.from('projects').select('owner_id').eq('id', projectId).maybeSingle(),
+  ])
+  if (error) throw error
+  if (!member) throw new HttpError(404, 'That person is not an active member of this project.')
+
+  const isOwner = project?.owner_id === userId
+  return { userId, role: resolveProjectRole((member as { role: string }).role, isOwner), isOwner }
+}
+
+projectsRouter.get(
+  '/:projectId/members',
+  authMiddleware,
+  projectAccessMiddleware,
+  asyncHandler(async (req, res) => {
+    const actor = await requireMemberManager(req)
+    const projectId = String(req.params.projectId ?? '')
+    const [{ data: rows, error }, { data: project }] = await Promise.all([
+      adminClient.from('project_members').select('user_id, role, approved_at, joined_at').eq('project_id', projectId).eq('status', 'active'),
+      adminClient.from('projects').select('owner_id').eq('id', projectId).maybeSingle(),
+    ])
+    if (error) throw error
+
+    const ids = (rows ?? []).map(row => String((row as { user_id: string }).user_id))
+    const { data: users, error: usersError } = ids.length
+      ? await adminClient.from('users').select('id, full_name, email').in('id', ids)
+      : { data: [], error: null }
+    if (usersError) throw usersError
+    const byId = new Map<string, { full_name: string | null; email: string | null }>((users ?? []).map(user => [String((user as { id: string }).id), user as { full_name: string | null; email: string | null }]))
+
+    const members = (rows ?? []).map(row => {
+      const record = row as { user_id: string; role: string; approved_at: string | null; joined_at: string | null }
+      const isOwner = project?.owner_id === record.user_id
+      const role = resolveProjectRole(record.role, isOwner)
+      return {
+        userId: record.user_id,
+        name: byId.get(record.user_id)?.full_name ?? 'ProdSync User',
+        email: byId.get(record.user_id)?.email ?? null,
+        role: getRoleDefinition(role)?.title ?? 'Crew Member',
+        isOwner,
+        isYou: record.user_id === actor.id,
+        canManage: canManageMember(actor, { userId: record.user_id, role, isOwner }),
+        joinedAt: record.approved_at ?? record.joined_at,
+      }
+    })
+
+    res.json({ members, canAssignProducerRoles: actor.isOwner })
+  }),
+)
+
+projectsRouter.patch(
+  '/:projectId/members/:userId',
+  authMiddleware,
+  projectAccessMiddleware,
+  asyncHandler(async (req, res) => {
+    const actor = await requireMemberManager(req)
+    const projectId = String(req.params.projectId ?? '')
+    const targetId = String(req.params.userId ?? '')
+    const { role } = memberRoleSchema.parse(req.body)
+
+    const target = await loadMembership(projectId, targetId)
+    if (!canManageMember(actor, target)) {
+      throw new HttpError(403, 'You cannot change this person\'s role.')
+    }
+
+    const dbRole = frontendRoleToDbRole[role]
+    if (isProducerRole(dbRole) && !actor.isOwner) {
+      throw new HttpError(403, 'Only the project owner can make someone a producer.')
+    }
+
+    const { error } = await adminClient
+      .from('project_members')
+      .update({
+        role: dbRole,
+        access_role: frontendRoleToAccessRole[role],
+        department: frontendRoleToDepartment[role],
+        permissions: isProducerRole(dbRole) ? ['project:*', 'budget:approve', 'member:approve'] : ['project:read', 'request:create'],
+      })
+      .eq('project_id', projectId)
+      .eq('user_id', targetId)
+      .eq('status', 'active')
+    if (error) throw error
+
+    await revokeProjectRealtime(projectId, targetId, false)
+    emitProjectEvent('project_updated', { projectId, data: { type: 'member_role_changed', userId: targetId } })
+    res.json({ ok: true, role })
+  }),
+)
+
+projectsRouter.delete(
+  '/:projectId/members/:userId',
+  authMiddleware,
+  projectAccessMiddleware,
+  asyncHandler(async (req, res) => {
+    const actor = await requireMemberManager(req)
+    const projectId = String(req.params.projectId ?? '')
+    const targetId = String(req.params.userId ?? '')
+
+    const target = await loadMembership(projectId, targetId)
+    if (!canManageMember(actor, target)) {
+      throw new HttpError(403, 'You cannot remove this person.')
+    }
+
+    // Kept as a suspended row, not deleted: their past records stay linked. Joining again goes through a new request.
+    const { error } = await adminClient
+      .from('project_members')
+      .update({ status: 'suspended' })
+      .eq('project_id', projectId)
+      .eq('user_id', targetId)
+      .eq('status', 'active')
+    if (error) throw error
+
+    await revokeProjectRealtime(projectId, targetId, true)
+    emitProjectEvent('project_updated', { projectId, data: { type: 'member_removed', userId: targetId } })
+    res.json({ ok: true })
   }),
 )
 

@@ -1,5 +1,5 @@
 import { apiFetch, readApiJson } from '@/lib/api'
-import type { BudgetAllocationDepartment, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, ProjectSearchResult, PlanningSectionType } from '@/types'
+import type { BudgetAllocationDepartment, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, ProjectSearchResult, PlanningSectionType, ProjectTeamMember } from '@/types'
 
 interface BackendProject {
   id: string
@@ -324,6 +324,26 @@ export const projectsService = {
     const payload = await readApiJson<{ request: ProjectJoinRequest | null }>(response)
     console.log('[projectsService] join request response', { projectId: input.projectId })
     return payload.request
+  },
+
+  async getMembers(projectId: string) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/members`)
+    return readApiJson<{ members: ProjectTeamMember[]; canAssignProducerRoles: boolean }>(response)
+  },
+
+  async changeMemberRole(projectId: string, userId: string, role: ProjectRequestedRole) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    })
+    return readApiJson<{ ok: boolean }>(response)
+  },
+
+  async removeMember(projectId: string, userId: string) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    })
+    return readApiJson<{ ok: boolean }>(response)
   },
 
   async reviewJoinRequest(requestId: string, status: 'approved' | 'rejected') {
