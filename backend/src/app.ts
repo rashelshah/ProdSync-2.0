@@ -19,6 +19,7 @@ import { locationsRouter } from './modules/locations/locations.routes'
 import { HttpError } from './utils/httpError'
 import { transportRouter } from './routes/transport.routes'
 import { publicRouter } from './routes/public.routes'
+import { assistantRouter } from './modules/assistant/assistant.routes'
 import { ZodError } from 'zod'
 
 function redactSensitive(value: unknown): unknown {
@@ -108,6 +109,7 @@ export function createApp() {
   app.use('/api/reports', reportsRouter)
   app.use('/api/map', mapRouter)
   app.use('/api/locations', locationsRouter)
+  app.use('/api/assistant', assistantRouter)
   app.use('/api', transportRouter)
   app.use('/api/public', publicRouter)
 

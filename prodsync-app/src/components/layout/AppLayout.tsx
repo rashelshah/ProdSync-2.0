@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
 import { useProjectWorkflow } from '@/features/workflow/projectWorkflow'
+import { AssistantWidget } from '@/components/assistant/AssistantWidget'
 
 const SIDEBAR_EXPANDED_WIDTH = 268
 const SIDEBAR_MOBILE_EXPANDED_WIDTH = 280
@@ -81,6 +82,8 @@ export function AppLayout({ children }: { children?: ReactNode }) {
           {children ?? <Outlet />}
         </main>
       </div>
+
+      <AssistantWidget />
     </div>
   )
 }
