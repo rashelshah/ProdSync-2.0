@@ -67,8 +67,6 @@ export function AppLayout({ children }: { children?: ReactNode }) {
         style={{ marginLeft: isMobileViewport ? 0 : sidebarWidth }}
       >
         <Header
-          isSidebarCollapsed={isSidebarCollapsed}
-          onToggleSidebar={() => setIsSidebarCollapsed(current => !current)}
           sidebarOffset={sidebarWidth}
           isMobileViewport={isMobileViewport}
           onToggleMobileSidebar={() => setIsMobileSidebarOpen(current => !current)}

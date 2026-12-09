@@ -70,12 +70,24 @@ export function Sidebar({
         <div className={cn('flex items-center gap-3', effectiveCollapsed ? 'justify-center' : 'justify-between')}>
           <button
             type="button"
-            onClick={() => navigate('/projects')}
-            className={cn('flex items-center gap-3 border-0 bg-transparent p-0 text-left', effectiveCollapsed && 'justify-center')}
+            onClick={() => (effectiveCollapsed ? onToggle() : navigate('/projects'))}
+            aria-label={effectiveCollapsed ? 'Open sidebar' : undefined}
+            className={cn('group/logo relative flex items-center gap-3 border-0 bg-transparent p-0 text-left', effectiveCollapsed && 'justify-center')}
           >
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-orange-500 text-lg font-bold text-black">
-              P
+            {/* Collapsed: the logo is the "open sidebar" button; hovering swaps it for the open icon. */}
+            <div className="relative flex h-11 w-11 items-center justify-center rounded-2xl bg-orange-500 text-lg font-bold text-black">
+              <span className={cn(effectiveCollapsed && 'transition-opacity group-hover/logo:opacity-0')}>P</span>
+              {effectiveCollapsed && (
+                <span className="material-symbols-outlined absolute text-[20px] opacity-0 transition-opacity group-hover/logo:opacity-100">
+                  right_panel_open
+                </span>
+              )}
             </div>
+            {effectiveCollapsed && (
+              <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-xl bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity group-hover/logo:opacity-100 dark:bg-zinc-100 dark:text-zinc-900">
+                Open sidebar
+              </span>
+            )}
             {!effectiveCollapsed && (
               <div>
                 <div className="text-lg font-semibold tracking-[-0.03em] text-zinc-900 dark:text-white">ProdSync</div>
@@ -181,15 +193,6 @@ export function Sidebar({
             </button>
           </div>
 
-          {effectiveCollapsed && (
-            <button
-              onClick={onToggle}
-              className="mt-4 flex w-full items-center justify-center rounded-full border border-zinc-200 px-3 py-2.5 text-zinc-500 transition-colors hover:border-orange-200 hover:bg-orange-50 hover:text-orange-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-orange-500/20 dark:hover:bg-orange-500/10 dark:hover:text-orange-400"
-              aria-label="Expand sidebar"
-            >
-              <span className="material-symbols-outlined text-[18px]">right_panel_open</span>
-            </button>
-          )}
         </div>
       </div>
     </aside>
