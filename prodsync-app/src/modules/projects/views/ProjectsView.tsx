@@ -525,13 +525,13 @@ function ProjectCard({
         <ProjectPhaseControl project={project} compact />
       </div>
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-3 max-md:mt-5 max-md:gap-2">
-        <MetricTile label="Budget" value={formatCurrency(project.budgetUSD, project.currency)} icon={<ShieldCheck className="h-4 w-4 max-md:h-3 max-md:w-3" />} />
+      <div className={cn('mt-6 grid gap-4 max-md:mt-5 max-md:gap-2', !project.budgetHidden && 'sm:grid-cols-3')}>
+        {!project.budgetHidden && <MetricTile label="Budget" value={formatCurrency(project.budgetUSD, project.currency)} icon={<ShieldCheck className="h-4 w-4 max-md:h-3 max-md:w-3" />} />}
         <MetricTile label="Active crew" value={`${project.activeCrew}`} icon={<Users className="h-4 w-4 max-md:h-3 max-md:w-3" />} />
-        <MetricTile label="Progress" value={`${project.progressPercent}%`} icon={<CheckCircle2 className="h-4 w-4 max-md:h-3 max-md:w-3" />} />
+        {!project.budgetHidden && <MetricTile label="Progress" value={`${project.progressPercent}%`} icon={<CheckCircle2 className="h-4 w-4 max-md:h-3 max-md:w-3" />} />}
       </div>
 
-      <div className="mt-5 rounded-[24px] bg-zinc-50 px-4 py-4 dark:bg-zinc-900 max-md:rounded-[18px] max-md:px-3 max-md:py-3">
+      {!project.budgetHidden && <div className="mt-5 rounded-[24px] bg-zinc-50 px-4 py-4 dark:bg-zinc-900 max-md:rounded-[18px] max-md:px-3 max-md:py-3">
         <div className="flex items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400 max-md:text-[9px]">
           <span>Financial Progress</span>
           <span>{project.progressPercent}%</span>
@@ -555,7 +555,7 @@ function ProjectCard({
             Spend has crossed the allocated budget for this project.
           </p>
         )}
-      </div>
+      </div>}
 
       <div className="mt-6 flex flex-wrap gap-2 text-sm text-zinc-500 dark:text-zinc-400 max-md:mt-5 max-md:gap-1.5">
         {project.enabledDepartments.map(department => (

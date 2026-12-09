@@ -13,7 +13,7 @@ import { getProjectProgressSnapshot } from '../../services/reportService'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
 import { buildDefaultCrewTemplatePayload, buildDefaultExpenseTemplatePayload, PLANNING_TEMPLATE_SEED_VERSION } from './expenseTemplate.registry'
-import { getRoleDefinition, hasModule, requireModule, resolveProjectRole } from '../../utils/projectRoles'
+import { getRoleDefinition, hasModule, requireModule, resolveProjectRole, roleSeesBudget } from '../../utils/projectRoles'
 
 export const projectsRouter = Router()
 
@@ -302,6 +302,11 @@ type ProjectPayload = {
   otRulesLabel: string
 }
 
+/** For roles that must not see money: the project without its budget, spend, or the progress derived from them. */
+function withoutBudget<T extends { budgetUSD: number; spentAmount: number; isOverBudget: boolean; progressPercent: number }>(project: T) {
+  return { ...project, budgetUSD: 0, spentAmount: 0, isOverBudget: false, progressPercent: 0, budgetHidden: true }
+}
+
 function formatProjectRole(role?: string | null) {
   return getRoleDefinition(role)?.title ?? 'Crew Member'
 }
@@ -457,7 +462,7 @@ async function listAccessibleProjects(userId: string) {
         department: definition?.department ?? 'production',
         modules: definition?.modules ?? [],
         approvedAt: membership.approved_at,
-        project,
+        project: project && !roleSeesBudget(projectRole) ? withoutBudget(project) : project,
       }
     })
     .filter(item => item.project)
@@ -930,15 +935,14 @@ projectsRouter.get(
     }
 
     const progress = await getProjectProgressSnapshot(projectId)
-    res.json({
-      project: {
-        ...project,
-        progressPercent: progress.progress,
-        spentAmount: progress.spent,
-        isOverBudget: progress.isOverBudget,
-        budgetUSD: progress.budget,
-      },
-    })
+    const full = {
+      ...project,
+      progressPercent: progress.progress,
+      spentAmount: progress.spent,
+      isOverBudget: progress.isOverBudget,
+      budgetUSD: progress.budget,
+    }
+    res.json({ project: roleSeesBudget(req.projectAccess?.projectRole) ? full : withoutBudget(full) })
   }),
 )
 
@@ -949,6 +953,10 @@ projectsRouter.get(
   asyncHandler(async (req, res) => {
     const projectId = String(req.params.projectId ?? '')
     const progress = await getProjectProgressSnapshot(projectId)
+
+    if (!roleSeesBudget(req.projectAccess?.projectRole)) {
+      return res.json({ progress: 0, spent: 0, budget: 0, isOverBudget: false, overBudgetAmount: 0, budgetHidden: true })
+    }
 
     res.json({
       progress: progress.progress,

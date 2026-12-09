@@ -35,6 +35,14 @@ const ALL_MODULES: readonly ModuleId[] = [
   'accommodation', 'food-beverages', 'locations', 'approvals', 'reports', 'settings',
 ]
 
+// Every department screen. Deliberately without dashboard, approvals, reports and settings: those show the project budget.
+const DEPARTMENT_MODULES: readonly ModuleId[] = [
+  'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe', 'accommodation', 'food-beverages', 'locations',
+]
+
+// These roles never receive the project budget, what has been spent against it, or the progress derived from it.
+const BUDGET_HIDDEN_ROLES = new Set(['first_ad'])
+
 function define(title: string, accessRole: AccessRole, department: Department, modules: readonly ModuleId[]): ProjectRoleDefinition {
   return { title, accessRole, department, modules }
 }
@@ -45,9 +53,9 @@ export const PROJECT_ROLES: Record<string, ProjectRoleDefinition> = {
   line_producer: define('Line Producer', 'LINE_PRODUCER', 'production', ALL_MODULES),
   production_manager: define('Production Manager', 'SUPERVISOR', 'production', ALL_MODULES),
   production_coordinator: define('Production Coordinator', 'SUPERVISOR', 'production', ['transport', 'accommodation', 'food-beverages']),
-  first_ad: define('1st AD', 'SUPERVISOR', 'production', ['transport', 'accommodation']),
+  first_ad: define('1st AD', 'SUPERVISOR', 'production', DEPARTMENT_MODULES),
   dop: define('DOP', 'HOD', 'camera', ['camera', 'crew', 'food-beverages', 'locations', 'reports']),
-  first_ac: define('1st AC', 'SUPERVISOR', 'camera', ['camera', 'crew']),
+  first_ac: define('1st AC', 'SUPERVISOR', 'camera', DEPARTMENT_MODULES),
   camera_operator: define('Camera Operator', 'CREW', 'camera', ['camera', 'crew']),
   data_wrangler: define('Data Wrangler', 'DATA_WRANGLER', 'camera', ['camera', 'crew']),
   art_director: define('Art Director', 'HOD', 'art', ['expenses', 'crew', 'food-beverages', 'locations', 'reports']),
@@ -75,6 +83,10 @@ export function resolveProjectRole(storedRole: string | null | undefined, isOwne
   }
 
   return storedRole ?? null
+}
+
+export function roleSeesBudget(projectRole: string | null | undefined) {
+  return !BUDGET_HIDDEN_ROLES.has(projectRole ?? '')
 }
 
 export function roleHasModule(projectRole: string | null | undefined, module: ModuleId) {
