@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
+import { ensurePrivateBucket, signedFileUrls, type FileUrls } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
 import type {
   ActorLookCreateInput,
@@ -31,7 +32,6 @@ type CallSheetAssignment = {
   designation?: string | null
 }
 
-let lookBucketReadyPromise: Promise<void> | null = null
 
 function errorMessage(error: unknown) {
   if (error instanceof Error) {
@@ -223,40 +223,11 @@ function roundMoney(value: number) {
   return Number(value.toFixed(2))
 }
 
-async function ensureActorLooksBucket() {
-  if (lookBucketReadyPromise) {
-    return lookBucketReadyPromise
-  }
-
-  lookBucketReadyPromise = (async () => {
-    const created = await adminClient.storage.createBucket(ACTOR_LOOKS_BUCKET, {
-      public: true,
-      fileSizeLimit: 10 * 1024 * 1024,
-      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'],
-    })
-
-    if (created.error) {
-      const message = created.error.message?.toLowerCase() ?? ''
-      if (!message.includes('already exists') && !message.includes('duplicate')) {
-        throw created.error
-      }
-    }
-  })()
-
-  return lookBucketReadyPromise
-}
-
-function buildActorLookUrl(imageUrl: string | null) {
-  if (!imageUrl) {
-    return null
-  }
-
-  if (/^https?:\/\//i.test(imageUrl)) {
-    return imageUrl
-  }
-
-  const { data } = adminClient.storage.from(ACTOR_LOOKS_BUCKET).getPublicUrl(imageUrl)
-  return data.publicUrl || null
+function ensureActorLooksBucket() {
+  return ensurePrivateBucket(ACTOR_LOOKS_BUCKET, {
+    fileSizeLimit: 10 * 1024 * 1024,
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'],
+  })
 }
 
 function extractActorLookStoragePath(imageUrl: string | null) {
@@ -584,29 +555,42 @@ function mapActorPaymentFallbackRow(row: DbRow) {
   }
 }
 
-function mapActorLookRow(row: DbRow) {
+/** Look images are private; one signing call covers a whole list. */
+async function actorLookUrls(images: Array<string | null>) {
+  return signedFileUrls(images.map(extractActorLookStoragePath), ACTOR_LOOKS_BUCKET)
+}
+
+function lookRowImage(row: DbRow) {
+  return asString(row.image_url) ?? asString(asObject(row.metadata).imageUrl)
+}
+
+function lookFallbackImage(row: DbRow) {
+  return asString(asObject(row.new_data).imageUrl)
+}
+
+function mapActorLookRow(row: DbRow, urls: FileUrls) {
   const metadata = asObject(row.metadata)
-  const imageUrl = asString(row.image_url) ?? asString(metadata.imageUrl)
+  const imageUrl = lookRowImage(row)
 
   return {
     id: String(row.id ?? ''),
     projectId: String(row.project_id ?? ''),
     actorName: asString(row.actor_name) ?? '',
     characterName: asString(row.character_name),
-    imageUrl: buildActorLookUrl(imageUrl),
+    imageUrl: urls.get(extractActorLookStoragePath(imageUrl) ?? '') ?? null,
     notes: asString(row.notes),
     createdAt: asIsoTimestamp(row.created_at),
   }
 }
 
-function mapActorLookFallbackRow(row: DbRow) {
+function mapActorLookFallbackRow(row: DbRow, urls: FileUrls) {
   const payload = asObject(row.new_data)
   return {
     id: asString(payload.id) ?? asString(row.entity_id) ?? String(row.id ?? ''),
     projectId: asString(payload.projectId) ?? asString(row.project_id) ?? '',
     actorName: asString(payload.actorName) ?? '',
     characterName: asString(payload.characterName),
-    imageUrl: buildActorLookUrl(asString(payload.imageUrl)),
+    imageUrl: urls.get(extractActorLookStoragePath(asString(payload.imageUrl)) ?? '') ?? null,
     notes: asString(payload.notes),
     createdAt: asIsoTimestamp(row.created_at),
   }
@@ -1379,18 +1363,17 @@ export async function createActorLook(input: ActorLookCreateInput, file?: Expres
     throw uploaded.error
   }
 
-  const publicUrl = buildActorLookUrl(objectPath)
-
   const created = await adminClient
     .from('actor_looks')
     .insert({
       project_id: input.projectId,
       actor_name: input.actorName,
       character_name: input.characterName ?? null,
-      image_url: publicUrl,
+      // The path, not a link: files are private and links are made fresh each time they are shown.
+      image_url: objectPath,
       notes: input.notes ?? null,
       metadata: {
-        imageUrl: publicUrl,
+        imageUrl: objectPath,
         storagePath: objectPath,
       },
     })
@@ -1413,7 +1396,7 @@ export async function createActorLook(input: ActorLookCreateInput, file?: Expres
         },
       })
 
-      return mapActorLookFallbackRow(fallback)
+      return mapActorLookFallbackRow(fallback, await actorLookUrls([objectPath]))
     }
 
     await adminClient.storage.from(ACTOR_LOOKS_BUCKET).remove([objectPath])
@@ -1421,7 +1404,7 @@ export async function createActorLook(input: ActorLookCreateInput, file?: Expres
     throw created.error
   }
 
-  return mapActorLookRow(created.data as DbRow)
+  return mapActorLookRow(created.data as DbRow, await actorLookUrls([lookRowImage(created.data as DbRow)]))
 }
 
 export async function listActorLooks(projectId: string, filters?: Pick<ActorLookQueryInput, 'actor' | 'character'>) {
@@ -1443,8 +1426,9 @@ export async function listActorLooks(projectId: string, filters?: Pick<ActorLook
 
   if (error) {
     if (isMissingRelationError(error, 'actor_looks')) {
-      let looks = (await listActorsFallbackRecords(projectId, FALLBACK_LOOK_ENTITY))
-        .map(mapActorLookFallbackRow)
+      const fallbackRows = await listActorsFallbackRecords(projectId, FALLBACK_LOOK_ENTITY)
+      const fallbackUrls = await actorLookUrls(fallbackRows.map(lookFallbackImage))
+      let looks = fallbackRows.map(row => mapActorLookFallbackRow(row, fallbackUrls))
 
       if (filters?.actor) {
         looks = looks.filter(look => look.actorName.toLowerCase().includes(filters.actor!.toLowerCase()))
@@ -1460,7 +1444,9 @@ export async function listActorLooks(projectId: string, filters?: Pick<ActorLook
     throw error
   }
 
-  return ((data ?? []) as DbRow[]).map(mapActorLookRow)
+  const rows = (data ?? []) as DbRow[]
+  const urls = await actorLookUrls(rows.map(lookRowImage))
+  return rows.map(row => mapActorLookRow(row, urls))
 }
 
 export async function deleteActorLook(projectId: string, id: string) {

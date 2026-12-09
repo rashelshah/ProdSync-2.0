@@ -75,6 +75,11 @@ function createFakeSupabase(db) {
           return { data: { name }, error: null }
         },
         getBucket: async () => ({ data: {}, error: null }),
+        updateBucket: async (name, options = {}) => {
+          if (!store.buckets[name]) return { data: null, error: { message: 'Bucket not found' } }
+          store.buckets[name] = { ...store.buckets[name], ...options }
+          return { data: { message: 'Successfully updated' }, error: null }
+        },
         from: bucket => ({
           upload: async (filePath, body, options) => {
             store.files[`${bucket}/${filePath}`] = { bytes: body.length, contentType: options?.contentType }

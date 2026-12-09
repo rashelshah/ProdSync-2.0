@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
+import { ensurePrivateBucket, signedFileUrls, type FileUrls } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
 import type {
   WardrobeAccessoryCreateInput,
@@ -21,7 +22,6 @@ type WardrobeAccessoryStatus = 'on_set' | 'in_safe' | 'in_use' | 'missing'
 type WardrobeAlertType = 'warning' | 'critical'
 type AssetStatus = 'available' | 'checked_out' | 'maintenance' | 'rented' | 'lost'
 
-let bucketReadyPromise: Promise<void> | null = null
 
 function asObject(value: unknown): DbRow {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -259,40 +259,11 @@ function isAccessoryCategory(value: unknown): value is 'jewellery' | 'accessory'
   return value === 'jewellery' || value === 'accessory'
 }
 
-async function ensureContinuityBucket() {
-  if (bucketReadyPromise) {
-    return bucketReadyPromise
-  }
-
-  bucketReadyPromise = (async () => {
-    const created = await adminClient.storage.createBucket(CONTINUITY_BUCKET, {
-      public: true,
-      fileSizeLimit: 10 * 1024 * 1024,
-      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'],
-    })
-
-    if (created.error) {
-      const message = created.error.message?.toLowerCase() ?? ''
-      if (!message.includes('already exists') && !message.includes('duplicate')) {
-        throw created.error
-      }
-    }
-  })()
-
-  return bucketReadyPromise
-}
-
-function buildContinuityImageUrl(referencePath: string | null) {
-  if (!referencePath) {
-    return null
-  }
-
-  if (/^https?:\/\//i.test(referencePath)) {
-    return referencePath
-  }
-
-  const { data } = adminClient.storage.from(CONTINUITY_BUCKET).getPublicUrl(referencePath)
-  return data.publicUrl || null
+function ensureContinuityBucket() {
+  return ensurePrivateBucket(CONTINUITY_BUCKET, {
+    fileSizeLimit: 10 * 1024 * 1024,
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'],
+  })
 }
 
 function extractStoragePath(referencePath: string | null) {
@@ -303,7 +274,16 @@ function extractStoragePath(referencePath: string | null) {
   return referencePath
 }
 
-function mapContinuityRow(row: DbRow) {
+async function mapContinuityRows(rows: DbRow[]) {
+  const urls = await signedFileUrls(rows.map(row => extractStoragePath(asString(row.reference_image_path))), CONTINUITY_BUCKET)
+  return rows.map(row => mapContinuityRow(row, urls))
+}
+
+async function mapContinuityOne(row: DbRow) {
+  return (await mapContinuityRows([row]))[0]
+}
+
+function mapContinuityRow(row: DbRow, urls: FileUrls) {
   const referencePath = asString(row.reference_image_path)
   const metadata = asObject(row.metadata)
 
@@ -313,7 +293,7 @@ function mapContinuityRow(row: DbRow) {
     sceneNumber: asString(row.scene_number) ?? '',
     characterName: asString(row.character_name) ?? '',
     actorName: asString(row.actor_name) ?? asString(metadata.actorName),
-    imageUrl: buildContinuityImageUrl(referencePath),
+    imageUrl: urls.get(extractStoragePath(referencePath) ?? '') ?? null,
     notes: asString(row.notes),
     createdById: asString(row.logged_by),
     createdAt: asIsoTimestamp(row.created_at),
@@ -712,7 +692,7 @@ export async function listContinuityLogs(projectId: string, filters?: Pick<Wardr
   const { data, error } = await query
 
   if (!error) {
-    return ((data ?? []) as DbRow[]).map(mapContinuityRow)
+    return mapContinuityRows((data ?? []) as DbRow[])
   }
 
   if (!isMissingColumnError(error, 'actor_name')) {
@@ -738,7 +718,7 @@ export async function listContinuityLogs(projectId: string, filters?: Pick<Wardr
     throw fallback.error
   }
 
-  return ((fallback.data ?? []) as DbRow[]).map(mapContinuityRow)
+  return mapContinuityRows((fallback.data ?? []) as DbRow[])
 }
 
 export async function getContinuityLogById(projectId: string, id: string) {
@@ -754,7 +734,7 @@ export async function getContinuityLogById(projectId: string, id: string) {
       throw new HttpError(404, 'Continuity log not found.')
     }
 
-    return mapContinuityRow(data as DbRow)
+    return mapContinuityOne(data as DbRow)
   }
 
   if (!isMissingColumnError(error, 'actor_name')) {
@@ -776,7 +756,7 @@ export async function getContinuityLogById(projectId: string, id: string) {
     throw new HttpError(404, 'Continuity log not found.')
   }
 
-  return mapContinuityRow(fallback.data as DbRow)
+  return mapContinuityOne(fallback.data as DbRow)
 }
 
 export async function createContinuityLog(input: WardrobeContinuityCreateInput, userId: string | null, file?: Express.Multer.File) {
@@ -819,7 +799,7 @@ export async function createContinuityLog(input: WardrobeContinuityCreateInput, 
     .single()
 
   if (!created.error) {
-    return mapContinuityRow(created.data as DbRow)
+    return mapContinuityOne(created.data as DbRow)
   }
 
   if (!isMissingColumnError(created.error, 'actor_name')) {
@@ -849,7 +829,7 @@ export async function createContinuityLog(input: WardrobeContinuityCreateInput, 
     throw fallback.error
   }
 
-  return mapContinuityRow(fallback.data as DbRow)
+  return mapContinuityOne(fallback.data as DbRow)
 }
 
 export async function deleteContinuityLog(projectId: string, id: string) {
