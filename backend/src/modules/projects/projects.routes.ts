@@ -1513,11 +1513,8 @@ projectsRouter.put(
 
     emitProjectEvent('project_updated', {
       projectId,
-      data: {
-        budget: progress.budget,
-        spent: progress.spent,
-        progress: progress.progress,
-      },
+      // No amounts: every member receives this, and the app only uses it as a cue to refetch.
+      data: { type: 'project_progress_updated' },
     })
 
     res.json({ project })
