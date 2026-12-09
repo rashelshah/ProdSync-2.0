@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { EmptyState } from '@/components/system/SystemStates'
 import { Surface } from '@/components/shared/Surface'
+import { TeamMembers } from './TeamMembers'
 import { ProjectPhaseControl } from '@/components/project/ProjectPhaseControl'
 import { useProject } from '@/context/ProjectContext'
 import { invalidateProjectData } from '@/context/project-sync'
@@ -235,6 +236,9 @@ export function SettingsView() {
     )
   }
 
+  const canManageTeam = user?.role === 'EP' || user?.role === 'LineProducer'
+  const team = canManageTeam ? <TeamMembers projectId={activeProject.id} /> : null
+
   return (
     <div className="page-shell page-shell-narrow">
       {/* DESKTOP UI */}
@@ -447,6 +451,7 @@ export function SettingsView() {
           </Surface>
         </div>
       </div>
+      {team}
     </div>
 
     {/* MOBILE UI */}
@@ -644,6 +649,8 @@ export function SettingsView() {
           </section>
         )}
 
+        {canManageTeam && <TeamMembers projectId={activeProject.id} mobile />}
+
         <div className="bg-[#FFF4ED] dark:bg-zinc-900 border border-orange-500/30 rounded-[20px] p-4 flex gap-4 mt-8 shadow-sm">
           <span className="material-symbols-outlined text-orange-500 text-[20px] mt-0.5">shield</span>
           <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed pr-2">
@@ -665,6 +672,8 @@ export function SettingsView() {
       </div>
     </div>
 
+      {/* Tablet widths have no settings layout of their own, so give the team controls a place there too. */}
+      {team && <div className="hidden md:block xl:hidden">{team}</div>}
     </div>
   )
 }

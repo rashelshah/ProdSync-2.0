@@ -5,5 +5,6 @@ declare module 'socket.io' {
     on(event: string, handler: any): this
     to(room: string): { emit: (...args: any[]) => void }
     emit(...args: any[]): boolean
+    fetchSockets(): Promise<Array<{ data: any; leave(room: string): void | Promise<void> }>>
   }
 }

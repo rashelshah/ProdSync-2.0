@@ -159,6 +159,22 @@ export function initializeRealtimeServer(server: HttpServer) {
   return io
 }
 
+/**
+ * Rooms are joined once and would otherwise keep delivering live data after a member is removed or
+ * loses the right to see tracking, so drop them here. A removed member leaves both rooms.
+ */
+export async function revokeProjectRealtime(projectId: string, userId: string, removed: boolean) {
+  if (!io) return
+
+  const access = removed ? null : await getProjectAccess(projectId, userId)
+  const mayTrack = Boolean(access && canAccessTrackingFeed(access))
+  for (const socket of await io.fetchSockets()) {
+    if (socket.data.user?.id !== userId) continue
+    if (!mayTrack) await socket.leave(trackingRoom(projectId))
+    if (removed) await socket.leave(projectRoom(projectId))
+  }
+}
+
 export function emitTransportEvent(eventName: 'trip_started' | 'trip_ended' | 'fuel_logged' | 'alert_created' | 'vehicle_location_update', payload: TransportRealtimeEventPayload) {
   const room = eventName === 'vehicle_location_update' ? trackingRoom(payload.projectId) : projectRoom(payload.projectId)
   io?.to(room).emit(eventName, payload)
