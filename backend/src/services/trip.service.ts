@@ -351,7 +351,7 @@ export async function startTrip(input: TripStartInput, actorUserId: string, isDr
     entityId: trip.id,
     type: 'trip_started',
     data: trip,
-  })
+  }, trip.driverUserId)
 
   return trip
 }
@@ -529,7 +529,7 @@ export async function endTrip(input: TripEndInput, actorUserId: string, isDriver
     entityId: completedTrip.id,
     type: completedTrip.status,
     data: completedTrip,
-  })
+  }, completedTrip.driverUserId)
 
   return completedTrip
 }

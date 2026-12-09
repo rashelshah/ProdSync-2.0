@@ -584,7 +584,7 @@ export async function createFuelLog(params: {
     entityId: record.id,
     type: 'fuel_logged',
     data: record,
-  })
+  }, record.loggedBy)
 
   void runFuelOcrValidation({
     record,
@@ -631,7 +631,7 @@ export async function reviewFuelLog(fuelLogId: string, input: FuelReviewInput, a
     entityId: record.id,
     type: 'fuel_reviewed',
     data: record,
-  })
+  }, record.loggedBy)
 
   return record
 }

@@ -30,6 +30,37 @@ function trackingRoom(projectId: string) {
   return `tracking:${projectId}`
 }
 
+// Transport records carry costs, receipt links and driver details, so they are not sent to the whole
+// project. Producers and the Transport Captain see all of it; a driver only sees their own records.
+function transportManagersRoom(projectId: string) {
+  return `transport-managers:${projectId}`
+}
+
+function transportOwnerRoom(projectId: string, userId: string) {
+  return `transport-user:${projectId}:${userId}`
+}
+
+type Access = Awaited<ReturnType<typeof getProjectAccess>>
+
+function canSeeAllTransport(access: Access) {
+  if (!roleHasModule(access.projectRole, 'transport')) return false
+  const roles = getTransportAccessRoles({ projectAccess: access })
+  return roles.has('LINE_PRODUCER') || roles.has('TRANSPORT_CAPTAIN')
+}
+
+/** Puts a connection in the transport rooms its role allows, and takes it out of any it no longer allows. */
+async function syncTransportRooms(socket: { join(room: string): unknown; leave(room: string): unknown }, projectId: string, userId: string, access: Access | null) {
+  const member = Boolean(access && (access.isMember || access.isOwner))
+  const transport = member && roleHasModule(access?.projectRole, 'transport')
+
+  for (const [room, allowed] of [
+    [transportManagersRoom(projectId), Boolean(access && canSeeAllTransport(access))],
+    [transportOwnerRoom(projectId, userId), transport],
+  ] as const) {
+    await (allowed ? socket.join(room) : socket.leave(room))
+  }
+}
+
 function canAccessTrackingFeed(access: Awaited<ReturnType<typeof getProjectAccess>>) {
   return roleHasModule(access.projectRole, 'transport') && hasTransportTrackingViewerAccess({ projectAccess: access })
 }
@@ -78,6 +109,7 @@ export function initializeRealtimeServer(server: HttpServer) {
         }
 
         await socket.join(projectRoom(projectId))
+        await syncTransportRooms(socket, projectId, userId, access)
         callback?.({ ok: true })
       } catch (error) {
         callback?.({ ok: false, error: error instanceof Error ? error.message : 'Subscription failed.' })
@@ -90,6 +122,8 @@ export function initializeRealtimeServer(server: HttpServer) {
       }
 
       await socket.leave(projectRoom(projectId))
+      const userId = socket.data.user?.id as string | undefined
+      if (userId) await syncTransportRooms(socket, projectId, userId, null)
     })
 
     socket.on('tracking:subscribe', async (projectId: string, callback?: (response: { ok: boolean; error?: string }) => void) => {
@@ -172,12 +206,27 @@ export async function revokeProjectRealtime(projectId: string, userId: string, r
     if (socket.data.user?.id !== userId) continue
     if (!mayTrack) await socket.leave(trackingRoom(projectId))
     if (removed) await socket.leave(projectRoom(projectId))
+    await syncTransportRooms(socket, projectId, userId, access)
   }
 }
 
-export function emitTransportEvent(eventName: 'trip_started' | 'trip_ended' | 'fuel_logged' | 'alert_created' | 'vehicle_location_update', payload: TransportRealtimeEventPayload) {
-  const room = eventName === 'vehicle_location_update' ? trackingRoom(payload.projectId) : projectRoom(payload.projectId)
-  io?.to(room).emit(eventName, payload)
+/**
+ * `ownerUserId` is the driver the record belongs to; they receive their own records only.
+ * Alerts go to producers and the Transport Captain alone.
+ */
+export function emitTransportEvent(eventName: 'trip_started' | 'trip_ended' | 'fuel_logged' | 'alert_created' | 'vehicle_location_update', payload: TransportRealtimeEventPayload, ownerUserId?: string | null) {
+  if (!io) return
+
+  if (eventName === 'vehicle_location_update') {
+    io.to(trackingRoom(payload.projectId)).emit(eventName, payload)
+    return
+  }
+
+  let audience = io.to(transportManagersRoom(payload.projectId))
+  if (eventName !== 'alert_created' && ownerUserId) {
+    audience = audience.to(transportOwnerRoom(payload.projectId, ownerUserId))
+  }
+  audience.emit(eventName, payload)
 }
 
 export function emitProjectEvent(eventName: 'project_updated', payload: ProjectRealtimeEventPayload) {
