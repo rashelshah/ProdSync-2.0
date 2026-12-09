@@ -1,0 +1,18 @@
+{
+  "seed": 20260101,
+  "projectName": "Midnight Express - Short Film",
+  "lineCount": 29,
+  "grandTotal": 1685250,
+  "crewCost": 421500,
+  "castCost": 12750,
+  "allocations": {
+    "transport": 395000,
+    "crew": 421500,
+    "camera": 130500,
+    "art": 261000,
+    "wardrobe": 232000,
+    "post": 232500,
+    "production": 12750
+  },
+  "crewCount": 24
+}
