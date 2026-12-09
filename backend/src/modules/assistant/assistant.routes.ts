@@ -424,38 +424,73 @@ assistantRouter.post(
   }),
 )
 
-async function runConversation(contents: Content[], scope: Scope, conversation: Conversation): Promise<{ reply?: string; pendingAction?: unknown }> {
-  for (let step = 0; step < MAX_STEPS; step++) {
-    let response: Awaited<ReturnType<GoogleGenAIClient['models']['generateContent']>>
-    const startedAt = Date.now()
+type GenerateResponse = Awaited<ReturnType<GoogleGenAIClient['models']['generateContent']>>
+
+// Models resting after a rate limit or outage, until the time (ms) they may be tried again. Per server process.
+const modelCooldowns = new Map<string, number>()
+
+/**
+ * How long to rest a model after this error, or null when the error is not the model's fault (a bad key, a bad
+ * request) and switching models would not help.
+ */
+export function cooldownFor(error: unknown): number | null {
+  const status = (error as { status?: number })?.status
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  if (status === 429) {
+    // Google says when the quota resets: "retryDelay":"39791s" (the per-day limit) or a few seconds (per-minute).
+    const seconds = Number(message.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/)?.[1] ?? message.match(/retry in (\d+(?:\.\d+)?)s/i)?.[1])
+    return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds * 1000) : 60_000
+  }
+  if (status === 404) return 24 * 60 * 60_000
+  if (status === undefined ? /abort|timeout/i.test(`${(error as Error)?.name} ${message}`) : status >= 500) return 30_000
+  return null
+}
+
+async function generateWithFallback(contents: Content[]): Promise<{ response: GenerateResponse; model: string }> {
+  const now = Date.now()
+  const available = env.geminiModels.filter(model => (modelCooldowns.get(model) ?? 0) <= now)
+
+  for (const model of available) {
     try {
-      response = await getClient().models.generateContent({
-        model: env.geminiModel,
-        contents: fromLastTurns(contents, MODEL_WINDOW_TURNS),
+      const response = await getClient().models.generateContent({
+        model,
+        contents,
         config: {
           systemInstruction: SYSTEM_PROMPT,
           tools: [{ functionDeclarations: TOOLS }],
-          // The SDK's default (5 tries, waits up to 60s) left the chat spinning for minutes on an overloaded model.
-          httpOptions: { timeout: 45_000, retryOptions: { attempts: 3, maxDelay: 4 } },
+          // No retries on the same model: when it is limited or overloaded the next model answers faster.
+          httpOptions: { timeout: 30_000, retryOptions: { attempts: 1 } },
         },
       })
+      return { response, model }
     } catch (error) {
-      if (error instanceof ApiError) {
-        if (error.status === 429) throw new HttpError(429, `Gemini rate limit reached for ${env.geminiModel} (check your plan's per-minute and per-day limits in Google AI Studio). Please try again in a minute.`)
-        if (error.status === 404) throw new HttpError(503, `The AI model "${env.geminiModel}" is not available for this Gemini API key. Set GEMINI_MODEL to a model your key can use.`)
-        if (error.status === 401 || error.status === 403) throw new HttpError(503, 'The AI assistant is not configured correctly on the server (Gemini API key rejected).')
-        if (error.status >= 500) throw new HttpError(503, `Gemini (${env.geminiModel}) is overloaded or not responding right now. Please try again in a minute.`)
-        throw new HttpError(502, `The AI assistant could not answer (${error.status}).`)
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        throw new HttpError(503, 'The AI assistant is not configured correctly on the server (Gemini API key rejected).')
       }
-      if (error instanceof Error && /abort|timeout/i.test(`${error.name} ${error.message}`)) {
-        throw new HttpError(504, 'The AI assistant took too long to answer. Please try again.')
+      const rest = cooldownFor(error)
+      if (rest === null) {
+        if (error instanceof ApiError) throw new HttpError(502, `The AI assistant could not answer (${error.status}).`)
+        throw error
       }
-      throw error
+      modelCooldowns.set(model, Date.now() + rest)
+      console.warn('[assistant] switching model', { model, status: (error as { status?: number }).status ?? 'timeout', restSeconds: Math.round(rest / 1000) })
     }
+  }
+
+  const nextFree = Math.min(...env.geminiModels.map(model => modelCooldowns.get(model) ?? 0))
+  const minutes = Math.max(1, Math.ceil((nextFree - Date.now()) / 60_000))
+  const wait = minutes >= 120 ? `about ${Math.round(minutes / 60)} hours` : `about ${minutes} minute${minutes === 1 ? '' : 's'}`
+  throw new HttpError(429, `All AI models have reached their limits or are busy right now. Try again in ${wait}. Setting up billing in Google AI Studio raises the limits.`)
+}
+
+async function runConversation(contents: Content[], scope: Scope, conversation: Conversation): Promise<{ reply?: string; pendingAction?: unknown }> {
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const startedAt = Date.now()
+    const { response, model } = await generateWithFallback(fromLastTurns(contents, MODEL_WINDOW_TURNS))
 
     const candidate = response.candidates?.[0]
     console.log('[assistant] model step', {
-      step, model: env.geminiModel, ms: Date.now() - startedAt, finishReason: candidate?.finishReason ?? null,
+      step, model, ms: Date.now() - startedAt, finishReason: candidate?.finishReason ?? null,
       calls: (response.functionCalls ?? []).map(call => `${call.name} ${(call.args as { method?: string; path?: string } | undefined)?.method ?? ''} ${(call.args as { path?: string } | undefined)?.path ?? ''}`.trim()),
     })
     if (!candidate?.content?.parts?.length) {
