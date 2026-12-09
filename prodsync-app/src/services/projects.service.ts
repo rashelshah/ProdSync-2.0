@@ -19,6 +19,7 @@ interface BackendProject {
   spentAmount: number
   isOverBudget: boolean
   budgetUSD: number
+  budgetHidden?: boolean
   currency: ProjectCurrency
   activeCrew: number
   startDate: string
@@ -114,6 +115,7 @@ function toProjectRecord(project: BackendProject): ProjectRecord {
     spentAmount: Number(project.spentAmount ?? 0),
     isOverBudget: Boolean(project.isOverBudget),
     budgetUSD: Number(project.budgetUSD ?? 0),
+    budgetHidden: Boolean(project.budgetHidden),
     currency: project.currency ?? 'INR',
     activeCrew: Number(project.activeCrew ?? 0),
     startDate: project.startDate ?? '',

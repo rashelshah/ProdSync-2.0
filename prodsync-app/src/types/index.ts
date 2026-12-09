@@ -72,6 +72,8 @@ export interface ProjectRecord {
   spentAmount: number
   isOverBudget: boolean
   budgetUSD: number
+  /** True when the server withheld budget, spend and progress from this role (e.g. 1st AD). */
+  budgetHidden?: boolean
   currency: ProjectCurrency
   activeCrew: number
   startDate: string

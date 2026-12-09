@@ -5,15 +5,17 @@ const { loadApp } = require('./fakeSupabase')
 
 const ALL = ['dashboard', 'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe', 'accommodation', 'food-beverages', 'locations', 'approvals', 'reports', 'settings']
 
+const DEPARTMENTS = ['transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe', 'accommodation', 'food-beverages', 'locations']
+
 // Written out on purpose, not imported: changing what a role can open must also change this.
 const EXPECTED = {
   executive_producer: ALL,
   line_producer: ALL,
   production_manager: ALL,
   production_coordinator: ['transport', 'accommodation', 'food-beverages'],
-  first_ad: ['transport', 'accommodation'],
+  first_ad: DEPARTMENTS, // every department, none of the screens that show the budget
   dop: ['camera', 'crew', 'food-beverages', 'locations', 'reports'],
-  first_ac: ['camera', 'crew'],
+  first_ac: DEPARTMENTS,
   camera_operator: ['camera', 'crew'],
   data_wrangler: ['camera', 'crew'],
   art_director: ['expenses', 'crew', 'food-beverages', 'locations', 'reports'],
@@ -51,7 +53,7 @@ const SCREENS = {
 
 const user = id => ({ id, email: `${id}@test.dev`, full_name: id })
 const member = (project_id, user_id, role, extra) => ({ id: `${project_id}-${user_id}`, project_id, user_id, role, status: 'active', ...extra })
-const project = (id, owner_id) => ({ id, owner_id, name: `Project ${id[0]}`, is_archived: false, invite_enabled: true, project_code: `CODE${id[0]}`, project_phase: 'production' })
+const project = (id, owner_id) => ({ id, owner_id, name: `Project ${id[0]}`, is_archived: false, invite_enabled: true, project_code: `CODE${id[0]}`, project_phase: 'production', budget: 750000 })
 
 const roles = Object.keys(EXPECTED)
 const db = {
@@ -176,4 +178,22 @@ test('anyone can start a project and leads it, with no change elsewhere', async 
 test('the account carries no role', async () => {
   const { body } = await call('dop', '/api/auth/me')
   assert.deepEqual(Object.keys(body.user).filter(key => /role|department/i.test(key)), [])
+})
+
+test('1st AD sees every department but never the project budget; the producer still does', async () => {
+  const listed = async as => (await membershipOf(as, A)).project
+  const single = async as => (await call(as, `/api/projects/${A}`)).body.project
+  const progress = async as => (await call(as, `/api/projects/${A}/progress`)).body
+
+  for (const view of [await listed('first_ad'), await single('first_ad')]) {
+    assert.deepEqual([view.budgetUSD, view.spentAmount, view.progressPercent, view.isOverBudget, view.budgetHidden], [0, 0, 0, false, true])
+  }
+  assert.deepEqual(await progress('first_ad'), { progress: 0, spent: 0, budget: 0, isOverBudget: false, overBudgetAmount: 0, budgetHidden: true })
+  assert.doesNotMatch(JSON.stringify([await listed('first_ad'), await single('first_ad'), await progress('first_ad')]), /750000/)
+
+  for (const viewer of ['executive_producer', 'first_ac', 'crew_member']) {
+    assert.equal((await single(viewer)).budgetUSD, 750000, `${viewer} is not a budget-hidden role`)
+    assert.equal((await single(viewer)).budgetHidden, undefined)
+  }
+  assert.equal((await progress('executive_producer')).budget, 750000)
 })
