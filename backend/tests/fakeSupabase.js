@@ -65,11 +65,33 @@ function createFakeSupabase(db) {
   return {
     from: query,
     rpc: async () => ({ data: [], error: null }),
-    storage: {
-      createBucket: async () => ({ data: null, error: null }),
-      getBucket: async () => ({ data: {}, error: null }),
-      from: () => ({ getPublicUrl: () => ({ data: { publicUrl: '' } }), createSignedUrl: async () => ({ data: { signedUrl: '' }, error: null }) }),
-    },
+    // Buckets and files are kept in db.__storage so tests can look at what was stored and how.
+    storage: (() => {
+      const store = (db.__storage ??= { buckets: {}, files: {} })
+      return {
+        createBucket: async (name, options = {}) => {
+          if (store.buckets[name]) return { data: null, error: { message: 'The resource already exists' } }
+          store.buckets[name] = options
+          return { data: { name }, error: null }
+        },
+        getBucket: async () => ({ data: {}, error: null }),
+        from: bucket => ({
+          upload: async (filePath, body, options) => {
+            store.files[`${bucket}/${filePath}`] = { bytes: body.length, contentType: options?.contentType }
+            return { data: { path: filePath }, error: null }
+          },
+          remove: async paths => { paths.forEach(item => delete store.files[`${bucket}/${item}`]); return { data: [], error: null } },
+          getPublicUrl: () => ({ data: { publicUrl: '' } }),
+          createSignedUrl: async () => ({ data: { signedUrl: '' }, error: null }),
+          createSignedUrls: async paths => ({
+            data: paths.map(item => (store.files[`${bucket}/${item}`]
+              ? { path: item, signedUrl: `https://files.test/${bucket}/${item}?token=short-lived`, error: null }
+              : { path: item, signedUrl: null, error: 'Object not found' })),
+            error: null,
+          }),
+        }),
+      }
+    })(),
     auth: {
       getUser: async token => {
         const user = rows('users').find(row => row.id === token)

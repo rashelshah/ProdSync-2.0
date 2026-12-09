@@ -10,6 +10,7 @@ import type {
   FoodBeverageMealLogInput,
   FoodBeverageVendorInput,
 } from './food-beverages.schemas'
+import { type FileUrls, signedFileUrls } from '../../utils/fileStorage'
 import { deleteStoredUpload, saveInvoiceUpload, validateInvoiceUpload } from './food-beverages.files'
 import type {
   FoodBeverageActivityLogRecord,
@@ -509,7 +510,7 @@ function mapDietaryRow(row: DbRow): FoodBeverageDietaryProfileRecord {
   }
 }
 
-function mapInvoiceRow(row: DbRow, approvalStatus: FoodBeverageInvoiceRecord['approvalStatus'] = 'not_requested'): FoodBeverageInvoiceRecord {
+function mapInvoiceRow(row: DbRow, approvalStatus: FoodBeverageInvoiceRecord['approvalStatus'] = 'not_requested', urls: FileUrls = new Map()): FoodBeverageInvoiceRecord {
   const totalCost = toMoney(row.total_cost ?? row.amount)
   return {
     id: String(row.id ?? ''),
@@ -536,7 +537,7 @@ function mapInvoiceRow(row: DbRow, approvalStatus: FoodBeverageInvoiceRecord['ap
     approvalId: asString(row.approval_id),
     approvalStatus,
     generatedFromMealLog: asBoolean(row.generated_from_meal_log),
-    fileUrl: asString(row.file_url),
+    fileUrl: urls.get(asString(row.storage_path) ?? '') ?? null,
     notes: asString(row.notes),
     expenseNotes: asString(row.expense_notes),
     createdAt: asString(row.created_at) ?? new Date().toISOString(),
@@ -1328,14 +1329,16 @@ export async function listFoodBeverageInvoices(projectId: string, status?: strin
   const approvalMap = await getApprovalStatusMap(((data ?? []) as DbRow[]).map(row => asString(row.approval_id)))
   const vendorNameMap = await getVendorNameMap(projectId, ((data ?? []) as DbRow[]).map(row => asString(row.vendor_id)))
 
-  return ((data ?? []) as DbRow[])
-    .filter(row => isScopeVisibleToUser(asString(row.created_by), scope))
-    .map(row => mapInvoiceRow(
+  const visibleRows = ((data ?? []) as DbRow[]).filter(row => isScopeVisibleToUser(asString(row.created_by), scope))
+  const urls = await signedFileUrls(visibleRows.map(row => asString(row.storage_path)))
+
+  return visibleRows.map(row => mapInvoiceRow(
     {
       ...row,
       vendor_name: asString(row.vendor_name) ?? vendorNameMap.get(String(row.vendor_id ?? '')) ?? null,
     },
     row.approval_id ? (approvalMap.get(String(row.approval_id)) as FoodBeverageInvoiceRecord['approvalStatus'] ?? 'pending') : 'not_requested',
+    urls,
   ))
 }
 
@@ -1432,10 +1435,10 @@ export async function buildFoodBeverageInvoicePdf(projectId: string, invoiceId: 
 
 export async function createFoodBeverageInvoice(input: FoodBeverageInvoiceInput, actorUserId: string | null, actorUserName: string | null, file?: Express.Multer.File | null) {
   logFoodBeverageStage('invoice_request', { projectId: input.projectId, payload: input, actorUserId, hasFile: Boolean(file) })
-  let uploadData: { url: string; storagePath: string } | null = null
+  let uploadData: { storagePath: string } | null = null
   if (file) {
     validateInvoiceUpload(file)
-    uploadData = saveInvoiceUpload(file)
+    uploadData = await saveInvoiceUpload(input.projectId, file)
   }
 
   const resolvedTotalCost = toMoney(input.totalCost ?? input.amount)
@@ -1467,7 +1470,7 @@ export async function createFoodBeverageInvoice(input: FoodBeverageInvoiceInput,
       approval_requested: input.approvalRequested ?? false,
       approval_id: null,
       generated_from_meal_log: input.generatedFromMealLog ?? Boolean(input.mealLogId),
-      file_url: uploadData?.url ?? null,
+      file_url: null,
       storage_path: uploadData?.storagePath ?? null,
       notes: input.notes ?? null,
       expense_notes: input.expenseNotes ?? null,
@@ -1479,7 +1482,7 @@ export async function createFoodBeverageInvoice(input: FoodBeverageInvoiceInput,
 
   if (error) {
     if (uploadData) {
-      deleteStoredUpload(uploadData.storagePath)
+      await deleteStoredUpload(uploadData.storagePath)
     }
     throw error
   }
@@ -1532,7 +1535,7 @@ export async function createFoodBeverageInvoice(input: FoodBeverageInvoiceInput,
   const invoice = mapInvoiceRow({
     ...(data as DbRow),
     approval_id: approvalId,
-  }, input.approvalRequested ? 'pending' : 'not_requested')
+  }, input.approvalRequested ? 'pending' : 'not_requested', await signedFileUrls([uploadData?.storagePath]))
 
   logFoodBeverageStage('invoice_inserted', { projectId: input.projectId, invoiceId: invoice.id, invoice })
 
@@ -1566,11 +1569,11 @@ export async function updateFoodBeverageInvoice(projectId: string, invoiceId: st
   if (!before.data) throw new HttpError(404, 'Invoice not found.')
 
   const beforeRow = before.data as DbRow
-  let uploadData: { url: string; storagePath: string } | null = null
+  let uploadData: { storagePath: string } | null = null
   if (file) {
     validateInvoiceUpload(file)
-    uploadData = saveInvoiceUpload(file)
-    deleteStoredUpload(asString(beforeRow.storage_path))
+    uploadData = await saveInvoiceUpload(input.projectId, file)
+    await deleteStoredUpload(asString(beforeRow.storage_path))
   }
 
   const resolvedInput: FoodBeverageInvoiceInput = {
@@ -1624,7 +1627,7 @@ export async function updateFoodBeverageInvoice(projectId: string, invoiceId: st
       generated_from_meal_log: resolvedInput.generatedFromMealLog ?? false,
       notes: resolvedInput.notes ?? null,
       expense_notes: resolvedInput.expenseNotes ?? null,
-      file_url: uploadData?.url ?? asString(beforeRow.file_url),
+      file_url: uploadData ? null : asString(beforeRow.file_url),
       storage_path: uploadData?.storagePath ?? asString(beforeRow.storage_path),
       updated_by: actorUserId,
     })
@@ -1635,7 +1638,7 @@ export async function updateFoodBeverageInvoice(projectId: string, invoiceId: st
 
   if (error) throw error
 
-  const invoice = mapInvoiceRow(data as DbRow, resolvedInput.approvalRequested ? 'pending' : 'not_requested')
+  const invoice = mapInvoiceRow(data as DbRow, resolvedInput.approvalRequested ? 'pending' : 'not_requested', await signedFileUrls([asString((data as DbRow).storage_path)]))
 
   if (resolvedInput.status === 'approved' || resolvedInput.status === 'rejected') {
     await updateBridgedApprovalStatus({

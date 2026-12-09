@@ -8,7 +8,6 @@ import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, LoadingState, PageLoader } from '@/components/system/SystemStates'
 import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
-import { apiOrigin } from '@/lib/api'
 import { resolveErrorMessage, showError, showInfo, showLoading, showSuccess } from '@/lib/toast'
 import { transportService } from '@/services/transport.service'
 import { formatCurrency, formatDate, formatTime } from '@/utils'
@@ -1628,11 +1627,11 @@ export function TransportView() {
                      </div>
 
                      <div className="flex gap-3">
-                       <button onClick={() => log.receiptFilePath ? setFuelPreview({ title: 'Receipt Preview', src: resolveUploadUrl(log.receiptFilePath)! }) : undefined} className={`flex-1 flex items-center justify-center gap-2 py-3 bg-[#242426] rounded-xl ${log.receiptFilePath ? 'active:bg-[#2c2c2e]' : 'opacity-40 pointer-events-none'}`}>
+                       <button onClick={() => log.receiptUrl ? setFuelPreview({ title: 'Receipt Preview', src: log.receiptUrl! }) : undefined} className={`flex-1 flex items-center justify-center gap-2 py-3 bg-[#242426] rounded-xl ${log.receiptUrl ? 'active:bg-[#2c2c2e]' : 'opacity-40 pointer-events-none'}`}>
                          <span className="material-symbols-outlined text-[16px] text-white">receipt</span>
                          <span className="text-[11px] font-bold uppercase tracking-wider text-white">Receipt</span>
                        </button>
-                       <button onClick={() => log.odometerImagePath ? setFuelPreview({ title: 'Odometer', src: resolveUploadUrl(log.odometerImagePath)! }) : undefined} className={`flex-1 flex items-center justify-center gap-2 py-3 bg-[#242426] rounded-xl ${log.odometerImagePath ? 'active:bg-[#2c2c2e]' : 'opacity-40 pointer-events-none'}`}>
+                       <button onClick={() => log.odometerUrl ? setFuelPreview({ title: 'Odometer', src: log.odometerUrl! }) : undefined} className={`flex-1 flex items-center justify-center gap-2 py-3 bg-[#242426] rounded-xl ${log.odometerUrl ? 'active:bg-[#2c2c2e]' : 'opacity-40 pointer-events-none'}`}>
                          <span className="material-symbols-outlined text-[16px] text-white">photo_camera</span>
                          <span className="text-[11px] font-bold uppercase tracking-wider text-white">Odometer</span>
                        </button>
@@ -1756,11 +1755,11 @@ export function TransportView() {
                      </div>
 
                      <div className="flex gap-3">
-                       <button onClick={() => log.receiptFilePath ? setFuelPreview({ title: 'Receipt Preview', src: resolveUploadUrl(log.receiptFilePath)! }) : undefined} className={`flex-1 flex items-center justify-center gap-2 py-3 bg-[#242426] rounded-xl ${log.receiptFilePath ? 'active:bg-[#2c2c2e]' : 'opacity-40 pointer-events-none'}`}>
+                       <button onClick={() => log.receiptUrl ? setFuelPreview({ title: 'Receipt Preview', src: log.receiptUrl! }) : undefined} className={`flex-1 flex items-center justify-center gap-2 py-3 bg-[#242426] rounded-xl ${log.receiptUrl ? 'active:bg-[#2c2c2e]' : 'opacity-40 pointer-events-none'}`}>
                          <span className="material-symbols-outlined text-[16px] text-white">receipt</span>
                          <span className="text-[11px] font-bold uppercase tracking-wider text-white">Receipt</span>
                        </button>
-                       <button onClick={() => log.odometerImagePath ? setFuelPreview({ title: 'Odometer', src: resolveUploadUrl(log.odometerImagePath)! }) : undefined} className={`flex-1 flex items-center justify-center gap-2 py-3 bg-[#242426] rounded-xl ${log.odometerImagePath ? 'active:bg-[#2c2c2e]' : 'opacity-40 pointer-events-none'}`}>
+                       <button onClick={() => log.odometerUrl ? setFuelPreview({ title: 'Odometer', src: log.odometerUrl! }) : undefined} className={`flex-1 flex items-center justify-center gap-2 py-3 bg-[#242426] rounded-xl ${log.odometerUrl ? 'active:bg-[#2c2c2e]' : 'opacity-40 pointer-events-none'}`}>
                          <span className="material-symbols-outlined text-[16px] text-white">photo_camera</span>
                          <span className="text-[11px] font-bold uppercase tracking-wider text-white">Odometer</span>
                        </button>
@@ -2144,8 +2143,8 @@ function FuelLedger({
           </thead>
           <tbody>
             {fuelLogs.map(row => {
-              const receiptUrl = resolveUploadUrl(row.receiptFilePath)
-              const odometerUrl = resolveUploadUrl(row.odometerImagePath)
+              const receiptUrl = row.receiptUrl
+              const odometerUrl = row.odometerUrl
 
               return (
                 <tr key={row.id} className="border-b border-zinc-200/70 last:border-b-0 dark:border-zinc-800">
@@ -2226,8 +2225,8 @@ function FuelLedger({
 
       <div className="divide-y divide-zinc-200/80 lg:hidden dark:divide-zinc-800">
         {fuelLogs.map(row => {
-          const receiptUrl = resolveUploadUrl(row.receiptFilePath)
-          const odometerUrl = resolveUploadUrl(row.odometerImagePath)
+          const receiptUrl = row.receiptUrl
+          const odometerUrl = row.odometerUrl
 
           return (
             <div key={row.id} className="px-6 py-5">
@@ -2504,14 +2503,6 @@ function resolveAlertVehicle(
   }
 
   return 'Linked record'
-}
-
-function resolveUploadUrl(path: string | null) {
-  if (!path) {
-    return null
-  }
-
-  return `${apiOrigin()}/uploads/${path.replace(/^\/+/, '')}`
 }
 
 function ModalShell({

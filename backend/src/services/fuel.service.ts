@@ -1,4 +1,3 @@
-import path from 'node:path'
 import { adminClient } from '../config/supabaseClient'
 import type { FuelCreateBodyInput, FuelListQuery, FuelReviewInput } from '../models/transport.schemas'
 import type { FuelLogRecord, PaginatedResult } from '../models/transport.types'
@@ -10,6 +9,7 @@ import { createTransportAlert } from './alert.service'
 import { assessFuelFraud } from './fraud.service'
 import { validateOdometerImage } from './transportOcr.service'
 import { runReceiptOcr, extractAmount, extractQuantity } from '../modules/art/services/ocrService'
+import { signedFileUrls, storeFile } from '../utils/fileStorage'
 import { runtimeProcess } from '../utils/runtime'
 
 type UploadedFiles = Partial<Record<'receiptImage' | 'odometerImage', Express.Multer.File[]>>
@@ -67,6 +67,8 @@ function toFuelLogRecord(row: Record<string, unknown>): FuelLogRecord {
     auditStatus: String(row.audit_status) as FuelLogRecord['auditStatus'],
     notes: row.notes ? String(row.notes) : null,
     receiptFilePath: row.receipt_file_path ? String(row.receipt_file_path) : null,
+    receiptUrl: toOptionalString(row.receipt_url) ?? null,
+    odometerUrl: toOptionalString(row.odometer_url) ?? null,
     odometerImagePath: row.odometer_image_path ? String(row.odometer_image_path) : null,
     reviewedBy: row.reviewed_by ? String(row.reviewed_by) : null,
     reviewedAt: row.reviewed_at ? String(row.reviewed_at) : null,
@@ -78,14 +80,6 @@ function toFuelLogRecord(row: Record<string, unknown>): FuelLogRecord {
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   }
-}
-
-function getStoredRelativePath(file?: Express.Multer.File | null) {
-  if (!file) {
-    return null
-  }
-
-  return path.posix.join('transport', path.basename(file.path))
 }
 
 async function ensureVehicle(projectId: string, vehicleId: string) {
@@ -179,6 +173,8 @@ async function hydrateFuelLogRows(rows: Record<string, unknown>[]) {
   const vehicleLookup = vehicleLookupResult.status === 'fulfilled' ? vehicleLookupResult.value : new Map<string, string>()
   const loggerLookup = loggerLookupResult.status === 'fulfilled' ? loggerLookupResult.value : new Map<string, string>()
 
+  const fileUrls = await signedFileUrls(rows.flatMap(row => [toOptionalString(row.receipt_file_path), toOptionalString(row.odometer_image_path)]))
+
   return rows.map(row => {
     const vehicleId = toOptionalString(row.vehicle_id)
     const loggerId = toOptionalString(row.logged_by)
@@ -187,6 +183,8 @@ async function hydrateFuelLogRows(rows: Record<string, unknown>[]) {
 
     return {
       ...row,
+      receipt_url: fileUrls.get(toOptionalString(row.receipt_file_path) ?? '') ?? null,
+      odometer_url: fileUrls.get(toOptionalString(row.odometer_image_path) ?? '') ?? null,
       vehicle: {
         ...(existingVehicle ?? {}),
         name: toOptionalString(existingVehicle?.name) ?? (vehicleId ? vehicleLookup.get(vehicleId) ?? 'Vehicle' : 'Vehicle'),
@@ -286,13 +284,11 @@ async function insertReceiptRecord(params: {
   projectId: string
   fuelLogId: string
   uploadedBy: string
+  receiptPath: string
   receiptFile: Express.Multer.File
   totalAmount?: number
 }) {
-  const storagePath = getStoredRelativePath(params.receiptFile)
-  if (!storagePath) {
-    return
-  }
+  const storagePath = params.receiptPath
 
   try {
     const { error } = await adminClient.from('receipts').insert({
@@ -531,8 +527,12 @@ export async function createFuelLog(params: {
     throw new HttpError(400, 'Receipt image and odometer image are both required.')
   }
 
-  const receiptFilePath = getStoredRelativePath(receiptImage)
-  const odometerImagePath = getStoredRelativePath(odometerImage)
+  const [receiptFile, odometerFile] = await Promise.all([
+    storeFile(params.body.projectId, 'transport/fuel', receiptImage),
+    storeFile(params.body.projectId, 'transport/fuel', odometerImage),
+  ])
+  const receiptFilePath = receiptFile.storagePath
+  const odometerImagePath = odometerFile.storagePath
   const { data, error } = await adminClient
     .from('fuel_logs')
     .insert({
@@ -574,6 +574,7 @@ export async function createFuelLog(params: {
     projectId: record.projectId,
     fuelLogId: record.id,
     uploadedBy: params.actorUserId,
+    receiptPath: receiptFilePath,
     receiptFile: receiptImage,
     totalAmount: record.cost ?? undefined,
   })

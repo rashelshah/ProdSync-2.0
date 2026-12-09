@@ -1,7 +1,5 @@
-import { randomUUID } from 'node:crypto'
-import * as fs from 'node:fs'
 import path from 'node:path'
-import { runtimeProcess } from '../../utils/runtime'
+import { removeFile, storeFile } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
 
 type FileKind = 'jpeg' | 'png' | 'webp' | 'pdf' | 'unknown'
@@ -75,33 +73,8 @@ export function validateInvoiceUpload(file: Express.Multer.File) {
   return { extension }
 }
 
-function ensureUploadDirectory() {
-  const directory = path.resolve(runtimeProcess.cwd(), 'uploads', 'food-beverages', 'invoices')
-  fs.mkdirSync(directory, { recursive: true })
-  return directory
+export async function saveInvoiceUpload(projectId: string, file: Express.Multer.File) {
+  return storeFile(projectId, 'food-beverages/invoices', file)
 }
 
-export function saveInvoiceUpload(file: Express.Multer.File) {
-  const extension = path.extname(file.originalname ?? '').toLowerCase()
-  const storedName = `${randomUUID()}${extension}`
-  const uploadDirectory = ensureUploadDirectory()
-  const absolutePath = path.join(uploadDirectory, storedName)
-  const buffer = file.buffer ?? Buffer.alloc(0)
-  fs.writeFileSync(absolutePath, buffer)
-
-  const storagePath = `food-beverages/invoices/${storedName}`.replace(/\\/g, '/')
-  return {
-    storedName,
-    storagePath,
-    url: `/uploads/${storagePath}`,
-    absolutePath,
-  }
-}
-
-export function deleteStoredUpload(storagePath: string | null | undefined) {
-  if (!storagePath) return
-  const absolutePath = path.resolve(runtimeProcess.cwd(), 'uploads', storagePath)
-  if (fs.existsSync(absolutePath)) {
-    fs.unlinkSync(absolutePath)
-  }
-}
+export const deleteStoredUpload = removeFile
