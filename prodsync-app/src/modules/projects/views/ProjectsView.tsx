@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { CheckCircle2, Plus, ShieldCheck, Trash2, Users } from 'lucide-react'
+import { CheckCircle2, FileSpreadsheet, Plus, ShieldCheck, Trash2, Users } from 'lucide-react'
 import { Surface } from '@/components/shared/Surface'
 import { ProjectPhaseControl } from '@/components/project/ProjectPhaseControl'
+import { ExcelBudgetImportModal } from '@/modules/projects/components/ExcelBudgetImportModal'
 import { EmptyState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
 import { toProjectUser } from '@/features/auth/access-rules'
@@ -56,6 +57,7 @@ export function ProjectsView() {
 
   const [projectAction, setProjectAction] = useState<string | null>(null)
   const [deleteProjectTarget, setDeleteProjectTarget] = useState<ProjectRecord | null>(null)
+  const [showExcelImportModal, setShowExcelImportModal] = useState(false)
 
   const userId = user?.id ?? ''
   const ownedProjects = projects.filter(project => project.ownerId === userId)
@@ -224,6 +226,10 @@ export function ProjectsView() {
                 {projects.find(project => project.id === activeProjectId)?.name ?? 'Not selected'}
               </span>
             </div>
+          <button onClick={() => setShowExcelImportModal(true)} className="btn-soft">
+            <FileSpreadsheet className="h-4 w-4" />
+            Import Excel / CSV
+          </button>
           <button onClick={startPlanning} className="btn-primary">
             <Plus className="h-4 w-4" />
             Start Project Planning
@@ -455,6 +461,16 @@ export function ProjectsView() {
           </div>
         </ModalShell>
       )}
+
+      <ExcelBudgetImportModal
+        open={showExcelImportModal}
+        onClose={() => setShowExcelImportModal(false)}
+        onImported={async project => {
+          await invalidateProjectData(queryClient, { projectId: project.id, userId: user?.id })
+          setActiveProject(project.id, project.currency ?? 'INR')
+          navigate(`/projects/${project.id}/planning`)
+        }}
+      />
     </div>
   )
 }
