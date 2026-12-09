@@ -70,8 +70,6 @@ export function createApp() {
   const app = express()
 
   app.use(cors())
-  // Mounted before the global 1mb parser: the assistant receives the whole conversation history.
-  app.use('/api/assistant', express.json({ limit: '10mb' }), assistantRouter)
   app.use(express.json({ limit: '1mb' }))
   app.use(express.urlencoded({ extended: true }))
 
@@ -111,6 +109,7 @@ export function createApp() {
   app.use('/api/reports', reportsRouter)
   app.use('/api/map', mapRouter)
   app.use('/api/locations', locationsRouter)
+  app.use('/api/assistant', assistantRouter)
   app.use('/api', transportRouter)
   app.use('/api/public', publicRouter)
 

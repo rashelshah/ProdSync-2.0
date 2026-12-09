@@ -20,7 +20,7 @@ import { cn, formatCurrency } from '@/utils'
 
 type ToolResult = { tool_use_id: string; name: string; content: string; is_error?: boolean }
 type PendingAction = { id: string; name: string; input: { target?: string; project_name?: string; confirmed_by_user?: boolean } }
-type ChatResponse = { messages: unknown[]; reply?: string; pendingAction?: PendingAction; pendingResults?: ToolResult[] }
+type ChatResponse = { reply?: string; pendingAction?: PendingAction }
 type Bubble = { role: 'user' | 'assistant' | 'error'; text: string }
 type Sheet = { fileName: string; preview: ParsedProjectPreview }
 
@@ -64,12 +64,30 @@ export function AssistantWidget() {
   const [busy, setBusy] = useState<string | null>(null)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [sheetSent, setSheetSent] = useState(false)
-  // The API conversation, appended to only, exactly as the server returned it.
-  const history = useRef<unknown[]>([])
-  // Results of an action that ran here but could not be delivered; sent with the next message.
+  // The conversation itself is kept by the server, per user. This holds the result of an import that ran
+  // here but has not reached the server yet; it goes with the next message.
   const undelivered = useRef<ToolResult[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+
+  // Load the saved conversation whenever a different user signs in.
+  useEffect(() => {
+    setBubbles([])
+    setSheet(null)
+    undelivered.current = []
+    if (!user?.id) return
+    let cancelled = false
+    void apiFetch('/assistant/history')
+      .then(async response => {
+        if (!response.ok) throw new Error('Could not load your earlier chat.')
+        const data = await response.json() as { messages: Bubble[] }
+        if (!cancelled) setBubbles(data.messages)
+      })
+      .catch(error => {
+        if (!cancelled) setBubbles([{ role: 'error', text: error instanceof Error ? error.message : 'Could not load your earlier chat.' }])
+      })
+    return () => { cancelled = true }
+  }, [user?.id])
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
@@ -105,21 +123,17 @@ export function AssistantWidget() {
     }
   }
 
-  async function exchange(body: { message?: string; attachment?: string; toolResults?: ToolResult[] }) {
-    const toolResults = [...undelivered.current, ...(body.toolResults ?? [])]
-    undelivered.current = toolResults
+  async function exchange(body: { message?: string; attachment?: string; attachmentName?: string }) {
     const response = await apiFetch('/assistant/chat', {
       method: 'POST',
-      body: JSON.stringify({ projectId, screen: pathname, messages: history.current, ...body, toolResults }),
+      body: JSON.stringify({ projectId, screen: pathname, ...body, toolResults: undelivered.current }),
     })
     const data = await readApiJson<ChatResponse>(response)
     undelivered.current = []
-    history.current = data.messages
     if (data.reply) setBubbles(prev => [...prev, { role: 'assistant', text: data.reply! }])
 
     if (data.pendingAction) {
-      const result = await runAction(data.pendingAction)
-      undelivered.current = [...(data.pendingResults ?? []), result]
+      undelivered.current = [await runAction(data.pendingAction)]
       setBusy('Thinking…')
       await exchange({})
     }
@@ -134,7 +148,7 @@ export function AssistantWidget() {
     setInput('')
     setBusy('Thinking…')
     try {
-      await exchange({ message: message || 'I attached a budget sheet.', attachment })
+      await exchange({ message: message || 'I attached a budget sheet.', attachment, attachmentName: attachment ? sheet!.fileName : undefined })
       if (attachment) setSheetSent(true)
     } catch (error) {
       setBubbles(prev => [...prev, { role: 'error', text: error instanceof Error ? error.message : 'Something went wrong.' }])
@@ -158,13 +172,18 @@ export function AssistantWidget() {
     }
   }
 
-  function resetChat() {
-    if (busy) return
-    history.current = []
-    undelivered.current = []
-    setBubbles([])
-    setSheet(null)
-    setSheetSent(false)
+  async function clearHistory() {
+    if (busy || !window.confirm('Clear your whole chat history? The assistant will forget these conversations.')) return
+    try {
+      const response = await apiFetch('/assistant/history', { method: 'DELETE' })
+      await readApiJson(response)
+      undelivered.current = []
+      setBubbles([])
+      setSheet(null)
+      setSheetSent(false)
+    } catch (error) {
+      setBubbles(prev => [...prev, { role: 'error', text: error instanceof Error ? error.message : 'Could not clear the chat.' }])
+    }
   }
 
   return (
@@ -180,7 +199,7 @@ export function AssistantWidget() {
               <p className="text-xs text-zinc-500">{projectId ? (activeProject?.name ?? 'Current project') : 'Projects hub'}</p>
             </div>
             <div className="flex items-center gap-1">
-              <button type="button" onClick={resetChat} disabled={Boolean(busy)} className="rounded-full p-2 text-zinc-500 hover:bg-zinc-100 disabled:opacity-40 dark:hover:bg-zinc-800" aria-label="New chat" title="New chat">
+              <button type="button" onClick={() => void clearHistory()} disabled={Boolean(busy)} className="rounded-full p-2 text-zinc-500 hover:bg-zinc-100 disabled:opacity-40 dark:hover:bg-zinc-800" aria-label="Clear chat history" title="Clear chat history">
                 <RotateCcw className="h-4 w-4" />
               </button>
               <button type="button" onClick={() => setOpen(false)} className="rounded-full p-2 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label="Close assistant">

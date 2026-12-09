@@ -478,11 +478,21 @@ async function loadBudgetTrackingRows(projectId: string) {
   return (data ?? []) as BudgetTrackingRow[]
 }
 
+/** Splits an amount into equal shares in whole paise/cents that add up exactly to the amount (leftover paise go to the first shares). */
+export function splitEvenly(total: number, count: number): number[] {
+  if (count <= 0) return []
+  const cents = Math.round(total * 100)
+  const base = Math.floor(cents / count)
+  const leftover = cents - base * count
+  return Array.from({ length: count }, (_, index) => (base + (index < leftover ? 1 : 0)) / 100)
+}
+
 async function seedBudgetTrackingRows(projectId: string, projectBudget: number, departments: ReportDepartmentKey[]) {
   const budgetAllocations = await listBudgetAllocations(projectId)
   const hasExplicitAllocations = budgetAllocations.some(row => row.allocatedAmount > 0 || row.allocatedPercentage > 0)
   const fallbackDepartments = Array.from(new Set<ReportDepartmentKey>([...departments, 'crew']))
-  const fallbackAllocation = fallbackDepartments.length > 0 ? toMoney(projectBudget / fallbackDepartments.length) : 0
+  // Rounding each share separately lost paise: 12,00,000 over 7 departments summed to 11,99,999.99.
+  const fallbackShares = splitEvenly(projectBudget, fallbackDepartments.length)
   const allocationByDepartment = new Map(
     budgetAllocations.map(row => [row.department as ReportDepartmentKey, row.allocatedAmount]),
   )
@@ -495,9 +505,7 @@ async function seedBudgetTrackingRows(projectId: string, projectBudget: number, 
         department,
         allocated_budget: hasExplicitAllocations
           ? toMoney(allocationByDepartment.get(department) ?? 0)
-          : fallbackDepartments.includes(department)
-            ? fallbackAllocation
-            : 0,
+          : fallbackShares[fallbackDepartments.indexOf(department)] ?? 0,
         actual_spent: 0,
         committed_spend: 0,
         pending_approval_amount: 0,

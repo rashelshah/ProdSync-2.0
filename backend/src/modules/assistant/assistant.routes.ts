@@ -2,6 +2,7 @@ import type { Content, FunctionCall, FunctionDeclaration, GoogleGenAI as GoogleG
 import { Router, type Request } from 'express'
 import { z } from 'zod'
 import { authMiddleware } from '../../middleware/auth.middleware'
+import { adminClient } from '../../config/supabaseClient'
 import { getProjectAccess } from '../../services/project-access.service'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { env } from '../../utils/env'
@@ -276,10 +277,10 @@ async function buildContextNote(req: Request, scope: Scope, screen: string | und
 const chatSchema = z.object({
   projectId: z.string().uuid().nullable(),
   screen: z.string().max(200).optional(),
-  // The conversation so far, exactly as this endpoint returned it. Kept by the browser and never edited, only appended to.
-  messages: z.array(z.record(z.string(), z.unknown())).max(400),
   message: z.string().trim().max(8000).optional(),
   attachment: z.string().max(30_000).optional(),
+  attachmentName: z.string().max(200).optional(),
+  // The result of an action the browser ran (the budget import).
   toolResults: z.array(z.object({
     tool_use_id: z.string().regex(/^\d+\|/),
     name: z.string().max(100),
@@ -288,7 +289,84 @@ const chatSchema = z.object({
   })).max(20).optional(),
 })
 
+// ponytail: the model sees the last MODEL_WINDOW_TURNS user turns and storage keeps STORED_TURNS; add a rolling
+// summary of older turns if users need the bot to recall further back than that.
+const MODEL_WINDOW_TURNS = 30
+const STORED_TURNS = 100
+const DISPLAY_LIMIT = 300
+
+interface Conversation {
+  contents: Content[]
+  display: Array<{ role: 'user' | 'assistant'; text: string }>
+  pending: { results: ToolResult[]; clientCall: { id: string; name: string } } | null
+}
+
+async function loadConversation(userId: string): Promise<Conversation> {
+  const { data, error } = await adminClient
+    .from('assistant_conversations')
+    .select('contents, display, pending')
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (error) throw error
+  return {
+    contents: Array.isArray(data?.contents) ? data.contents : [],
+    display: Array.isArray(data?.display) ? data.display : [],
+    pending: data?.pending ?? null,
+  }
+}
+
+async function saveConversation(userId: string, conversation: Conversation) {
+  const { error } = await adminClient.from('assistant_conversations').upsert({
+    user_id: userId,
+    contents: fromLastTurns(conversation.contents, STORED_TURNS),
+    display: conversation.display.slice(-DISPLAY_LIMIT),
+    pending: conversation.pending,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'user_id' })
+  if (error) throw error
+}
+
+/** A user turn the person typed, as opposed to one that only carries tool results. */
+function isTypedTurn(content: Content) {
+  return content.role === 'user' && Boolean(content.parts?.some(part => typeof part.text === 'string'))
+}
+
+/** The conversation from the start of its last `turns` typed user turns, so it never opens mid tool call. */
+export function fromLastTurns(contents: Content[], turns: number) {
+  const starts = contents.flatMap((content, index) => (isTypedTurn(content) ? [index] : []))
+  if (starts.length <= turns) return contents
+  const [first, ...rest] = contents.slice(starts[starts.length - turns])
+  // Tool results at the front would answer a call that was cut off.
+  return [{ ...first, parts: (first.parts ?? []).filter(part => !part.functionResponse) }, ...rest]
+}
+
+/** Adds parts as a user turn, joining the previous user turn if the conversation already ends with one. */
+function appendUserParts(contents: Content[], parts: Part[]) {
+  const last = contents[contents.length - 1]
+  if (last?.role === 'user') last.parts = [...(last.parts ?? []), ...parts]
+  else contents.push({ role: 'user', parts })
+}
+
 export const assistantRouter = Router()
+
+assistantRouter.get(
+  '/history',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
+    const { display } = await loadConversation(req.authUser?.id ?? '')
+    res.json({ messages: display })
+  }),
+)
+
+assistantRouter.delete(
+  '/history',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
+    const { error } = await adminClient.from('assistant_conversations').delete().eq('user_id', req.authUser?.id ?? '')
+    if (error) throw error
+    res.json({ ok: true })
+  }),
+)
 
 assistantRouter.post(
   '/chat',
@@ -297,6 +375,7 @@ assistantRouter.post(
     const payload = chatSchema.parse(req.body)
     const userId = req.authUser?.id ?? ''
     const token = req.headers.authorization?.slice('Bearer '.length).trim() ?? ''
+    if (!payload.message && !payload.attachment && !payload.toolResults?.length) throw new HttpError(400, 'Send a message.')
 
     let projectRole: string | null = null
     if (payload.projectId) {
@@ -307,80 +386,105 @@ assistantRouter.post(
     // Loop back to this same server, on the port this request came in on.
     const scope: Scope = { token, port: req.socket?.localPort ?? env.port, projectId: payload.projectId, projectRole }
 
-    const contents = payload.messages as unknown as Content[]
-    if (payload.toolResults?.length) contents.push(toFunctionResponses(payload.toolResults))
+    // ponytail: last write wins if the same user chats from two tabs at once.
+    const conversation = await loadConversation(userId)
+    const { contents, display } = conversation
+
+    // Close an open action: with the browser's result, or as abandoned when the user simply carried on.
+    if (conversation.pending) {
+      const { results, clientCall } = conversation.pending
+      const clientResults = (payload.toolResults ?? []).filter(result => result.tool_use_id === clientCall.id)
+      const answered = clientResults.length
+        ? clientResults
+        : [{ tool_use_id: clientCall.id, name: clientCall.name, content: 'Not run: the user moved on without it.', is_error: true }]
+      appendUserParts(contents, toFunctionResponses([...results, ...answered]).parts ?? [])
+      conversation.pending = null
+    }
+
     if (payload.message || payload.attachment) {
       // The context note is rebuilt on the server for every new message, so the role and project it states are current.
       const parts: Part[] = [{ text: await buildContextNote(req, scope, payload.screen) }]
       if (payload.attachment) parts.push({ text: payload.attachment })
       if (payload.message) parts.push({ text: payload.message })
-      contents.push({ role: 'user', parts })
-    }
-    if (!contents.length) throw new HttpError(400, 'Send a message to start the conversation.')
-
-    for (let step = 0; step < MAX_STEPS; step++) {
-      let response: Awaited<ReturnType<GoogleGenAIClient['models']['generateContent']>>
-      const startedAt = Date.now()
-      try {
-        response = await getClient().models.generateContent({
-          model: env.geminiModel,
-          contents,
-          config: {
-            systemInstruction: SYSTEM_PROMPT,
-            tools: [{ functionDeclarations: TOOLS }],
-            // The SDK's default (5 tries, waits up to 60s) left the chat spinning for minutes on an overloaded model.
-            httpOptions: { timeout: 45_000, retryOptions: { attempts: 3, maxDelay: 4 } },
-          },
-        })
-      } catch (error) {
-        if (error instanceof ApiError) {
-          if (error.status === 429) throw new HttpError(429, `Gemini rate limit reached for ${env.geminiModel} (check your plan's per-minute and per-day limits in Google AI Studio). Please try again in a minute.`)
-          if (error.status === 404) throw new HttpError(503, `The AI model "${env.geminiModel}" is not available for this Gemini API key. Set GEMINI_MODEL to a model your key can use.`)
-          if (error.status === 401 || error.status === 403) throw new HttpError(503, 'The AI assistant is not configured correctly on the server (Gemini API key rejected).')
-          if (error.status >= 500) throw new HttpError(503, `Gemini (${env.geminiModel}) is overloaded or not responding right now. Please try again in a minute.`)
-          throw new HttpError(502, `The AI assistant could not answer (${error.status}).`)
-        }
-        if (error instanceof Error && /abort|timeout/i.test(`${error.name} ${error.message}`)) {
-          throw new HttpError(504, 'The AI assistant took too long to answer. Please try again.')
-        }
-        throw error
-      }
-
-      const candidate = response.candidates?.[0]
-      console.log('[assistant] model step', {
-        step, model: env.geminiModel, ms: Date.now() - startedAt, finishReason: candidate?.finishReason ?? null,
-        calls: (response.functionCalls ?? []).map(call => `${call.name} ${(call.args as { method?: string; path?: string } | undefined)?.method ?? ''} ${(call.args as { path?: string } | undefined)?.path ?? ''}`.trim()),
-      })
-      if (!candidate?.content?.parts?.length) {
-        const blocked = response.promptFeedback?.blockReason || candidate?.finishReason === 'SAFETY'
-        return res.json({ messages: contents, reply: blocked ? 'Sorry, I can’t help with that request.' : 'I could not come up with an answer. Please rephrase and try again.' })
-      }
-      // Appended exactly as returned: the parts carry thought signatures Gemini needs back on the next call.
-      contents.push({ role: 'model', parts: candidate.content.parts })
-
-      const calls = response.functionCalls ?? []
-      if (!calls.length) {
-        const reply = (response.text ?? '').trim()
-        return res.json({ messages: contents, reply: reply || (candidate.finishReason === 'MAX_TOKENS' ? 'That answer was too long. Please ask for a narrower part.' : '') })
-      }
-
-      const ids = calls.map((call, index) => `${index}|${call.id ?? ''}`)
-      const serverResults = await Promise.all(
-        calls.flatMap((call, index) => (CLIENT_TOOLS.has(call.name ?? '') ? [] : [runServerTool(call, ids[index], scope)])),
-      )
-      const clientIndexes = calls.flatMap((call, index) => (CLIENT_TOOLS.has(call.name ?? '') ? [index] : []))
-      for (const extra of clientIndexes.slice(1)) {
-        serverResults.push({ tool_use_id: ids[extra], name: calls[extra].name ?? '', content: 'Only one import can run at a time.', is_error: true })
-      }
-
-      if (clientIndexes.length) {
-        const call = calls[clientIndexes[0]]
-        // The browser runs it and sends these results back together with its own.
-        return res.json({ messages: contents, pendingAction: { id: ids[clientIndexes[0]], name: call.name, input: call.args ?? {} }, pendingResults: serverResults })
-      }
-      contents.push(toFunctionResponses(serverResults))
+      appendUserParts(contents, parts)
+      display.push({ role: 'user', text: [payload.attachment ? `📎 ${payload.attachmentName ?? 'Budget sheet'}` : '', payload.message ?? ''].filter(Boolean).join('\n') })
     }
 
-    res.json({ messages: contents, reply: 'I stopped after many steps without finishing. Tell me how you would like to continue.' })
+    try {
+      const outcome = await runConversation(contents, scope, conversation)
+      if (outcome.reply) display.push({ role: 'assistant', text: outcome.reply })
+      res.json(outcome)
+    } finally {
+      // Saved even when the model call fails, so a budget import that already ran is never forgotten.
+      await saveConversation(userId, conversation)
+    }
   }),
 )
+
+async function runConversation(contents: Content[], scope: Scope, conversation: Conversation): Promise<{ reply?: string; pendingAction?: unknown }> {
+  for (let step = 0; step < MAX_STEPS; step++) {
+    let response: Awaited<ReturnType<GoogleGenAIClient['models']['generateContent']>>
+    const startedAt = Date.now()
+    try {
+      response = await getClient().models.generateContent({
+        model: env.geminiModel,
+        contents: fromLastTurns(contents, MODEL_WINDOW_TURNS),
+        config: {
+          systemInstruction: SYSTEM_PROMPT,
+          tools: [{ functionDeclarations: TOOLS }],
+          // The SDK's default (5 tries, waits up to 60s) left the chat spinning for minutes on an overloaded model.
+          httpOptions: { timeout: 45_000, retryOptions: { attempts: 3, maxDelay: 4 } },
+        },
+      })
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.status === 429) throw new HttpError(429, `Gemini rate limit reached for ${env.geminiModel} (check your plan's per-minute and per-day limits in Google AI Studio). Please try again in a minute.`)
+        if (error.status === 404) throw new HttpError(503, `The AI model "${env.geminiModel}" is not available for this Gemini API key. Set GEMINI_MODEL to a model your key can use.`)
+        if (error.status === 401 || error.status === 403) throw new HttpError(503, 'The AI assistant is not configured correctly on the server (Gemini API key rejected).')
+        if (error.status >= 500) throw new HttpError(503, `Gemini (${env.geminiModel}) is overloaded or not responding right now. Please try again in a minute.`)
+        throw new HttpError(502, `The AI assistant could not answer (${error.status}).`)
+      }
+      if (error instanceof Error && /abort|timeout/i.test(`${error.name} ${error.message}`)) {
+        throw new HttpError(504, 'The AI assistant took too long to answer. Please try again.')
+      }
+      throw error
+    }
+
+    const candidate = response.candidates?.[0]
+    console.log('[assistant] model step', {
+      step, model: env.geminiModel, ms: Date.now() - startedAt, finishReason: candidate?.finishReason ?? null,
+      calls: (response.functionCalls ?? []).map(call => `${call.name} ${(call.args as { method?: string; path?: string } | undefined)?.method ?? ''} ${(call.args as { path?: string } | undefined)?.path ?? ''}`.trim()),
+    })
+    if (!candidate?.content?.parts?.length) {
+      const blocked = response.promptFeedback?.blockReason || candidate?.finishReason === 'SAFETY'
+      return { reply: blocked ? 'Sorry, I can’t help with that request.' : 'I could not come up with an answer. Please rephrase and try again.' }
+    }
+    // Appended exactly as returned: the parts carry thought signatures Gemini needs back on the next call.
+    contents.push({ role: 'model', parts: candidate.content.parts })
+
+    const calls = response.functionCalls ?? []
+    if (!calls.length) {
+      const reply = (response.text ?? '').trim()
+      return { reply: reply || (candidate.finishReason === 'MAX_TOKENS' ? 'That answer was too long. Please ask for a narrower part.' : '…') }
+    }
+
+    const ids = calls.map((call, index) => `${index}|${call.id ?? ''}`)
+    const serverResults = await Promise.all(
+      calls.flatMap((call, index) => (CLIENT_TOOLS.has(call.name ?? '') ? [] : [runServerTool(call, ids[index], scope)])),
+    )
+    const clientIndexes = calls.flatMap((call, index) => (CLIENT_TOOLS.has(call.name ?? '') ? [index] : []))
+    for (const extra of clientIndexes.slice(1)) {
+      serverResults.push({ tool_use_id: ids[extra], name: calls[extra].name ?? '', content: 'Only one import can run at a time.', is_error: true })
+    }
+
+    if (clientIndexes.length) {
+      const call = calls[clientIndexes[0]]
+      // The browser runs it; the server's own results wait in the saved conversation until it reports back.
+      conversation.pending = { results: serverResults, clientCall: { id: ids[clientIndexes[0]], name: call.name ?? '' } }
+      return { pendingAction: { id: ids[clientIndexes[0]], name: call.name, input: call.args ?? {} } }
+    }
+    appendUserParts(contents, toFunctionResponses(serverResults).parts ?? [])
+  }
+
+  return { reply: 'I stopped after many steps without finishing. Tell me how you would like to continue.' }
+}
