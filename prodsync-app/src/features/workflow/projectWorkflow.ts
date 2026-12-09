@@ -201,9 +201,17 @@ export function useProjectWorkflow() {
   const location = useLocation()
   const phase = activeProject?.projectPhase ?? 'planning'
   const config = getWorkflowPhaseConfig(phase)
-  const visibleNavItems = useMemo(() => getPhaseNavItems(user, phase), [phase, user])
+  const phaseNavItems = useMemo(() => getPhaseNavItems(user, phase), [phase, user])
 
-  const visibleRouteIds = new Set(visibleNavItems.map(item => item.routeId))
+  // The project list (and the new-project draft) has no project open yet, so no department belongs in the sidebar:
+  // the context auto-picks a project there only so the rest of the app has something to load.
+  const isProjectHub = location.pathname === '/projects' || location.pathname.startsWith('/projects/new/')
+  const visibleNavItems = useMemo(() => {
+    const workspace = itemForRoute('projects')
+    return isProjectHub && workspace ? [{ ...workspace, label: 'Project Workspace' }] : phaseNavItems
+  }, [isProjectHub, phaseNavItems])
+
+  const visibleRouteIds = new Set(phaseNavItems.map(item => item.routeId))
   const currentNavItem = APP_NAV_ITEMS.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)) ?? null
   const isCurrentRouteHiddenByPhase = Boolean(
     currentNavItem
