@@ -328,8 +328,12 @@ export const projectsService = {
     return payload.request
   },
 
-  async getMembers(projectId: string) {
-    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/members`)
+  async getMembers(projectId: string, options?: { query?: string; signal?: AbortSignal }) {
+    const trimmedQuery = options?.query?.trim()
+    const queryString = trimmedQuery ? `?q=${encodeURIComponent(trimmedQuery)}` : ''
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/members${queryString}`, {
+      signal: options?.signal,
+    })
     return readApiJson<{ members: ProjectTeamMember[]; canAssignProducerRoles: boolean }>(response)
   },
 

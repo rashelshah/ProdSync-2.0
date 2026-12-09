@@ -14,10 +14,12 @@ interface Props {
   onImported?: () => void | Promise<void>
   /** Lets the host pause its own autosave while the dialog is open. */
   onOpenChange?: (open: boolean) => void
+  /** Optional class override for the trigger button. */
+  className?: string
 }
 
 /** "Import Excel / CSV" button for a project the user is already inside. Producers/owners only (the API enforces it too). */
-export function ExistingProjectBudgetImport({ project, onImported, onOpenChange }: Props) {
+export function ExistingProjectBudgetImport({ project, onImported, onOpenChange, className }: Props) {
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
   const user = useAuthStore(state => state.user)
@@ -32,7 +34,7 @@ export function ExistingProjectBudgetImport({ project, onImported, onOpenChange 
 
   return (
     <>
-      <button type="button" className="btn-soft" onClick={() => setOpenState(true)}>
+      <button type="button" className={className ?? 'btn-soft'} onClick={() => setOpenState(true)}>
         <FileSpreadsheet className="h-4 w-4" />
         Import Excel / CSV
       </button>
@@ -41,8 +43,8 @@ export function ExistingProjectBudgetImport({ project, onImported, onOpenChange 
         onClose={() => setOpenState(false)}
         target={{ projectId: project.id, projectName: project.name, currency: project.currency, currentBudget: project.budgetUSD }}
         onImported={async () => {
-          await onImported?.()
           await invalidateProjectData(queryClient, { projectId: project.id, userId: user?.id })
+          await onImported?.()
         }}
       />
     </>
