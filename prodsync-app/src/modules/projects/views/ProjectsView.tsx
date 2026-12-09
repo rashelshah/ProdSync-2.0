@@ -465,10 +465,10 @@ export function ProjectsView() {
       <ExcelBudgetImportModal
         open={showExcelImportModal}
         onClose={() => setShowExcelImportModal(false)}
-        onImported={async project => {
-          await invalidateProjectData(queryClient, { projectId: project.id, userId: user?.id })
-          setActiveProject(project.id, project.currency ?? 'INR')
-          navigate(`/projects/${project.id}/planning`)
+        onImported={async ({ projectId, currency }) => {
+          await invalidateProjectData(queryClient, { projectId, userId: user?.id })
+          setActiveProject(projectId, currency ?? 'INR')
+          navigate(`/projects/${projectId}/planning`)
         }}
       />
     </div>

@@ -1,7 +1,9 @@
 import { readSpreadsheetBuffer, type LiteWorkbookSheet } from '@/modules/projects/utils/xlsxLite'
 import {
+  buildDefaultCrewPlanningDepartments,
   flattenCrewPlanningDepartments,
   PLANNING_TEMPLATE_SEED_VERSION,
+  summarizeCrewPlanningDepartments,
   type CrewPlanningDepartment,
   type CrewPlanningRole,
 } from '@/modules/projects/planningTemplates'
@@ -37,6 +39,8 @@ export interface ParsedProjectPreview {
   projectType: string
   location: string
   currency: ProjectCurrency
+  /** Currency symbol/code actually found in the sheet (null if none), so callers can warn on a mismatch. */
+  detectedCurrency: ProjectCurrency | null
   sheetName: string
   lines: ParsedBudgetLine[]
   detectedGrandTotal: number | null
@@ -94,12 +98,12 @@ export function parseNumberCell(raw: unknown): number | null {
 
 const cellText = (raw: unknown) => (typeof raw === 'string' ? raw.trim() : raw == null || typeof raw === 'number' || typeof raw === 'boolean' ? '' : String(raw).trim())
 
-function detectCurrency(rows: unknown[][]): ProjectCurrency {
+function detectCurrency(rows: unknown[][]): ProjectCurrency | null {
   const sample = rows.slice(0, 80).flat().map(v => String(v ?? '')).join(' ')
   if (sample.includes('₹') || /\bINR\b|\bRs\b\.?/i.test(sample)) return 'INR'
   if (sample.includes('€') || /\bEUR\b/i.test(sample)) return 'EUR'
   if (sample.includes('$') || /\bUSD\b/i.test(sample)) return 'USD'
-  return 'INR'
+  return null
 }
 
 type ColumnMap = {
@@ -111,12 +115,14 @@ type ColumnMap = {
   total: number | null
   section: number | null
   headerRow: number
+  /** True when no header row was recognised and the columns were guessed from the data. */
+  inferred?: boolean
 }
 
 const HEADER_RULES: Array<[keyof Omit<ColumnMap, 'headerRow'>, RegExp]> = [
   ['total', /^(sub\s*)?total$|^total\s*(cost|amount|budget)|^(line\s*)?(amount|total)|^budget(ed)?(\s*amount)?$|^estimated\s*(cost|amount|budget)|^amount|^value$/],
   ['section', /^(department|dept|category|section|group|head)$/],
-  ['name', /particular|description|line\s*item|^items?$|^item\b|^role|^name$|^expenses?$|expense\s*head|^activity|^details?$/],
+  ['name', /particular|description|line\s*item|^budget\s*items?$|^items?$|^item\b|^role|^name$|^expenses?$|expense\s*head|^activity|^details?$/],
   ['qty', /^(nos?\.?|qty\.?|quantity|count|pax|units?|persons?|people|no\.?\s*of\s*(persons?|people|pax|units?|crew|nos?))$/],
   ['days', /^(days?|shifts?|duration|no\.?\s*of\s*(days?|shifts?)|shoot\s*days?)$/],
   ['rate', /^(rate|price|cost|wage|unit\s*(rate|price|cost)|(per\s*day|daily|day)\s*(rate|wage|cost)?|rate\s*(\/|per)?\s*(day|unit))$/],
@@ -124,9 +130,13 @@ const HEADER_RULES: Array<[keyof Omit<ColumnMap, 'headerRow'>, RegExp]> = [
 ]
 
 function classifyHeader(h: string): keyof Omit<ColumnMap, 'headerRow'> | null {
-  const t = h.toLowerCase().replace(/[:.]+$/, '').trim()
+  // "Estimated Unit Cost (₹)" -> "estimated unit cost"; units/notes in brackets and trailing colons are noise.
+  const t = h.toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/[:.*]+$/, '').replace(/\s+/g, ' ').trim()
   if (!t) return null
-  for (const [role, re] of HEADER_RULES) if (re.test(t)) return role
+  // Try as written first ("Estimated Cost" is a total), then without a leading "estimated/approx/planned" ("Estimated Unit Cost" is a rate).
+  for (const candidate of [t, t.replace(/^(estimated|est\.?|approx\.?|approximate|planned|projected|proposed)\s+/, '')]) {
+    for (const [role, re] of HEADER_RULES) if (re.test(candidate)) return role
+  }
   return null
 }
 
@@ -173,21 +183,32 @@ function detectColumns(rows: unknown[][]): ColumnMap | null {
   return best
 }
 
-/** No header row: name = most text-heavy column, total = right-most numeric column. */
+/**
+ * No recognisable header row: name = most text-heavy column, total = right-most numeric column.
+ * Rows can be sparse (blank rows are holes), so never spread/map them into Math.max or new Array(n).
+ */
 function inferColumns(rows: unknown[][]): ColumnMap | null {
-  const width = Math.max(0, ...rows.map(r => r?.length ?? 0))
-  const text = new Array(width).fill(0)
-  const nums = new Array(width).fill(0)
-  rows.forEach(row => row?.forEach((cell, idx) => {
-    if (parseNumberCell(cell) !== null) nums[idx]++
-    else if (cellText(cell)) text[idx]++
-  }))
-  const name = text.indexOf(Math.max(...text))
-  if (name < 0 || text[name] === 0) return null
+  const text: number[] = []
+  const nums: number[] = []
+  let width = 0
+  rows.forEach(row => {
+    if (!row) return
+    width = Math.max(width, row.length)
+    row.forEach((cell, idx) => {
+      if (parseNumberCell(cell) !== null) nums[idx] = (nums[idx] ?? 0) + 1
+      else if (cellText(cell)) text[idx] = (text[idx] ?? 0) + 1
+    })
+  })
+  let name = -1
+  for (let c = 0; c < width; c++) if ((text[c] ?? 0) > (name < 0 ? 0 : text[name])) name = c
+  if (name < 0) return null
   let total = -1
-  for (let c = width - 1; c >= 0; c--) if (c !== name && nums[c] > 0) { total = c; break }
+  for (let c = width - 1; c >= 0; c--) if (c !== name && (nums[c] ?? 0) > 0) { total = c; break }
   if (total < 0) return null
-  return { name, type: null, rate: null, qty: null, days: null, total, section: null, headerRow: -1 }
+  // Data starts at the first row with an amount; whatever sits above it is a title/header, not a line item.
+  let firstData = 0
+  while (firstData < rows.length && parseNumberCell(rows[firstData]?.[total]) === null) firstData++
+  return { name, type: null, rate: null, qty: null, days: null, total, section: null, headerRow: firstData - 1, inferred: true }
 }
 
 const TOTAL_LABEL = /^(grand\s*|sub\s*|net\s*|overall\s*|project\s*)?-?\s*total\b|\btotal\s*:?$|^total\s*budget|^budget$/i
@@ -205,6 +226,7 @@ function classifyLine(section: string, particulars: string): { bucket: ImportBuc
   }
 
   if (/\bcrew\b/i.test(sec) && !/\b(transport|food|beverages?|meals?|catering|expenses?)\b/i.test(sec)) {
+    if (/\bcasting\b/i.test(item)) return { bucket: 'crew', deptId: 'dept-crew-wages' }
     if (/\b(art|set\s*asst|props?|carpenter|painter)\b/i.test(item)) return { bucket: 'crew', deptId: 'dept-art-department' }
     if (/\b(costume|wardrobe|make[\s-]*up|hair|stylist)\b/i.test(item)) return { bucket: 'crew', deptId: 'dept-wardrobe-makeup' }
     if (/\b(director|dop|cinematograph\w*|camera|lights?|lighting|gaffer|grip|sound|boom|drone|dit)\b/i.test(item)) return { bucket: 'crew', deptId: 'dept-camera-assets' }
@@ -224,6 +246,9 @@ function classifyLine(section: string, particulars: string): { bucket: ImportBuc
   }
   if (/\b(locations?|permits?|permissions?|police|security|studio\s*rent)\b/i.test(item) || /location/i.test(sec)) {
     return { bucket: 'expense', deptId: 'dept-locations' }
+  }
+  if (/\b(costumes?|wardrobe|make[\s-]*up|hair)\b/i.test(item)) {
+    return { bucket: 'expense', deptId: 'dept-wardrobe-makeup' }
   }
   if (/\b(art\s*setups?|props?|set\s*const\w*|decor\w*|paint)\b/i.test(item) || /\bart\b/i.test(sec)) {
     return { bucket: 'expense', deptId: 'dept-art-department' }
@@ -249,7 +274,8 @@ export async function readWorkbookFile(buffer: ArrayBuffer, fileName = 'budget.x
 }
 
 export function parseBudgetSheetRows(rows: unknown[][], sheetName: string, fileName = ''): ParsedProjectPreview {
-  const currency = detectCurrency(rows)
+  const detectedCurrency = detectCurrency(rows)
+  const currency: ProjectCurrency = detectedCurrency ?? 'INR'
   const warnings: string[] = []
   const cols = detectColumns(rows) ?? inferColumns(rows)
 
@@ -273,7 +299,7 @@ export function parseBudgetSheetRows(rows: unknown[][], sheetName: string, fileN
 
   if (!cols) {
     warnings.push('Could not find a name column and an amount column in this sheet. Pick another tab or check the file layout.')
-    return { projectName, client: '', productionHouse: '', projectType: '', location: '', currency, sheetName, lines, detectedGrandTotal, warnings }
+    return { projectName, client: '', productionHouse: '', projectType: '', location: '', currency, detectedCurrency, sheetName, lines, detectedGrandTotal, warnings }
   }
 
   let currentSection = 'General'
@@ -300,6 +326,37 @@ export function parseBudgetSheetRows(rows: unknown[][], sheetName: string, fileN
         if (labelCells.some(c => GRAND_LABEL.test(c))) detectedGrandTotal = value
         else lastPlainTotal = { value, lineCount: lines.length }
       }
+      continue
+    }
+
+    // Percentage rows ("Contingency (%)" | 10): applied to everything imported so far.
+    const pctLabel = labelCells.find(c => /\(\s*%\s*\)|%\s*$|\bpercent(age)?\b/i.test(c))
+    if (pctLabel) {
+      const pct = [...row].reverse().map(c => parseNumberCell(c)).find((n): n is number => n !== null)
+      const misc = DEPT_BY_ID.get('dept-miscellaneous') ?? DEPARTMENT_OPTIONS[DEPARTMENT_OPTIONS.length - 1]
+      const base = round2(lines.reduce((sum, l) => sum + (l.included ? l.total : 0), 0))
+      if (pct !== undefined && pct !== null && pct > 0 && pct <= 100 && base > 0) {
+        const amount = round2((base * pct) / 100)
+        const name = pctLabel.replace(/\s*\(\s*%\s*\)\s*/, ' ').replace(/[:\s]+$/, '').trim()
+        lines.push({
+          id: `imp-row-${i + 1}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28)}`,
+          rowNumber: i + 1,
+          sourceSection: name,
+          particulars: `${name} ${pct}%`,
+          unitType: 'Lump Sum',
+          rate: amount,
+          qty: 1,
+          days: 1,
+          total: amount,
+          bucket: 'expense',
+          departmentId: misc.id,
+          departmentName: misc.name,
+          moduleKey: misc.moduleKey,
+          allocationDepartment: misc.allocationDepartment,
+          included: true,
+          notes: `Imported from "${sheetName}" row ${i + 1}: ${pct}% of the ${base} imported above`,
+        })
+      } else warnings.push(`Row ${i + 1} ("${pctLabel}") looks like a percentage but could not be applied.`)
       continue
     }
 
@@ -398,18 +455,30 @@ export function parseBudgetSheetRows(rows: unknown[][], sheetName: string, fileN
     detectedGrandTotal = lastPlainTotal.value
   }
   if (lines.length === 0) warnings.push('No budget line items were found in this sheet.')
+  else if (cols.inferred) warnings.push('Column headers were not recognised (expected names like Particulars/Item, Rate, Nos/Qty, Days, Total/Amount). Only item names and the right-most amount column were imported; qty, rate and days default to 1 and can be edited below.')
   if (skippedNamelessAmount > 0) warnings.push(`Rows with an amount but no item name were skipped (${round2(skippedNamelessAmount)} in total).`)
   if (negativeSkipped > 0) warnings.push(`${negativeSkipped} row(s) had negative values (discounts/credits). They were imported as 0.`)
   if (adjusted > 0) warnings.push(`${adjusted} row(s) had a total that didn't match rate × qty × days. The sheet total was kept (see the row note).`)
 
-  return { projectName, client: '', productionHouse: '', projectType: /ad[\s-]*film|commercial|\btvc\b/i.test(projectName) ? 'Ad Film' : '', location: '', currency, sheetName, lines, detectedGrandTotal, warnings }
+  return { projectName, client: '', productionHouse: '', projectType: /ad[\s-]*film|commercial|\btvc\b/i.test(projectName) ? 'Ad Film' : '', location: '', currency, detectedCurrency, sheetName, lines, detectedGrandTotal, warnings }
+}
+
+/** Parses one tab; a tab that cannot be read becomes an empty preview with a warning instead of failing the whole workbook. */
+export function parseSheetSafely(sheet: ParsedWorkbookSheet, fileName = ''): ParsedProjectPreview {
+  try {
+    return parseBudgetSheetRows(sheet.rows, sheet.name, fileName)
+  } catch (error) {
+    console.error('[budget-import] could not read tab', sheet.name, error)
+    const reason = error instanceof Error ? error.message : 'unknown error'
+    return { projectName: sheet.name, client: '', productionHouse: '', projectType: '', location: '', currency: 'INR', detectedCurrency: null, sheetName: sheet.name, lines: [], detectedGrandTotal: null, warnings: [`This tab could not be read (${reason}).`] }
+  }
 }
 
 /** Pick the tab most likely to be the budget: the one with the most parsed line items (later tabs win ties, e.g. V1…V4). */
 export function pickBestSheet(sheets: ParsedWorkbookSheet[], fileName = ''): { sheet: ParsedWorkbookSheet; preview: ParsedProjectPreview } {
   let best: { sheet: ParsedWorkbookSheet; preview: ParsedProjectPreview } | null = null
   for (const sheet of sheets) {
-    const preview = parseBudgetSheetRows(sheet.rows, sheet.name, fileName)
+    const preview = parseSheetSafely(sheet, fileName)
     if (!best || preview.lines.length >= best.preview.lines.length) best = { sheet, preview }
   }
   return best!
@@ -525,6 +594,26 @@ export function buildProdSyncImportBundle(preview: ParsedProjectPreview) {
     description: `Imported from "${preview.sheetName}": ${activeLines.length} line items totalling ${preview.currency} ${grandTotal.toLocaleString('en-IN')}.`,
   }
 
+  const crewPayload = {
+    departments: crewDepartments,
+    roles: flattenedCrew,
+    estimatedCrew: crewCount,
+    estimatedCost: crewCost,
+    departmentCount: crewDepartments.length,
+    roleCount: flattenedCrew.length,
+    plannedRoleCount: flattenedCrew.length,
+  }
+  const castPayload = { categories: castRows, estimatedCast: castCount, estimatedCost: castCost }
+  const expensePayload = {
+    departments: expenseDepartments,
+    categories: flattenedExpenses,
+    estimatedCost: expenseCost,
+    departmentCount: expenseDepartments.length,
+    itemCount: flattenedExpenses.length,
+    plannedItemCount: flattenedExpenses.length,
+  }
+  const reviewPayload = { crewCost, castCost, expenseCost, crewCount, castCount, departmentCount: crewDepartments.length, grandTotal }
+
   type Section = { sectionType: PlanningSectionType; payload: Record<string, unknown>; isCompleted: boolean; isSkipped: boolean }
   // Sections without imported rows are left alone so the wizard keeps its default templates for them.
   const planningSections: Section[] = [
@@ -535,49 +624,20 @@ export function buildProdSyncImportBundle(preview: ParsedProjectPreview) {
       payload: { ...createProjectInput, planningInitialized: true, planningTemplateSeedVersion: PLANNING_TEMPLATE_SEED_VERSION, importedFromSheet: preview.sheetName },
     },
   ]
-  if (crewDepartments.length > 0) {
-    planningSections.push({
-      sectionType: 'crew_planning',
-      isCompleted: true,
-      isSkipped: false,
-      payload: {
-        departments: crewDepartments,
-        roles: flattenedCrew,
-        estimatedCrew: crewCount,
-        estimatedCost: crewCost,
-        departmentCount: crewDepartments.length,
-        roleCount: flattenedCrew.length,
-        plannedRoleCount: flattenedCrew.length,
-      },
-    })
-  }
-  if (castRows.length > 0) {
-    planningSections.push({ sectionType: 'cast_planning', isCompleted: true, isSkipped: false, payload: { categories: castRows, estimatedCast: castCount, estimatedCost: castCost } })
-  }
-  if (expenseDepartments.length > 0) {
-    planningSections.push({
-      sectionType: 'expense_planning',
-      isCompleted: true,
-      isSkipped: false,
-      payload: {
-        departments: expenseDepartments,
-        categories: flattenedExpenses,
-        estimatedCost: expenseCost,
-        departmentCount: expenseDepartments.length,
-        itemCount: flattenedExpenses.length,
-        plannedItemCount: flattenedExpenses.length,
-      },
-    })
-  }
+  if (crewDepartments.length > 0) planningSections.push({ sectionType: 'crew_planning', isCompleted: true, isSkipped: false, payload: crewPayload })
+  if (castRows.length > 0) planningSections.push({ sectionType: 'cast_planning', isCompleted: true, isSkipped: false, payload: castPayload })
+  if (expenseDepartments.length > 0) planningSections.push({ sectionType: 'expense_planning', isCompleted: true, isSkipped: false, payload: expensePayload })
   // budget_review stays open on purpose: the producer reviews the numbers and finishes planning themselves.
-  planningSections.push({
-    sectionType: 'budget_review',
-    isCompleted: false,
-    isSkipped: false,
-    payload: { crewCost, castCost, expenseCost, crewCount, castCount, departmentCount: crewDepartments.length, grandTotal },
-  })
+  planningSections.push({ sectionType: 'budget_review', isCompleted: false, isSkipped: false, payload: reviewPayload })
 
-  return { createProjectInput, planningSections, budgetAllocations, totals: { crewCount, crewCost, castCount, castCost, expenseCost, grandTotal } }
+  const payloads = {
+    crew: { value: crewPayload, hasData: crewDepartments.length > 0 },
+    cast: { value: castPayload, hasData: castRows.length > 0 },
+    expense: { value: expensePayload, hasData: expenseDepartments.length > 0 },
+    review: reviewPayload,
+  }
+
+  return { createProjectInput, planningSections, payloads, budgetAllocations, totals: { crewCount, crewCost, castCount, castCost, expenseCost, grandTotal } }
 }
 
 export type ImportBundle = ReturnType<typeof buildProdSyncImportBundle>
@@ -613,4 +673,96 @@ export async function commitBudgetImport(bundle: ImportBundle, api: BudgetImport
     throw new Error(`Import failed and was rolled back: ${reason}`)
   }
   return created
+}
+
+// ---------- import into an existing project ----------
+
+type PlanningSnapshot = {
+  project: ProjectRecord
+  sections: Array<{ sectionType: PlanningSectionType; payload: Record<string, unknown>; isCompleted: boolean; isSkipped: boolean; updatedAt: string | null }>
+}
+
+export interface ExistingProjectApi {
+  getProjectPlanning: (projectId: string) => Promise<PlanningSnapshot>
+  getBudgetAllocations: (projectId: string) => Promise<Array<{ department: BudgetAllocationDepartment; allocatedAmount: number; allocatedPercentage: number }>>
+  savePlanningSection: (projectId: string, section: ImportBundle['planningSections'][number]) => Promise<unknown>
+  saveBudgetAllocations: (projectId: string, allocations: ImportBundle['budgetAllocations']) => Promise<unknown>
+}
+
+type SectionWrite = ImportBundle['planningSections'][number]
+
+/** project_information payload built from the live project, so saving it never changes anything but the budget. */
+function projectInfoSection(snapshot: PlanningSnapshot, budget: number): SectionWrite {
+  const { project } = snapshot
+  const previous = snapshot.sections.find(s => s.sectionType === 'project_information')
+  return {
+    sectionType: 'project_information',
+    isCompleted: previous?.isCompleted ?? true,
+    isSkipped: false,
+    payload: {
+      ...(previous?.payload ?? {}),
+      name: project.name,
+      projectType: project.projectType,
+      productionHouse: project.productionHouse,
+      client: project.client,
+      director: project.director,
+      startDate: project.startDate,
+      endDate: project.endDate,
+      language: project.language,
+      location: project.location,
+      description: project.description,
+      projectPhase: project.projectPhase,
+      budgetUSD: budget,
+      currency: project.currency,
+      planningInitialized: true,
+      planningTemplateSeedVersion: PLANNING_TEMPLATE_SEED_VERSION,
+    },
+  }
+}
+
+function defaultCrewPayload() {
+  const departments = buildDefaultCrewPlanningDepartments()
+  const summary = summarizeCrewPlanningDepartments(departments)
+  return { departments, roles: flattenCrewPlanningDepartments(departments), estimatedCrew: 0, estimatedCost: 0, departmentCount: summary.departmentCount, roleCount: summary.roleCount, plannedRoleCount: 0 }
+}
+
+/**
+ * Replaces an existing project's budget, crew/cast/expense planning and 7-department allocations with the import.
+ * Sections the sheet has no rows for are reset (crew back to the preset roster) so the project budget always equals
+ * the sum of its planning sections. The previous state is snapshotted first and restored if any write fails.
+ */
+export async function commitBudgetImportIntoProject(bundle: ImportBundle, projectId: string, api: ExistingProjectApi) {
+  if (bundle.totals.grandTotal <= 0) throw new Error('Nothing to import: the selected lines add up to 0.')
+
+  const snapshot = await api.getProjectPlanning(projectId)
+  const previousAllocations = await api.getBudgetAllocations(projectId)
+  const before = (type: PlanningSectionType) => snapshot.sections.find(s => s.sectionType === type)
+  const { payloads } = bundle
+
+  const writes: SectionWrite[] = [
+    projectInfoSection(snapshot, bundle.totals.grandTotal),
+    { sectionType: 'crew_planning', isCompleted: payloads.crew.hasData, isSkipped: false, payload: payloads.crew.hasData ? payloads.crew.value : defaultCrewPayload() },
+    { sectionType: 'cast_planning', isCompleted: payloads.cast.hasData, isSkipped: false, payload: payloads.cast.value },
+    { sectionType: 'expense_planning', isCompleted: payloads.expense.hasData, isSkipped: false, payload: payloads.expense.value },
+    { sectionType: 'budget_review', isCompleted: before('budget_review')?.isCompleted ?? false, isSkipped: before('budget_review')?.isSkipped ?? false, payload: payloads.review },
+  ]
+
+  try {
+    for (const write of writes) await api.savePlanningSection(projectId, write)
+    await api.saveBudgetAllocations(projectId, bundle.budgetAllocations)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Unknown error'
+    try {
+      // Restore in the same order: project info first so the old budget is back before the old allocations are saved.
+      await api.savePlanningSection(projectId, projectInfoSection(snapshot, snapshot.project.budgetUSD))
+      for (const section of snapshot.sections) {
+        if (section.sectionType === 'project_information' || section.updatedAt === null) continue
+        await api.savePlanningSection(projectId, { sectionType: section.sectionType, payload: section.payload, isCompleted: section.isCompleted, isSkipped: section.isSkipped })
+      }
+      await api.saveBudgetAllocations(projectId, previousAllocations.map(a => ({ department: a.department, allocatedAmount: a.allocatedAmount, allocatedPercentage: a.allocatedPercentage })))
+    } catch {
+      throw new Error(`${reason} The previous planning data could not be fully restored; please review this project's budget and planning steps.`)
+    }
+    throw new Error(`Import failed and the project was restored to how it was: ${reason}`)
+  }
 }
