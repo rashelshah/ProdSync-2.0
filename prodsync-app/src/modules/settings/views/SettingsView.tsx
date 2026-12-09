@@ -4,6 +4,7 @@ import { EmptyState } from '@/components/system/SystemStates'
 import { Surface } from '@/components/shared/Surface'
 import { TeamMembers } from './TeamMembers'
 import { ProjectPhaseControl } from '@/components/project/ProjectPhaseControl'
+import { ExistingProjectBudgetImport } from '@/modules/projects/components/ExistingProjectBudgetImport'
 import { useProject } from '@/context/ProjectContext'
 import { invalidateProjectData } from '@/context/project-sync'
 import { useProjectUser } from '@/features/projects/useProjectUser'
@@ -247,6 +248,7 @@ export function SettingsView() {
         <span className="page-kicker">Project Configuration</span>
         <h1 className="page-title page-title-compact">Settings</h1>
         <p className="page-subtitle">Currency, schedules, and project controls are now driven from the active project instead of placeholder settings cards.</p>
+        <div className="mt-3"><ExistingProjectBudgetImport project={activeProject} /></div>
       </header>
 
       <ProjectPhaseControl project={activeProject} showHistory />
@@ -465,6 +467,7 @@ export function SettingsView() {
           </div>
 
         </div>
+        <div className="mt-3"><ExistingProjectBudgetImport project={activeProject} /></div>
       </header>
 
       <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-8 px-3 pt-6 pb-[240px]">

@@ -121,6 +121,14 @@ function generateProjectCode() {
   return crypto.randomBytes(4).toString('hex').toUpperCase().substring(0, 8)
 }
 
+// projects.slug is UNIQUE, but the DB trigger derives it from the name alone, so a second project with the
+// same name (including one whose earlier copy was archived/"deleted") failed with "A record with the same details already exists."
+// The project code is already unique, so suffixing it makes the slug unique too.
+function buildProjectSlug(name: string, projectCode: string) {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'project'
+  return `${base}-${projectCode.toLowerCase()}`
+}
+
 const frontendProjectStatusToDb = {
   'pre-production': 'pre_production',
   shooting: 'shooting',
@@ -1335,6 +1343,7 @@ projectsRouter.post(
       .insert({
         owner_id: ownerId,
         name: payload.name,
+        slug: buildProjectSlug(payload.name, projectCode),
         location: payload.location?.trim() || null,
         status: frontendProjectStatusToDb[payload.status],
         project_phase: payload.projectPhase,
