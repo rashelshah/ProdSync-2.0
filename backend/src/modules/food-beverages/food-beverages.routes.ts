@@ -22,6 +22,7 @@ import {
   updateFoodBeverageVendorController,
   upsertFoodBeverageDietaryProfileController,
 } from './food-beverages.controller'
+import { gateUpload } from '../../utils/uploadGate'
 
 export const foodBeveragesRouter = Router()
 
@@ -40,5 +41,5 @@ foodBeveragesRouter.get('/timeline', authMiddleware, projectAccessMiddleware, as
 foodBeveragesRouter.get('/alerts', authMiddleware, projectAccessMiddleware, asyncHandler(listFoodBeverageAlertsController))
 foodBeveragesRouter.get('/invoices', authMiddleware, projectAccessMiddleware, asyncHandler(listFoodBeverageInvoicesController))
 foodBeveragesRouter.get('/invoices/:invoiceId/pdf', authMiddleware, projectAccessMiddleware, asyncHandler(getFoodBeverageInvoicePdfController))
-foodBeveragesRouter.post('/invoices', authMiddleware, foodBeverageInvoiceUpload.single('file'), projectAccessMiddleware, asyncHandler(createFoodBeverageInvoiceController))
-foodBeveragesRouter.patch('/invoices/:invoiceId', authMiddleware, foodBeverageInvoiceUpload.single('file'), projectAccessMiddleware, asyncHandler(updateFoodBeverageInvoiceController))
+foodBeveragesRouter.post('/invoices', authMiddleware, ...gateUpload('food-beverages', foodBeverageInvoiceUpload.single('file')), asyncHandler(createFoodBeverageInvoiceController))
+foodBeveragesRouter.patch('/invoices/:invoiceId', authMiddleware, ...gateUpload('food-beverages', foodBeverageInvoiceUpload.single('file')), asyncHandler(updateFoodBeverageInvoiceController))

@@ -22,6 +22,7 @@ import {
   updateActorPaymentController,
   updateCallSheetController,
 } from './actors.controller'
+import { gateUpload } from '../../utils/uploadGate'
 
 export const actorsRouter = Router()
 
@@ -45,7 +46,7 @@ actorsRouter.post('/payments', authMiddleware, projectAccessMiddleware, asyncHan
 actorsRouter.get('/payments', authMiddleware, projectAccessMiddleware, asyncHandler(getActorPaymentsController))
 actorsRouter.patch('/payments/:id', authMiddleware, projectAccessMiddleware, asyncHandler(updateActorPaymentController))
 
-actorsRouter.post('/look', authMiddleware, actorLookUpload.single('image'), projectAccessMiddleware, asyncHandler(createActorLookController))
+actorsRouter.post('/look', authMiddleware, ...gateUpload('actors', actorLookUpload.single('image')), asyncHandler(createActorLookController))
 actorsRouter.get('/look', authMiddleware, projectAccessMiddleware, asyncHandler(getActorLooksController))
 actorsRouter.delete('/look/:id', authMiddleware, projectAccessMiddleware, asyncHandler(deleteActorLookController))
 

@@ -18,11 +18,12 @@ import {
   updateArtPropController,
   updateArtSetController,
 } from './art.controller'
+import { gateUpload } from '../../utils/uploadGate'
 
 export const artRouter = Router()
 
 artRouter.get('/expenses', authMiddleware, projectAccessMiddleware, asyncHandler(getArtExpensesController))
-artRouter.post('/expenses', authMiddleware, artReceiptUpload.single('receipt'), projectAccessMiddleware, asyncHandler(createArtExpenseController))
+artRouter.post('/expenses', authMiddleware, ...gateUpload('expenses', artReceiptUpload.single('receipt')), asyncHandler(createArtExpenseController))
 artRouter.get('/expenses/:id', authMiddleware, projectAccessMiddleware, asyncHandler(getArtExpenseController))
 artRouter.delete('/expenses/:id', authMiddleware, projectAccessMiddleware, asyncHandler(deleteArtExpenseController))
 

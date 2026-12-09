@@ -138,6 +138,12 @@ export function createApp() {
       })
     }
 
+    if (dbError?.name === 'MulterError') {
+      return res.status(dbCode === 'LIMIT_FILE_SIZE' ? 413 : 400).json({
+        error: dbCode === 'LIMIT_FILE_SIZE' ? 'That file is too large.' : 'The upload was not accepted.',
+      })
+    }
+
     if (error instanceof HttpError) {
       return res.status(error.statusCode).json({
         error: error.message,

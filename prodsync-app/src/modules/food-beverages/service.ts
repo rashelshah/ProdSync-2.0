@@ -161,7 +161,7 @@ export const foodBeveragesService = {
   },
 
   async createInvoice(input: FoodBeverageInvoiceInput, file?: File | null): Promise<FoodBeverageInvoiceRecord> {
-    const response = await apiFetch('/food-beverages/invoices', {
+    const response = await apiFetch(`/food-beverages/invoices?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
       body: buildFormData(input, file ?? null),
     })
@@ -173,7 +173,7 @@ export const foodBeveragesService = {
   },
 
   async updateInvoice(invoiceId: string, input: FoodBeverageInvoiceInput, file?: File | null): Promise<FoodBeverageInvoiceRecord> {
-    const response = await apiFetch(`/food-beverages/invoices/${encodeURIComponent(invoiceId)}`, {
+    const response = await apiFetch(`/food-beverages/invoices/${encodeURIComponent(invoiceId)}?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'PATCH',
       body: buildFormData(input, file ?? null),
     })
