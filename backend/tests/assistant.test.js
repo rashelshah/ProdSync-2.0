@@ -13,7 +13,7 @@ const db = {
 // Empty before dotenv runs, so a local .env key is never used: these tests call no model and cost nothing.
 process.env.GEMINI_API_KEY = ''
 const app = loadApp(db)
-const { checkApiCall } = require(path.join(__dirname, '..', 'src', 'modules', 'assistant', 'assistant.routes.ts'))
+const { checkApiCall, fromLastTurns } = require(path.join(__dirname, '..', 'src', 'modules', 'assistant', 'assistant.routes.ts'))
 
 const P = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -50,17 +50,35 @@ test('never reaches auth or itself', () => {
   assert.match(checkApiCall({ method: 'GET', path: '/api/auth/session' }, producer), /not available/)
 })
 
-test('chat endpoint: membership, large histories and a missing key', async t => {
+test('the model sees whole recent turns, never a cut-off tool exchange', () => {
+  const typed = text => ({ role: 'user', parts: [{ text }] })
+  const call = { role: 'model', parts: [{ functionCall: { name: 'api_request' } }] }
+  const reply = { role: 'model', parts: [{ text: 'ok' }] }
+  const answerThenTyped = { role: 'user', parts: [{ functionResponse: { name: 'api_request' } }, { text: 'next' }] }
+  const contents = [typed('a'), call, { role: 'user', parts: [{ functionResponse: { name: 'api_request' } }] }, reply, typed('b'), call, answerThenTyped, reply]
+
+  assert.equal(fromLastTurns(contents, 5), contents)
+  assert.deepEqual(fromLastTurns(contents, 2).map(c => c.parts[0].text ?? Object.keys(c.parts[0])[0]), ['b', 'functionCall', 'functionResponse', 'ok'])
+  // Tool results at the start of the window belong to a call outside it, so they are dropped.
+  assert.deepEqual(fromLastTurns(contents, 1), [{ role: 'user', parts: [{ text: 'next' }] }, reply])
+})
+
+test('chat history is kept per user on the server', async t => {
   for (const level of ['log', 'error', 'warn']) t.mock.method(console, level, () => {})
   const server = await new Promise(resolve => { const s = app.listen(0, () => resolve(s)) })
   t.after(() => server.close())
-  const chat = (as, body) => fetch(`http://127.0.0.1:${server.address().port}/api/assistant/chat`, {
-    method: 'POST', headers: { Authorization: `Bearer ${as}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  const call = (as, method, url, body) => fetch(`http://127.0.0.1:${server.address().port}/api/assistant${url}`, {
+    method, headers: { Authorization: `Bearer ${as}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
   })
 
-  assert.equal((await chat('outsider', { projectId: P, messages: [], message: 'hi' })).status, 403)
-  // Past the app-wide 1mb limit; the context note loads, then the missing key is reported instead of a 500.
-  const big = [{ role: 'user', parts: [{ text: 'x'.repeat(2_000_000) }] }, { role: 'model', parts: [{ text: 'ok' }] }]
-  const response = await chat('owner', { projectId: P, messages: big, message: 'hi' })
-  assert.equal(response.status, 503, JSON.stringify(await response.clone().json()))
+  assert.equal((await call('outsider', 'POST', '/chat', { projectId: P, message: 'hi' })).status, 403)
+  // No Gemini key in tests: the model call fails, but the question is still saved.
+  assert.equal((await call('owner', 'POST', '/chat', { projectId: P, message: 'What is the budget?' })).status, 503)
+  assert.deepEqual((await (await call('owner', 'GET', '/history')).json()).messages, [{ role: 'user', text: 'What is the budget?' }])
+  assert.deepEqual((await (await call('outsider', 'GET', '/history')).json()).messages, [])
+  const saved = db.assistant_conversations[0].contents
+  assert.match(saved[0].parts[0].text, /ProdSync context note/)
+
+  assert.equal((await call('owner', 'DELETE', '/history')).status, 200)
+  assert.deepEqual((await (await call('owner', 'GET', '/history')).json()).messages, [])
 })

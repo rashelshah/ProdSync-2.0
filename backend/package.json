@@ -10,7 +10,7 @@
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "node --test tests/rbac.test.js tests/approvals.test.js tests/uploads.test.js tests/storage.test.js tests/members.test.js tests/realtime.test.js tests/assistant.test.js"
+    "test": "node --test tests/rbac.test.js tests/approvals.test.js tests/uploads.test.js tests/storage.test.js tests/members.test.js tests/realtime.test.js tests/assistant.test.js tests/reports.test.js"
   },
   "dependencies": {
     "@google/genai": "^3.8.0",
