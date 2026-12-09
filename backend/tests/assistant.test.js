@@ -13,7 +13,7 @@ const db = {
 // Empty before dotenv runs, so a local .env key is never used: these tests call no model and cost nothing.
 process.env.GEMINI_API_KEY = ''
 const app = loadApp(db)
-const { checkApiCall, fromLastTurns } = require(path.join(__dirname, '..', 'src', 'modules', 'assistant', 'assistant.routes.ts'))
+const { checkApiCall, cooldownFor, fromLastTurns } = require(path.join(__dirname, '..', 'src', 'modules', 'assistant', 'assistant.routes.ts'))
 
 const P = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -81,4 +81,19 @@ test('chat history is kept per user on the server', async t => {
 
   assert.equal((await call('owner', 'DELETE', '/history')).status, 200)
   assert.deepEqual((await (await call('owner', 'GET', '/history')).json()).messages, [])
+})
+
+test('a limited or failing model is rested for as long as Google says', () => {
+  const quota = (status, message) => Object.assign(new Error(message), { status })
+  // The per-day free-tier limit: Google gives the wait in RetryInfo.
+  assert.equal(cooldownFor(quota(429, '{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"39791s"}')), 39_791_000)
+  assert.equal(cooldownFor(quota(429, 'Please retry in 7.5s.')), 7_500)
+  assert.equal(cooldownFor(quota(429, 'Resource exhausted')), 60_000)
+  assert.equal(cooldownFor(quota(503, 'high demand')), 30_000)
+  assert.equal(cooldownFor(quota(504, 'Deadline expired')), 30_000)
+  assert.equal(cooldownFor(Object.assign(new Error('The operation was aborted due to timeout'), { name: 'AbortError' })), 30_000)
+  assert.equal(cooldownFor(quota(404, 'model not found')), 24 * 60 * 60_000)
+  // Not the model's fault: switching would not help.
+  assert.equal(cooldownFor(quota(400, 'invalid argument')), null)
+  assert.equal(cooldownFor(new Error('missing GEMINI_API_KEY')), null)
 })

@@ -28,7 +28,12 @@ export const env = {
   clientOrigin: runtimeProcess.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
   redisUrl: normalizeRedisUrl(runtimeProcess.env.REDIS_URL),
   geminiApiKey: runtimeProcess.env.GEMINI_API_KEY ?? '',
-  geminiModel: runtimeProcess.env.GEMINI_MODEL || 'gemini-3.5-flash',
+  // Tried in order; when one hits its rate limit or is overloaded the assistant moves on to the next.
+  // GEMINI_MODEL (if set) goes first. gemini-3.5-flash is left out: it shares gemini-3.6-flash's quota.
+  geminiModels: [...new Set([
+    runtimeProcess.env.GEMINI_MODEL,
+    ...(runtimeProcess.env.GEMINI_MODELS || 'gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,gemini-3.1-flash-lite').split(','),
+  ].map(model => model?.trim()).filter((model): model is string => Boolean(model)))],
   mapboxAccessToken: runtimeProcess.env.MAPBOX_TOKEN ?? runtimeProcess.env.MAPBOX_ACCESS_TOKEN ?? '',
   mapboxStyleUrl: runtimeProcess.env.MAPBOX_STYLE_URL ?? '',
   mapboxStaticStyleOwner: runtimeProcess.env.MAPBOX_STATIC_STYLE_OWNER ?? 'mapbox',
