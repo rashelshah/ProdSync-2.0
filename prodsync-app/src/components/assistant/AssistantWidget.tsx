@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { FileSpreadsheet, Loader2, Paperclip, RotateCcw, Send, Sparkles, X } from 'lucide-react'
+import { BotAvatar } from 'bot-avatars'
+import { FileSpreadsheet, Paperclip, RotateCcw, Send, X } from 'lucide-react'
 import { apiFetch, readApiJson } from '@/lib/api'
 import { useProject } from '@/context/ProjectContext'
 import { invalidateProjectData } from '@/context/project-sync'
@@ -192,15 +193,19 @@ export function AssistantWidget() {
 
   return (
     <>
-      {open && (
-        <section
+      {/* Both stay mounted and only fade/scale (transform + opacity), so nothing on the page moves. */}
+      <section
           aria-label="ProdSync assistant"
-          className="fixed bottom-24 right-6 z-[70] flex h-[min(600px,calc(100dvh-8rem))] w-[400px] flex-col overflow-hidden rounded-[24px] border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 max-md:right-3 max-md:w-[calc(100vw-1.5rem)]"
+          inert={!open}
+          className={`fixed bottom-6 right-6 z-[70] flex h-[min(600px,calc(100dvh-3rem))] w-[400px] origin-bottom-right flex-col overflow-hidden rounded-[24px] border border-zinc-200 bg-white shadow-2xl transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-900 max-md:right-3 max-md:w-[calc(100vw-1.5rem)] ${open ? 'scale-100 opacity-100' : 'pointer-events-none scale-90 opacity-0'}`}
         >
           <header className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-            <div>
-              <p className="text-sm font-semibold">ProdSync Assistant</p>
-              <p className="text-xs text-zinc-500">{projectId ? (activeProject?.name ?? 'Current project') : 'Projects hub'}</p>
+            <div className="flex items-center gap-3">
+              <BotAvatar type="cat" state={busy ? 'working' : 'default'} size={40} paused={!open} />
+              <div>
+                <p className="text-sm font-semibold">ProdSync Assistant</p>
+                <p className="text-xs text-zinc-500">{projectId ? (activeProject?.name ?? 'Current project') : 'Projects hub'}</p>
+              </div>
             </div>
             <div className="flex items-center gap-1">
               <button type="button" onClick={() => void clearHistory()} disabled={Boolean(busy)} className="rounded-full p-2 text-zinc-500 hover:bg-zinc-100 disabled:opacity-40 dark:hover:bg-zinc-800" aria-label="Clear chat history" title="Clear chat history">
@@ -234,7 +239,7 @@ export function AssistantWidget() {
             ))}
             {busy && (
               <div className="flex items-center gap-2 text-zinc-500">
-                <Loader2 className="h-4 w-4 animate-spin" /> {busy}
+                <BotAvatar type="cat" state="working" size={24} aria-hidden="true" /> {busy}
               </div>
             )}
           </div>
@@ -284,16 +289,15 @@ export function AssistantWidget() {
             </div>
           </form>
         </section>
-      )}
 
       <button
         type="button"
-        onClick={() => setOpen(current => !current)}
-        className="fixed bottom-6 right-6 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-zinc-900 text-white shadow-xl transition hover:scale-105 dark:bg-white dark:text-zinc-900 max-md:right-3"
-        aria-label={open ? 'Close assistant' : 'Open ProdSync assistant'}
-        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        inert={open}
+        className={`fixed bottom-6 right-6 z-[70] flex cursor-pointer items-center justify-center bg-transparent p-0 transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none max-md:right-3 ${open ? 'pointer-events-none scale-50 opacity-0' : 'scale-100 opacity-100 hover:scale-105'}`}
+        aria-label="Open ProdSync assistant"
       >
-        {open ? <X className="h-6 w-6" /> : <Sparkles className="h-6 w-6" />}
+        <BotAvatar type="cat" state={busy ? 'working' : 'default'} size={96} paused={open} aria-hidden="true" />
       </button>
     </>
   )
