@@ -7,6 +7,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities'
 import { Check, ChevronDown, CircleHelp, GripVertical } from 'lucide-react'
 import { Surface } from '@/components/shared/Surface'
+import { ExistingProjectBudgetImport } from '@/modules/projects/components/ExistingProjectBudgetImport'
 import { KpiCard } from '@/components/shared/KpiCard'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { useAuthStore } from '@/features/auth/auth.store'
@@ -227,6 +228,7 @@ export function ProjectPlanningWizard() {
   const user = useAuthStore(state => state.user)
   const setActiveProject = useProjectsStore(state => state.setActiveProject)
   const [activeAction, setActiveAction] = useState<PlanningAction>(null)
+  const [importOpen, setImportOpen] = useState(false)
   const [stepIndex, setStepIndex] = useState(0)
   const isDraftMode = projectId === 'new'
   const currentStep = steps[stepIndex]
@@ -396,7 +398,7 @@ export function ProjectPlanningWizard() {
   }), [castRows, crewDepartments, currentStep.id, expenseDepartments, info, section?.isCompleted, section?.isSkipped])
 
   useEffect(() => {
-    if (isDraftMode || !planning || activeAction) return
+    if (isDraftMode || !planning || activeAction || importOpen) return
     if (!lastSavedSignatureRef.current && !pendingSaveSignatureRef.current) {
       lastSavedSignatureRef.current = currentSignature
       return
@@ -408,7 +410,13 @@ export function ProjectPlanningWizard() {
       void saveMutation.mutateAsync({ sectionType: currentStep.id, payload, isCompleted: Boolean(section?.isCompleted), isSkipped: Boolean(section?.isSkipped) }).catch(() => undefined)
     }, 1800)
     return () => window.clearTimeout(timer)
-  }, [activeAction, currentSignature, currentStep.id, isDraftMode, planning, section?.isCompleted, section?.isSkipped])
+  }, [activeAction, currentSignature, currentStep.id, importOpen, isDraftMode, planning, section?.isCompleted, section?.isSkipped])
+
+  // After a spreadsheet import replaced the saved planning, reload the editor state from the server.
+  const reloadAfterImport = async () => {
+    hydratedProjectIdRef.current = null
+    await queryClient.refetchQueries({ queryKey: ['project-planning', projectId] })
+  }
 
   const actionBusy = activeAction !== null
   const isActionBusy = (action: Exclude<PlanningAction, null>) => activeAction === action
@@ -645,6 +653,9 @@ export function ProjectPlanningWizard() {
             <HelpMarker label={currentStep.title} content={currentStep.help} />
           </div>
           <p className="page-subtitle">{currentStep.help}</p>
+          <div className="mt-3">
+            <ExistingProjectBudgetImport project={planning.project} onImported={reloadAfterImport} onOpenChange={setImportOpen} />
+          </div>
         </div>
         <Surface variant="raised" className="min-w-[260px]" padding="md">
           <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">Estimated Completion</p>

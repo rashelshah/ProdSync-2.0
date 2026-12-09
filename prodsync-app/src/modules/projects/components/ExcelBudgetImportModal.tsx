@@ -5,9 +5,10 @@ import { projectsService } from '@/services/projects.service'
 import {
   buildProdSyncImportBundle,
   commitBudgetImport,
+  commitBudgetImportIntoProject,
   DEPARTMENT_OPTIONS,
   lineTotal,
-  parseBudgetSheetRows,
+  parseSheetSafely,
   pickBestSheet,
   readWorkbookFile,
   type ImportBucket,
@@ -16,17 +17,26 @@ import {
   type ParsedWorkbookSheet,
 } from '@/modules/projects/utils/budgetSheetParser'
 import { cn, formatCurrency } from '@/utils'
-import type { ProjectCurrency, ProjectRecord } from '@/types'
+import type { ProjectCurrency } from '@/types'
+
+/** When set, the import replaces this project's budget and planning instead of creating a new project. */
+export interface BudgetImportTarget {
+  projectId: string
+  projectName: string
+  currency: ProjectCurrency
+  currentBudget: number
+}
 
 interface ExcelBudgetImportModalProps {
   open: boolean
   onClose: () => void
-  onImported: (project: ProjectRecord) => void | Promise<void>
+  target?: BudgetImportTarget
+  onImported: (result: { projectId: string; currency: ProjectCurrency; name: string }) => void | Promise<void>
 }
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024
 
-export function ExcelBudgetImportModal({ open, onClose, onImported }: ExcelBudgetImportModalProps) {
+export function ExcelBudgetImportModal({ open, onClose, target, onImported }: ExcelBudgetImportModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [fileName, setFileName] = useState('')
   const [sheets, setSheets] = useState<ParsedWorkbookSheet[]>([])
@@ -34,14 +44,25 @@ export function ExcelBudgetImportModal({ open, onClose, onImported }: ExcelBudge
   const [preview, setPreview] = useState<ParsedProjectPreview | null>(null)
   const [isImporting, setIsImporting] = useState(false)
   const [filterBucket, setFilterBucket] = useState<'all' | ImportBucket>('all')
+  const [confirming, setConfirming] = useState(false)
 
   const bundle = useMemo(() => (preview ? buildProdSyncImportBundle(preview) : null), [preview])
   const lineCountBySheet = useMemo(
-    () => new Map(sheets.map(s => [s.name, parseBudgetSheetRows(s.rows, s.name, fileName).lines.length])),
+    () => new Map(sheets.map(s => [s.name, parseSheetSafely(s, fileName).lines.length])),
     [sheets, fileName],
   )
 
+  // Importing into an existing project: amounts are taken in the project's own currency and name.
+  function adopt(next: ParsedProjectPreview): ParsedProjectPreview {
+    if (!target) return next
+    const warnings = next.detectedCurrency && next.detectedCurrency !== target.currency
+      ? [`This sheet looks like ${next.detectedCurrency}, but the project uses ${target.currency}. Amounts are imported as ${target.currency} without conversion.`, ...next.warnings]
+      : next.warnings
+    return { ...next, currency: target.currency, projectName: target.projectName, warnings }
+  }
+
   function resetState() {
+    setConfirming(false)
     setFileName('')
     setSheets([])
     setActiveSheetName('')
@@ -79,22 +100,25 @@ export function ExcelBudgetImportModal({ open, onClose, onImported }: ExcelBudge
       setFileName(file.name)
       setSheets(parsedSheets)
       setActiveSheetName(best.sheet.name)
-      setPreview(best.preview)
+      setPreview(adopt(best.preview))
+      setConfirming(false)
       if (best.preview.lines.length === 0) {
         showError('No budget lines were found in this sheet. Try another tab.')
       } else {
         showSuccess(`Loaded "${file.name}" (${parsedSheets.length} sheet${parsedSheets.length > 1 ? 's' : ''})`)
       }
     } catch (err) {
+      console.error('[budget-import] could not read file', err)
       showError(err instanceof Error ? err.message : 'Unable to parse spreadsheet. Upload an .xlsx or .csv file.')
     }
   }
 
   function handleSheetSwitch(sheetName: string) {
-    const target = sheets.find(s => s.name === sheetName)
-    if (!target) return
+    const sheet = sheets.find(s => s.name === sheetName)
+    if (!sheet) return
     setActiveSheetName(sheetName)
-    setPreview(parseBudgetSheetRows(target.rows, target.name, fileName))
+    setPreview(adopt(parseSheetSafely(sheet, fileName)))
+    setConfirming(false)
   }
 
   function updateLine(lineId: string, patch: Partial<ParsedBudgetLine>) {
@@ -130,21 +154,27 @@ export function ExcelBudgetImportModal({ open, onClose, onImported }: ExcelBudge
 
   async function handleCommitImport() {
     if (!preview || !bundle) return
-    if (preview.projectName.trim().length < 2) {
+    if (!target && preview.projectName.trim().length < 2) {
       showError('Please enter a project name (at least 2 characters) before importing.')
       return
     }
 
     setIsImporting(true)
     try {
-      const created = await commitBudgetImport(bundle, projectsService)
-
-      showSuccess(`Imported "${created.name}" (${formatCurrency(bundle.totals.grandTotal, created.currency)}) into ProdSync!`)
-      await onImported(created)
+      if (target) {
+        await commitBudgetImportIntoProject(bundle, target.projectId, projectsService)
+        showSuccess(`Budget imported into "${target.projectName}" (${formatCurrency(bundle.totals.grandTotal, target.currency)}).`)
+        await onImported({ projectId: target.projectId, currency: target.currency, name: target.projectName })
+      } else {
+        const created = await commitBudgetImport(bundle, projectsService)
+        showSuccess(`Imported "${created.name}" (${formatCurrency(bundle.totals.grandTotal, created.currency)}) into ProdSync!`)
+        await onImported({ projectId: created.id, currency: created.currency, name: created.name })
+      }
       resetState()
       onClose()
     } catch (err) {
-      showError(err instanceof Error ? err.message : 'Could not import project into ProdSync.')
+      setConfirming(false)
+      showError(err instanceof Error ? err.message : 'Could not import the budget into ProdSync.')
     } finally {
       setIsImporting(false)
     }
@@ -162,7 +192,7 @@ export function ExcelBudgetImportModal({ open, onClose, onImported }: ExcelBudge
               <FileSpreadsheet className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-zinc-900 dark:text-white">Import Excel / CSV Budget Sheet</h2>
+              <h2 className="text-base font-semibold text-zinc-900 dark:text-white">{target ? `Import budget into "${target.projectName}"` : 'Import Excel / CSV Budget Sheet'}</h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Upload any .xlsx or .csv production workings sheet — maps Crew, Cast, Expenses &amp; the 7 budget-allocation departments for you to review.
               </p>
@@ -250,8 +280,8 @@ export function ExcelBudgetImportModal({ open, onClose, onImported }: ExcelBudge
                 </button>
               </div>
 
-              {/* Project Metadata Form */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {/* Project Metadata Form (new projects only) */}
+              {!target && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <label className="space-y-1 text-xs lg:col-span-2">
                   <span className="font-medium text-zinc-500">Project Name</span>
                   <input
@@ -289,7 +319,7 @@ export function ExcelBudgetImportModal({ open, onClose, onImported }: ExcelBudge
                     <option value="EUR">EUR (€)</option>
                   </select>
                 </label>
-              </div>
+              </div>}
 
               {/* Reconciled Totals Strip */}
               {bundle && (
@@ -329,6 +359,17 @@ export function ExcelBudgetImportModal({ open, onClose, onImported }: ExcelBudge
                       {formatCurrency(bundle.totals.expenseCost, preview.currency)}
                     </div>
                   </div>
+                </div>
+              )}
+
+              {target && confirming && bundle && (
+                <div role="alert" className="space-y-1 rounded-2xl border border-red-300/70 bg-red-50 px-4 py-3 text-xs text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+                  <p className="font-semibold">Replace the budget and planning of "{target.projectName}"?</p>
+                  <p>
+                    The project budget changes from {formatCurrency(target.currentBudget, target.currency)} to {formatCurrency(bundle.totals.grandTotal, target.currency)}. Crew, Cast and Expense
+                    planning and the 7 department allocations are replaced with this sheet. Actual spend, expenses already logged and team members are not touched.
+                    If anything fails the previous planning is restored automatically.
+                  </p>
                 </div>
               )}
 
@@ -454,7 +495,7 @@ export function ExcelBudgetImportModal({ open, onClose, onImported }: ExcelBudge
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 px-5 py-4 dark:border-zinc-800">
           <div className="text-xs text-zinc-500">
             {preview && bundle
-              ? `${preview.lines.filter(l => l.included).length} items selected · Sets the project budget, fills the planning steps and the 7-department allocations`
+              ? `${preview.lines.filter(l => l.included).length} items selected · ${target ? 'Replaces this project’s budget, planning steps and 7-department allocations' : 'Sets the project budget, fills the planning steps and the 7-department allocations'}`
               : 'Drop any production budget spreadsheet to begin.'}
           </div>
           <div className="flex items-center gap-2.5">
@@ -465,13 +506,30 @@ export function ExcelBudgetImportModal({ open, onClose, onImported }: ExcelBudge
             >
               Cancel
             </button>
+            {target && confirming && (
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={() => setConfirming(false)}
+                className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
+              >
+                Back
+              </button>
+            )}
             <button
               type="button"
               disabled={!preview || !bundle || bundle.totals.grandTotal <= 0 || isImporting}
-              onClick={() => void handleCommitImport()}
-              className="rounded-xl bg-orange-500 px-4 py-2 text-xs font-semibold text-black transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => (target && !confirming ? setConfirming(true) : void handleCommitImport())}
+              className={cn(
+                'rounded-xl px-4 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
+                target && confirming ? 'bg-red-600 text-white hover:bg-red-500' : 'bg-orange-500 text-black hover:bg-orange-400',
+              )}
             >
-              {isImporting ? 'Creating Project...' : 'Import & Open Planning Wizard'}
+              {isImporting
+                ? (target ? 'Importing...' : 'Creating Project...')
+                : target
+                  ? (confirming ? 'Yes, replace budget & planning' : 'Replace budget & planning')
+                  : 'Import & Open Planning Wizard'}
             </button>
           </div>
         </div>
