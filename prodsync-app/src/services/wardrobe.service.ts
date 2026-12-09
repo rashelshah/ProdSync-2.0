@@ -37,7 +37,7 @@ export const wardrobeService = {
     if (input.notes) formData.append('notes', input.notes)
     formData.append('image', input.image)
 
-    const response = await apiFetch('/wardrobe/continuity', {
+    const response = await apiFetch(`/wardrobe/continuity?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
       body: formData,
     })

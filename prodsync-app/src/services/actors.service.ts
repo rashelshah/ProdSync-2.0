@@ -114,7 +114,7 @@ export const actorsService = {
     if (input.notes) formData.append('notes', input.notes)
     formData.append('image', input.image)
 
-    const response = await apiFetch('/actors/look', {
+    const response = await apiFetch(`/actors/look?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
       body: formData,
     })

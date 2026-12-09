@@ -41,7 +41,7 @@ export const artService = {
       formData.append('receipt', input.receipt)
     }
 
-    const response = await apiFetch('/art/expenses', {
+    const response = await apiFetch(`/art/expenses?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
       body: formData,
     })

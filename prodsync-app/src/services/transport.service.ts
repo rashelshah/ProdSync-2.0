@@ -174,7 +174,7 @@ export const transportService = {
     if (input.expectedMileage !== undefined) formData.append('expectedMileage', String(input.expectedMileage))
     if (input.notes) formData.append('notes', input.notes)
 
-    const response = await apiFetch('/fuel', {
+    const response = await apiFetch(`/fuel?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
       body: formData,
     })
@@ -204,7 +204,7 @@ export const transportService = {
       formData.append('manualOdometerKm', String(input.manualOdometerKm))
     }
 
-    const response = await apiFetch('/fuel/ocr-odometer', {
+    const response = await apiFetch(`/fuel/ocr-odometer?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
       body: formData,
     })

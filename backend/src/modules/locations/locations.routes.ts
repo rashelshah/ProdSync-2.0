@@ -32,6 +32,7 @@ import {
   upsertLocationAmenityController,
 } from './locations.controller'
 import { locationDocumentUpload, locationMediaUpload } from './locations.uploads'
+import { gateUpload } from '../../utils/uploadGate'
 
 export const locationsRouter = Router()
 
@@ -46,11 +47,11 @@ locationsRouter.patch('/:id', authMiddleware, projectAccessMiddleware, asyncHand
 locationsRouter.delete('/:id', authMiddleware, projectAccessMiddleware, asyncHandler(deleteLocationController))
 
 locationsRouter.get('/:id/media', authMiddleware, projectAccessMiddleware, asyncHandler(listLocationMediaController))
-locationsRouter.post('/:id/media', authMiddleware, locationMediaUpload.single('file'), projectAccessMiddleware, asyncHandler(uploadLocationMediaController))
+locationsRouter.post('/:id/media', authMiddleware, ...gateUpload('locations', locationMediaUpload.single('file')), asyncHandler(uploadLocationMediaController))
 locationsRouter.delete('/:id/media/:mediaId', authMiddleware, projectAccessMiddleware, asyncHandler(deleteLocationMediaController))
 
 locationsRouter.get('/:id/documents', authMiddleware, projectAccessMiddleware, asyncHandler(listLocationDocumentsController))
-locationsRouter.post('/:id/documents', authMiddleware, locationDocumentUpload.single('file'), projectAccessMiddleware, asyncHandler(uploadLocationDocumentController))
+locationsRouter.post('/:id/documents', authMiddleware, ...gateUpload('locations', locationDocumentUpload.single('file')), asyncHandler(uploadLocationDocumentController))
 locationsRouter.delete('/:id/documents/:documentId', authMiddleware, projectAccessMiddleware, asyncHandler(deleteLocationDocumentController))
 
 locationsRouter.get('/:id/permissions', authMiddleware, projectAccessMiddleware, asyncHandler(listLocationPermissionsController))

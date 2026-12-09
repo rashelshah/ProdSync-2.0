@@ -368,7 +368,7 @@ export const locationsService = {
 
   async uploadMedia(locationId: string, input: { projectId: string; notes?: string; latitude?: number; longitude?: number; uploadTime?: string }, file: File): Promise<LocationMediaRecord> {
     const formData = buildUploadFormData(input, file)
-    const response = await apiFetch(`/locations/${encodeURIComponent(locationId)}/media`, {
+    const response = await apiFetch(`/locations/${encodeURIComponent(locationId)}/media?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
       body: formData,
     })
@@ -394,7 +394,7 @@ export const locationsService = {
 
   async uploadDocument(locationId: string, input: { projectId: string; category: string; permissionId?: string; notes?: string }, file: File): Promise<LocationDocumentRecord> {
     const formData = buildUploadFormData(input, file)
-    const response = await apiFetch(`/locations/${encodeURIComponent(locationId)}/documents`, {
+    const response = await apiFetch(`/locations/${encodeURIComponent(locationId)}/documents?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
       body: formData,
     })
