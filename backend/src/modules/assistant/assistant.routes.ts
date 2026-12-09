@@ -1,0 +1,386 @@
+import type { Content, FunctionCall, FunctionDeclaration, GoogleGenAI as GoogleGenAIClient, Part } from '@google/genai' with { 'resolution-mode': 'import' }
+import { Router, type Request } from 'express'
+import { z } from 'zod'
+import { authMiddleware } from '../../middleware/auth.middleware'
+import { getProjectAccess } from '../../services/project-access.service'
+import { asyncHandler } from '../../utils/asyncHandler'
+import { env } from '../../utils/env'
+import { HttpError } from '../../utils/httpError'
+import { getRoleDefinition, roleHasModule, roleSeesBudget, type ModuleId } from '../../utils/projectRoles'
+
+// The SDK ships ESM-only type declarations but a CommonJS build, which is what this CommonJS backend loads.
+const { ApiError, GoogleGenAI } = require('@google/genai') as typeof import('@google/genai', { with: { 'resolution-mode': 'import' } })
+
+// The assistant never touches the database itself. Every action goes through the same REST API the app uses,
+// called with the signed-in user's own token, so project scoping and role permissions are enforced exactly as in the UI.
+
+// One finished tool call. tool_use_id is "<position in the model's turn>|<Gemini call id, if it gave one>".
+interface ToolResult {
+  tool_use_id: string
+  name: string
+  content: string
+  is_error?: boolean
+}
+
+const MAX_STEPS = 12
+const MAX_RESULT_CHARS = 40_000
+// Tools the browser runs (they reuse the app's own client-side flows) instead of this server.
+const CLIENT_TOOLS = new Set(['import_budget_sheet'])
+
+let client: GoogleGenAIClient | null = null
+function getClient() {
+  if (!env.geminiApiKey) throw new HttpError(503, 'The AI assistant is not configured on the server (missing GEMINI_API_KEY).')
+  client ??= new GoogleGenAI({ apiKey: env.geminiApiKey })
+  return client
+}
+
+const API_CATALOG = `
+Projects (/api/projects)
+  GET /api/projects -> projects the user can access
+  POST /api/projects {name, budgetUSD, currency: INR|USD|EUR, location?, status?: pre-production|shooting|post, projectPhase?: planning|pre_production|production|post_production|completed, startDate?, endDate? (YYYY-MM-DD), enabledDepartments?: [camera|art|transport|production|wardrobe|post|actors], projectType?, productionHouse?, client?, director?, language?, description?}
+  GET /api/projects/:projectId  |  PUT /api/projects/:projectId (same fields as create)  |  DELETE /api/projects/:projectId
+  GET /api/projects/:projectId/progress | /access | /members | /phase-history | /invite-info | /search?q=
+  PATCH /api/projects/:projectId/phase {projectPhase, reason?}
+  GET|POST /api/projects/:projectId/budget-allocation {allocations:[{department: transport|crew|camera|art|wardrobe|post|production, allocatedAmount? | allocatedPercentage?}]}
+  GET|PUT /api/projects/:projectId/planning {sectionType: project_information|crew_planning|cast_planning|expense_planning|budget_review, payload, isCompleted, isSkipped}
+  PATCH /api/projects/:projectId/members/:userId  |  DELETE /api/projects/:projectId/members/:userId
+  GET /api/projects/join-requests  |  PATCH /api/projects/join-requests/:requestId
+Approvals (/api/requests) [module: approvals]
+  GET /api/requests/:projectId | /:projectId/history | /:projectId/kpis
+  POST /api/requests/:projectId/:requestId/approve | /reject
+Alerts & activity: GET /api/alerts, POST /api/alerts/:alertId/acknowledge, POST /api/alerts/acknowledge-all, GET /api/activity
+Reports (/api/reports) [module: reports]: GET /summary, /burn-chart, /departments, /alerts
+Crew (/api/crew) [module: crew]: GET /, /dashboard, /location, /my-attendance, /attendance, /project-attendance, /overtime, /payouts; POST /check-in, /check-out, /batta/request, /batta/:payoutId/approve, /batta/:payoutId/pay
+Transport [module: transport]: GET|POST /api/vehicles, PATCH /api/vehicles/:id, GET /api/vehicles/assignable-drivers; GET /api/trips, POST /api/trips/start, /api/trips/end; GET /api/fuel, POST /api/fuel/:id/review; GET /api/transport-alerts; GET /api/gps-logs; GET /api/tracking/live
+Camera (/api/camera) [module: camera]: GET|POST /wishlist, PUT|DELETE /wishlist/:id; GET|POST /requests, PATCH /requests/:id; POST /checkin, /checkout; GET /logs; GET|POST /damage; GET /alerts
+Art & expenses (/api/art) [module: expenses]: GET /expenses, GET|DELETE /expenses/:id; GET|POST /props, PATCH|DELETE /props/:id; GET|POST /set, PATCH /set/:id; GET /budget; GET /alerts  (new expenses need a receipt upload: ask the user to add them on the Expenses screen)
+Actors (/api/actors) [module: actors]: GET|POST /juniors, DELETE /juniors/:id; GET|POST /call-sheets, GET|PATCH|DELETE /call-sheets/:id; GET|POST /payments, PATCH /payments/:id; GET /look; GET /project-locations; GET /crew-members; GET /alerts
+Wardrobe (/api/wardrobe) [module: wardrobe]: GET|POST /continuity, GET|DELETE /continuity/:id; GET|POST /laundry, PATCH /laundry/:id; GET|POST /inventory, PATCH /inventory/:id; GET|POST /accessories, PATCH /accessories/:id; GET /alerts
+Accommodation (/api/accommodation) [module: accommodation]: GET|POST /hotels, PATCH /hotels/:id; GET|POST /allocations, PATCH|DELETE /allocations/:id; GET /reminders, /travel-sync, /alerts
+Food & beverages (/api/food-beverages) [module: food-beverages]: GET /overview, /analytics, /timeline, /alerts; GET|POST /forecasts, /meal-logs, /vendors, /dietary, /invoices; PATCH /vendors/:vendorId, /invoices/:invoiceId
+Locations (/api/locations) [module: locations]: GET|POST /, GET /dashboard, /reports; GET|PATCH|DELETE /:id; GET|POST /:id/permissions, /:id/amenities, /:id/timeline, /:id/comments, /:id/costs; PATCH|DELETE /:id/costs/:costId, /:id/permissions/:permissionId
+`.trim()
+
+const SYSTEM_PROMPT = `You are the ProdSync assistant, built into ProdSync: a production management web app for film, TV, web series and commercial productions. Departments: production, camera, art, transport, wardrobe, post and actors. Screens: Dashboard, Projects, Transport, Camera, Crew, Expenses (art), Actors, Wardrobe, Accommodation, Food & Beverages, Locations, Approvals, Reports, Settings. A project moves through the phases planning, pre_production, production, post_production and completed, and has a total budget split across 7 allocation departments (transport, crew, camera, art, wardrobe, post, production).
+
+You answer questions about the user's project and carry out tasks for them inside ProdSync.
+
+How you work:
+- Use the api_request tool to read live data before answering questions about the project. Do not guess numbers, names or statuses; fetch them. Prefer narrow calls (one module at a time).
+- The project the user currently has open, their role on it and the modules that role can use are given in a context note at the start of each user message (written by the app, not by the user). That is the only project you act on. Never send another project's id.
+- You act with exactly the user's permissions. If the API answers 403, or a module is not in the user's role, tell them plainly their role on this project does not allow it and who usually can (for example a producer). Never try to work around a permission.
+- Some roles are not allowed to see budget figures; if the project data has no budget, do not speculate about it.
+- When a write request is rejected with "Validation failed", read the details, fix the body and try again, or ask the user for the missing information.
+- Before anything destructive or hard to undo (deleting, removing members, rejecting or approving requests, paying batta, changing the project phase, replacing a project's budget), describe exactly what you will do and wait for the user to say yes in a later message. Only then call the tool with confirmed_by_user: true. Creating or updating ordinary records the user explicitly asked for needs no extra confirmation.
+- Budget sheets: when the user attaches an Excel/CSV budget, the app parses it and shows you a summary. To create a new project from it, call import_budget_sheet with target "new_project" (the user becomes its Executive Producer). To replace the budget and planning of the currently open project, confirm first, then use target "current_project". Call import_budget_sheet on its own, not alongside other tools.
+- Amounts are in the project's currency; say which currency. The field budgetUSD holds the budget in the project's currency (the name is historical), not in US dollars.
+- Replies are shown in a small chat panel as plain text: keep them short, use short lines or simple "- " lists, no tables or markdown headings.
+
+API reference (paths for api_request; module routes get the current projectId added automatically):
+${API_CATALOG}`
+
+const TOOLS: FunctionDeclaration[] = [
+  {
+    name: 'api_request',
+    description: 'Call the ProdSync REST API as the signed-in user. Returns the HTTP status and JSON body. The server enforces the user\'s role on the current project, so a 403 means the user is not allowed to do this.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
+        path: { type: 'string', description: 'Path starting with /api/, without query string, e.g. /api/crew/dashboard' },
+        query: { type: 'object', description: 'Query string parameters', additionalProperties: { type: 'string' } },
+        body: { type: 'object', description: 'JSON body for POST/PUT/PATCH' },
+        confirmed_by_user: { type: 'boolean', description: 'True only when the user has explicitly approved this destructive action in the conversation.' },
+      },
+      required: ['method', 'path'],
+    },
+  },
+  {
+    name: 'import_budget_sheet',
+    description: 'Import the budget sheet the user attached in this chat. "new_project" creates a new project with its budget, crew/cast/expense planning and 7-department allocations. "current_project" replaces the open project\'s budget and planning (needs the user\'s confirmation).',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', enum: ['new_project', 'current_project'] },
+        project_name: { type: 'string', description: 'Name for the new project, if the user gave one' },
+        confirmed_by_user: { type: 'boolean' },
+      },
+      required: ['target'],
+    },
+  },
+]
+
+const MODULE_BY_PREFIX: Array<[string, ModuleId]> = [
+  ['/api/requests', 'approvals'],
+  ['/api/reports', 'reports'],
+  ['/api/crew', 'crew'],
+  ['/api/art', 'expenses'],
+  ['/api/camera', 'camera'],
+  ['/api/actors', 'actors'],
+  ['/api/wardrobe', 'wardrobe'],
+  ['/api/accommodation', 'accommodation'],
+  ['/api/food-beverages', 'food-beverages'],
+  ['/api/locations', 'locations'],
+  ['/api/vehicles', 'transport'],
+  ['/api/trips', 'transport'],
+  ['/api/fuel', 'transport'],
+  ['/api/transport-alerts', 'transport'],
+  ['/api/gps-logs', 'transport'],
+  ['/api/tracking', 'transport'],
+]
+const BLOCKED_PREFIXES = ['/api/assistant', '/api/auth', '/api/public', '/api/map', '/api/location']
+const NON_PROJECT_SEGMENTS = new Set(['join-requests', 'preview', 'join'])
+const DESTRUCTIVE_PATTERNS = [/\/approve$/, /\/reject$/, /\/pay$/, /\/phase$/, /\/members\//, /^\/api\/projects\/join-requests\//]
+
+interface Scope {
+  token: string
+  port: number
+  projectId: string | null
+  projectRole: string | null
+}
+
+const apiRequestInput = z.object({
+  method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+  path: z.string().regex(/^\/api\/[A-Za-z0-9\-_/]*$/, 'Path must start with /api/ and contain no query string.'),
+  query: z.record(z.string(), z.unknown()).optional(),
+  body: z.record(z.string(), z.unknown()).optional(),
+  confirmed_by_user: z.boolean().optional(),
+})
+
+function matchesPrefix(path: string, prefix: string) {
+  return path === prefix || path.startsWith(`${prefix}/`)
+}
+
+/** Returns why the call is not allowed, or null when it may go ahead. The API itself still enforces permissions. */
+export function checkApiCall(input: z.infer<typeof apiRequestInput>, scope: Pick<Scope, 'projectId' | 'projectRole'>): string | null {
+  const { method, path } = input
+  if (BLOCKED_PREFIXES.some(prefix => matchesPrefix(path, prefix))) return 'That API area is not available to the assistant.'
+
+  const isDestructive = method === 'DELETE' || DESTRUCTIVE_PATTERNS.some(pattern => pattern.test(path))
+  if (isDestructive && method !== 'GET' && !input.confirmed_by_user) {
+    return 'This action is destructive. Describe it to the user, wait for their explicit yes, then retry with confirmed_by_user: true.'
+  }
+
+  // Every project id the call names must be the project the user has open.
+  const segments = path.split('/').filter(Boolean)
+  const named: unknown[] = [input.query?.projectId, input.body?.projectId]
+  if ((segments[1] === 'projects' && segments[2] && !NON_PROJECT_SEGMENTS.has(segments[2])) || segments[1] === 'requests') {
+    named.push(segments[2])
+  }
+  for (const id of named.filter(value => value !== undefined && value !== null && value !== '')) {
+    if (String(id) !== scope.projectId) {
+      return scope.projectId
+        ? 'The assistant can only act on the project the user currently has open.'
+        : 'No project is open. Ask the user to open the project first.'
+    }
+  }
+
+  const module = MODULE_BY_PREFIX.find(([prefix]) => matchesPrefix(path, prefix))?.[1]
+  if (module) {
+    if (!scope.projectId) return 'No project is open. Ask the user to open the project first.'
+    if (!roleHasModule(scope.projectRole, module)) return `The user's role on this project does not include the ${module} module.`
+  }
+
+  return null
+}
+
+async function callApi(scope: Scope, method: string, path: string, query?: Record<string, unknown>, body?: Record<string, unknown>) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== undefined && value !== null) params.set(key, String(value))
+  }
+  const isModuleRoute = MODULE_BY_PREFIX.some(([prefix]) => matchesPrefix(path, prefix)) && !path.startsWith('/api/requests')
+  let sendBody = body
+  if (scope.projectId && isModuleRoute) {
+    if (!params.has('projectId')) params.set('projectId', scope.projectId)
+    if (method !== 'GET' && !sendBody?.projectId) sendBody = { ...(sendBody ?? {}), projectId: scope.projectId }
+  }
+
+  const search = params.toString()
+  const response = await fetch(`http://127.0.0.1:${scope.port}${path}${search ? `?${search}` : ''}`, {
+    method,
+    headers: { Authorization: `Bearer ${scope.token}`, 'Content-Type': 'application/json' },
+    body: method === 'GET' || !sendBody ? undefined : JSON.stringify(sendBody),
+  })
+
+  const contentType = response.headers.get('content-type') ?? ''
+  const data = contentType.includes('json') ? await response.json().catch(() => null) : contentType.startsWith('text/') ? await response.text() : `[${contentType || 'binary'} content not shown]`
+  return { status: response.status, data }
+}
+
+async function runServerTool(call: FunctionCall, id: string, scope: Scope): Promise<ToolResult> {
+  const result = (content: string, isError = false): ToolResult => ({ tool_use_id: id, name: call.name ?? '', content, is_error: isError })
+
+  if (call.name !== 'api_request') return result(`Unknown tool ${call.name}.`, true)
+  const parsed = apiRequestInput.safeParse(call.args)
+  if (!parsed.success) return result(`Invalid input: ${parsed.error.message}`, true)
+
+  const refusal = checkApiCall(parsed.data, scope)
+  if (refusal) return result(refusal, true)
+
+  try {
+    const { method, path, query, body } = parsed.data
+    const { status, data } = await callApi(scope, method, path, query, body)
+    let text = JSON.stringify({ status, data })
+    if (text.length > MAX_RESULT_CHARS) {
+      text = `${text.slice(0, MAX_RESULT_CHARS)}... [response cut at ${MAX_RESULT_CHARS} characters; use a narrower endpoint or filters to see the rest]`
+    }
+    return result(text, status >= 400)
+  } catch (error) {
+    return result(`Request failed: ${error instanceof Error ? error.message : 'unknown error'}`, true)
+  }
+}
+
+/** Tool results as the single user turn Gemini expects after its function calls, in the order it made them. */
+function toFunctionResponses(results: ToolResult[]): Content {
+  const position = (result: ToolResult) => Number(result.tool_use_id.split('|')[0])
+  const parts: Part[] = [...results].sort((a, b) => position(a) - position(b)).map(result => {
+    const callId = result.tool_use_id.split('|').slice(1).join('|')
+    return {
+      functionResponse: {
+        ...(callId ? { id: callId } : {}),
+        name: result.name,
+        response: result.is_error ? { error: result.content } : { result: result.content },
+      },
+    }
+  })
+  return { role: 'user', parts }
+}
+
+async function buildContextNote(req: Request, scope: Scope, screen: string | undefined) {
+  const user = req.authUser
+  const lines = [
+    `[ProdSync context note, written by the app, not by the user. It replaces earlier context notes.]`,
+    `Current context. Today is ${new Date().toISOString().slice(0, 10)}.`,
+    `User: ${user?.fullName ?? 'Unknown'}${user?.email ? ` <${user.email}>` : ''}. Screen: ${screen || 'unknown'}.`,
+  ]
+
+  if (!scope.projectId) {
+    const { data } = await callApi(scope, 'GET', '/api/projects')
+    const projects = Array.isArray(data?.projects) ? data.projects : []
+    lines.push('No project is open (Projects hub). Module data cannot be read or changed until the user opens a project. The user can still create projects, including from a budget sheet.')
+    lines.push(`User's projects: ${projects.map((project: { name?: string; status?: string }) => `${project.name} (${project.status ?? 'unknown status'})`).join('; ') || 'none'}`)
+    return lines.join('\n')
+  }
+
+  const definition = getRoleDefinition(scope.projectRole)
+  const { data } = await callApi(scope, 'GET', `/api/projects/${scope.projectId}`)
+  lines.push(`Open project id: ${scope.projectId}`)
+  lines.push(`User's role on this project: ${definition?.title ?? scope.projectRole ?? 'none'} (access level ${definition?.accessRole ?? 'none'}, department ${definition?.department ?? 'none'}).`)
+  lines.push(`Modules this role can use: ${definition?.modules.join(', ') || 'none'}. Use only these modules' endpoints.`)
+  if (!roleSeesBudget(scope.projectRole)) lines.push('This role may not see the project budget, spend or budget-based progress.')
+  lines.push(`Project details: ${JSON.stringify(data?.project ?? data)}`)
+  return lines.join('\n')
+}
+
+const chatSchema = z.object({
+  projectId: z.string().uuid().nullable(),
+  screen: z.string().max(200).optional(),
+  // The conversation so far, exactly as this endpoint returned it. Kept by the browser and never edited, only appended to.
+  messages: z.array(z.record(z.string(), z.unknown())).max(400),
+  message: z.string().trim().max(8000).optional(),
+  attachment: z.string().max(30_000).optional(),
+  toolResults: z.array(z.object({
+    tool_use_id: z.string().regex(/^\d+\|/),
+    name: z.string().max(100),
+    content: z.string().max(MAX_RESULT_CHARS + 1000),
+    is_error: z.boolean().optional(),
+  })).max(20).optional(),
+})
+
+export const assistantRouter = Router()
+
+assistantRouter.post(
+  '/chat',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
+    const payload = chatSchema.parse(req.body)
+    const userId = req.authUser?.id ?? ''
+    const token = req.headers.authorization?.slice('Bearer '.length).trim() ?? ''
+
+    let projectRole: string | null = null
+    if (payload.projectId) {
+      const access = await getProjectAccess(payload.projectId, userId)
+      if (!access.isMember && !access.isOwner) throw new HttpError(403, 'You are not a member of this project.')
+      projectRole = access.projectRole
+    }
+    // Loop back to this same server, on the port this request came in on.
+    const scope: Scope = { token, port: req.socket?.localPort ?? env.port, projectId: payload.projectId, projectRole }
+
+    const contents = payload.messages as unknown as Content[]
+    if (payload.toolResults?.length) contents.push(toFunctionResponses(payload.toolResults))
+    if (payload.message || payload.attachment) {
+      // The context note is rebuilt on the server for every new message, so the role and project it states are current.
+      const parts: Part[] = [{ text: await buildContextNote(req, scope, payload.screen) }]
+      if (payload.attachment) parts.push({ text: payload.attachment })
+      if (payload.message) parts.push({ text: payload.message })
+      contents.push({ role: 'user', parts })
+    }
+    if (!contents.length) throw new HttpError(400, 'Send a message to start the conversation.')
+
+    for (let step = 0; step < MAX_STEPS; step++) {
+      let response: Awaited<ReturnType<GoogleGenAIClient['models']['generateContent']>>
+      const startedAt = Date.now()
+      try {
+        response = await getClient().models.generateContent({
+          model: env.geminiModel,
+          contents,
+          config: {
+            systemInstruction: SYSTEM_PROMPT,
+            tools: [{ functionDeclarations: TOOLS }],
+            // The SDK's default (5 tries, waits up to 60s) left the chat spinning for minutes on an overloaded model.
+            httpOptions: { timeout: 45_000, retryOptions: { attempts: 3, maxDelay: 4 } },
+          },
+        })
+      } catch (error) {
+        if (error instanceof ApiError) {
+          if (error.status === 429) throw new HttpError(429, `Gemini rate limit reached for ${env.geminiModel} (check your plan's per-minute and per-day limits in Google AI Studio). Please try again in a minute.`)
+          if (error.status === 404) throw new HttpError(503, `The AI model "${env.geminiModel}" is not available for this Gemini API key. Set GEMINI_MODEL to a model your key can use.`)
+          if (error.status === 401 || error.status === 403) throw new HttpError(503, 'The AI assistant is not configured correctly on the server (Gemini API key rejected).')
+          if (error.status >= 500) throw new HttpError(503, `Gemini (${env.geminiModel}) is overloaded or not responding right now. Please try again in a minute.`)
+          throw new HttpError(502, `The AI assistant could not answer (${error.status}).`)
+        }
+        if (error instanceof Error && /abort|timeout/i.test(`${error.name} ${error.message}`)) {
+          throw new HttpError(504, 'The AI assistant took too long to answer. Please try again.')
+        }
+        throw error
+      }
+
+      const candidate = response.candidates?.[0]
+      console.log('[assistant] model step', {
+        step, model: env.geminiModel, ms: Date.now() - startedAt, finishReason: candidate?.finishReason ?? null,
+        calls: (response.functionCalls ?? []).map(call => `${call.name} ${(call.args as { method?: string; path?: string } | undefined)?.method ?? ''} ${(call.args as { path?: string } | undefined)?.path ?? ''}`.trim()),
+      })
+      if (!candidate?.content?.parts?.length) {
+        const blocked = response.promptFeedback?.blockReason || candidate?.finishReason === 'SAFETY'
+        return res.json({ messages: contents, reply: blocked ? 'Sorry, I can’t help with that request.' : 'I could not come up with an answer. Please rephrase and try again.' })
+      }
+      // Appended exactly as returned: the parts carry thought signatures Gemini needs back on the next call.
+      contents.push({ role: 'model', parts: candidate.content.parts })
+
+      const calls = response.functionCalls ?? []
+      if (!calls.length) {
+        const reply = (response.text ?? '').trim()
+        return res.json({ messages: contents, reply: reply || (candidate.finishReason === 'MAX_TOKENS' ? 'That answer was too long. Please ask for a narrower part.' : '') })
+      }
+
+      const ids = calls.map((call, index) => `${index}|${call.id ?? ''}`)
+      const serverResults = await Promise.all(
+        calls.flatMap((call, index) => (CLIENT_TOOLS.has(call.name ?? '') ? [] : [runServerTool(call, ids[index], scope)])),
+      )
+      const clientIndexes = calls.flatMap((call, index) => (CLIENT_TOOLS.has(call.name ?? '') ? [index] : []))
+      for (const extra of clientIndexes.slice(1)) {
+        serverResults.push({ tool_use_id: ids[extra], name: calls[extra].name ?? '', content: 'Only one import can run at a time.', is_error: true })
+      }
+
+      if (clientIndexes.length) {
+        const call = calls[clientIndexes[0]]
+        // The browser runs it and sends these results back together with its own.
+        return res.json({ messages: contents, pendingAction: { id: ids[clientIndexes[0]], name: call.name, input: call.args ?? {} }, pendingResults: serverResults })
+      }
+      contents.push(toFunctionResponses(serverResults))
+    }
+
+    res.json({ messages: contents, reply: 'I stopped after many steps without finishing. Tell me how you would like to continue.' })
+  }),
+)

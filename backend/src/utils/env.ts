@@ -27,6 +27,8 @@ export const env = {
   supabaseServiceRoleKey: requireEnv('SUPABASE_SERVICE_ROLE_KEY'),
   clientOrigin: runtimeProcess.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
   redisUrl: normalizeRedisUrl(runtimeProcess.env.REDIS_URL),
+  geminiApiKey: runtimeProcess.env.GEMINI_API_KEY ?? '',
+  geminiModel: runtimeProcess.env.GEMINI_MODEL || 'gemini-3.5-flash',
   mapboxAccessToken: runtimeProcess.env.MAPBOX_TOKEN ?? runtimeProcess.env.MAPBOX_ACCESS_TOKEN ?? '',
   mapboxStyleUrl: runtimeProcess.env.MAPBOX_STYLE_URL ?? '',
   mapboxStaticStyleOwner: runtimeProcess.env.MAPBOX_STATIC_STYLE_OWNER ?? 'mapbox',
