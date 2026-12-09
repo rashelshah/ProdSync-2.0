@@ -19,6 +19,7 @@ import { locationsRouter } from './modules/locations/locations.routes'
 import { HttpError } from './utils/httpError'
 import { transportRouter } from './routes/transport.routes'
 import { publicRouter } from './routes/public.routes'
+import { assistantRouter } from './modules/assistant/assistant.routes'
 import { ZodError } from 'zod'
 
 function redactSensitive(value: unknown): unknown {
@@ -69,6 +70,8 @@ export function createApp() {
   const app = express()
 
   app.use(cors())
+  // Mounted before the global 1mb parser: the assistant receives the whole conversation history.
+  app.use('/api/assistant', express.json({ limit: '10mb' }), assistantRouter)
   app.use(express.json({ limit: '1mb' }))
   app.use(express.urlencoded({ extended: true }))
 
