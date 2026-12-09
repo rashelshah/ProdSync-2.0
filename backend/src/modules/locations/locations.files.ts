@@ -1,7 +1,5 @@
-import { randomUUID } from 'node:crypto'
-import * as fs from 'node:fs'
 import path from 'node:path'
-import { runtimeProcess } from '../../utils/runtime'
+import { removeFile, storeFile } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
 
 type UploadContext = 'media' | 'document'
@@ -121,39 +119,11 @@ export function validateUploadedFile(file: Express.Multer.File, context: UploadC
   }
 }
 
-function ensureUploadDirectory(segment: string) {
-  const directory = path.resolve(runtimeProcess.cwd(), 'uploads', 'locations', segment)
-  fs.mkdirSync(directory, { recursive: true })
-  return directory
+export async function saveUploadedFile(projectId: string, file: Express.Multer.File, segment: 'media' | 'documents') {
+  return storeFile(projectId, `locations/${segment}`, file)
 }
 
-export function saveUploadedFile(file: Express.Multer.File, segment: 'media' | 'documents') {
-  const extension = path.extname(file.originalname ?? '').toLowerCase()
-  const storedName = `${randomUUID()}${extension}`
-  const uploadDirectory = ensureUploadDirectory(segment)
-  const absolutePath = path.join(uploadDirectory, storedName)
-  const buffer = file.buffer
-  if (!buffer) {
-    throw new HttpError(400, 'Uploaded file buffer is unavailable.')
-  }
-  fs.writeFileSync(absolutePath, buffer)
-
-  const storagePath = `locations/${segment}/${storedName}`.replace(/\\/g, '/')
-  return {
-    storedName,
-    storagePath,
-    url: `/uploads/${storagePath}`,
-    absolutePath,
-  }
-}
-
-export function deleteStoredUpload(storagePath: string | null | undefined) {
-  if (!storagePath) return
-  const absolutePath = path.resolve(runtimeProcess.cwd(), 'uploads', storagePath)
-  if (fs.existsSync(absolutePath)) {
-    fs.unlinkSync(absolutePath)
-  }
-}
+export const deleteStoredUpload = removeFile
 
 function readUInt16(buffer: Uint8Array, offset: number, littleEndian: boolean) {
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)

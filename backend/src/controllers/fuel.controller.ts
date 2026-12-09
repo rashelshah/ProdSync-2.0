@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises'
 import type { Request, Response } from 'express'
 import { ZodError } from 'zod'
 import { fuelCreateBodySchema, fuelListQuerySchema, fuelOdometerOcrSchema, fuelReviewSchema } from '../models/transport.schemas'
@@ -77,16 +76,10 @@ export async function validateFuelOdometerController(req: Request, res: Response
     return res.status(400).json({ error: 'Odometer image is required.' })
   }
 
-  try {
-    const validation = await validateOdometerImage({
-      file: odometerImage,
-      manualOdometerKm: payload.manualOdometerKm ?? null,
-    })
+  const validation = await validateOdometerImage({
+    file: odometerImage,
+    manualOdometerKm: payload.manualOdometerKm ?? null,
+  })
 
-    res.json({ validation })
-  } finally {
-    if (odometerImage.path) {
-      await fs.unlink(odometerImage.path).catch(() => undefined)
-    }
-  }
+  res.json({ validation })
 }

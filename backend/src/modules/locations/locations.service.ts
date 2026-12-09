@@ -3,6 +3,7 @@ import { adminClient } from '../../config/supabaseClient'
 import { PaginatedResult } from '../../models/transport.types'
 import { bridgeApproval } from '../../services/approvalBridge.service'
 import { reverseGeocode } from '../../services/locationService'
+import { type FileUrls, signedFileUrls } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
 import { createPagination, rangeFromPagination, toPaginatedResult } from '../../utils/pagination'
 import {
@@ -126,9 +127,6 @@ function formatPermissionLabel(row: DbRow) {
     .join(' ')
 }
 
-function buildUploadUrl(storagePath: string | null) {
-  return storagePath ? `/uploads/${storagePath}` : ''
-}
 
 async function getUserNameMap(userIds: Array<string | null | undefined>) {
   const ids = [...new Set(userIds.filter((userId): userId is string => Boolean(userId)))]
@@ -412,7 +410,7 @@ function mapCommentRow(row: DbRow, userNames: Map<string, string>): LocationComm
   }
 }
 
-function mapMediaRow(row: DbRow, userNames: Map<string, string>): LocationMediaRecord {
+function mapMediaRow(row: DbRow, userNames: Map<string, string>, urls: FileUrls): LocationMediaRecord {
   const uploadedBy = asString(row.uploaded_by)
   return {
     id: String(row.id ?? ''),
@@ -420,7 +418,7 @@ function mapMediaRow(row: DbRow, userNames: Map<string, string>): LocationMediaR
     mediaKind: (asString(row.media_kind) ?? 'image') as LocationMediaRecord['mediaKind'],
     originalName: asString(row.original_name) ?? '',
     storedName: asString(row.stored_name) ?? '',
-    url: buildUploadUrl(asString(row.storage_path)),
+    url: urls.get(asString(row.storage_path) ?? '') ?? '',
     mimeType: asString(row.mime_type) ?? '',
     fileExt: asString(row.file_ext) ?? '',
     fileSizeBytes: Number(row.file_size_bytes ?? 0),
@@ -433,7 +431,7 @@ function mapMediaRow(row: DbRow, userNames: Map<string, string>): LocationMediaR
   }
 }
 
-function mapDocumentRow(row: DbRow, userNames: Map<string, string>): LocationDocumentRecord {
+function mapDocumentRow(row: DbRow, userNames: Map<string, string>, urls: FileUrls): LocationDocumentRecord {
   const uploadedBy = asString(row.uploaded_by)
   return {
     id: String(row.id ?? ''),
@@ -442,7 +440,7 @@ function mapDocumentRow(row: DbRow, userNames: Map<string, string>): LocationDoc
     category: asString(row.document_category) ?? 'other',
     originalName: asString(row.original_name) ?? '',
     storedName: asString(row.stored_name) ?? '',
-    url: buildUploadUrl(asString(row.storage_path)),
+    url: urls.get(asString(row.storage_path) ?? '') ?? '',
     mimeType: asString(row.mime_type) ?? '',
     fileExt: asString(row.file_ext) ?? '',
     fileSizeBytes: Number(row.file_size_bytes ?? 0),
@@ -996,7 +994,7 @@ export async function deleteLocation(projectId: string, locationId: string, acto
   if (documentRows.error) throw documentRows.error
 
   for (const row of ([...(mediaRows.data ?? []), ...(documentRows.data ?? [])] as DbRow[])) {
-    deleteStoredUpload(asString(row.storage_path))
+    await deleteStoredUpload(asString(row.storage_path))
   }
 
   await logLocationAudit({
@@ -1037,13 +1035,14 @@ export async function listLocationMedia(projectId: string, locationId: string, p
 
   const rows = ((data ?? []) as DbRow[]).filter(row => isScopeVisibleToUser(asString(row.uploaded_by), scope))
   const userNames = await getUserNameMap(rows.map(row => asString(row.uploaded_by)))
-  return toPaginatedResult(rows.map(row => mapMediaRow(row, userNames)), rows.length, pagination)
+  const urls = await signedFileUrls(rows.map(row => asString(row.storage_path)))
+  return toPaginatedResult(rows.map(row => mapMediaRow(row, userNames, urls)), rows.length, pagination)
 }
 
 export async function uploadLocationMedia(projectId: string, locationId: string, input: LocationMediaUploadInput, actorUserId: string | null, file: Express.Multer.File) {
   const location = await ensureLocation(projectId, locationId)
   const { extension, signatureKind } = validateUploadedFile(file, 'media')
-  const saved = saveUploadedFile(file, 'media')
+  const saved = await saveUploadedFile(projectId, file, 'media')
   const extractedGeo = extractGeoCoordinates(file)
   const latitude = input.latitude ?? extractedGeo?.latitude ?? null
   const longitude = input.longitude ?? extractedGeo?.longitude ?? null
@@ -1076,7 +1075,7 @@ export async function uploadLocationMedia(projectId: string, locationId: string,
     .single()
 
   if (error) {
-    deleteStoredUpload(saved.storagePath)
+    await deleteStoredUpload(saved.storagePath)
     throw error
   }
 
@@ -1118,7 +1117,7 @@ export async function deleteLocationMedia(projectId: string, locationId: string,
   if (error) throw error
   if (!data) throw new HttpError(404, 'Media item not found.')
 
-  deleteStoredUpload(asString((data as DbRow).storage_path))
+  await deleteStoredUpload(asString((data as DbRow).storage_path))
   await logLocationAudit({
     projectId,
     locationId,
@@ -1168,13 +1167,14 @@ export async function listLocationDocuments(projectId: string, locationId: strin
 
   const rows = ((data ?? []) as DbRow[]).filter(row => isScopeVisibleToUser(asString(row.uploaded_by), scope))
   const userNames = await getUserNameMap(rows.map(row => asString(row.uploaded_by)))
-  return toPaginatedResult(rows.map(row => mapDocumentRow(row, userNames)), rows.length, pagination)
+  const urls = await signedFileUrls(rows.map(row => asString(row.storage_path)))
+  return toPaginatedResult(rows.map(row => mapDocumentRow(row, userNames, urls)), rows.length, pagination)
 }
 
 export async function uploadLocationDocument(projectId: string, locationId: string, input: LocationDocumentUploadInput, actorUserId: string | null, file: Express.Multer.File) {
   const location = await ensureLocation(projectId, locationId)
   const { extension, signatureKind } = validateUploadedFile(file, 'document')
-  const saved = saveUploadedFile(file, 'documents')
+  const saved = await saveUploadedFile(projectId, file, 'documents')
 
   let linkedPermission: DbRow | null = null
   if (input.permissionId) {
@@ -1187,12 +1187,12 @@ export async function uploadLocationDocument(projectId: string, locationId: stri
       .maybeSingle()
 
     if (permissionError) {
-      deleteStoredUpload(saved.storagePath)
+      await deleteStoredUpload(saved.storagePath)
       throw permissionError
     }
 
     if (!permissionData) {
-      deleteStoredUpload(saved.storagePath)
+      await deleteStoredUpload(saved.storagePath)
       throw new HttpError(404, 'Permission entry not found.')
     }
 
@@ -1229,7 +1229,7 @@ export async function uploadLocationDocument(projectId: string, locationId: stri
     .single()
 
   if (error) {
-    deleteStoredUpload(saved.storagePath)
+    await deleteStoredUpload(saved.storagePath)
     throw error
   }
 
@@ -1271,7 +1271,7 @@ export async function deleteLocationDocument(projectId: string, locationId: stri
   if (error) throw error
   if (!data) throw new HttpError(404, 'Document not found.')
 
-  deleteStoredUpload(asString((data as DbRow).storage_path))
+  await deleteStoredUpload(asString((data as DbRow).storage_path))
   await logLocationAudit({
     projectId,
     locationId,
@@ -1855,6 +1855,7 @@ export async function getLocationsReports(projectId: string): Promise<LocationRe
   const timelineRows = (timelineResult.data ?? []) as DbRow[]
   const mediaRows = (mediaResult.data ?? []) as DbRow[]
   const documentRows = (documentsResult.data ?? []) as DbRow[]
+  const urls = await signedFileUrls([...mediaRows, ...documentRows].map(row => asString(row.storage_path)))
   const userNames = await getUserNameMap([
     ...timelineRows.map(row => asString(row.created_by)),
     ...mediaRows.map(row => asString(row.uploaded_by)),
@@ -1890,8 +1891,8 @@ export async function getLocationsReports(projectId: string): Promise<LocationRe
     uploadActivity: {
       mediaCount: Number(mediaResult.count ?? mediaRows.length),
       documentCount: Number(documentsResult.count ?? documentRows.length),
-      recentMedia: mediaRows.map(row => mapMediaRow(row, userNames)),
-      recentDocuments: documentRows.map(row => mapDocumentRow(row, userNames)),
+      recentMedia: mediaRows.map(row => mapMediaRow(row, userNames, urls)),
+      recentDocuments: documentRows.map(row => mapDocumentRow(row, userNames, urls)),
     },
   }
 }

@@ -97,6 +97,8 @@ export interface FuelLogRecord {
   auditStatus: FuelAuditStatus
   notes: string | null
   receiptFilePath: string | null
+  receiptUrl: string | null
+  odometerUrl: string | null
   odometerImagePath: string | null
   reviewedBy: string | null
   reviewedAt: string | null
