@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
+import { canViewBudget } from '@/features/auth/role-capabilities'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { transportService } from '@/services/transport.service'
 import { crewService } from '@/services/crew.service'
@@ -12,6 +14,7 @@ import { mapCrewKpis } from '@/services/adapters/crew.adapter'
 
 export function useDashboardData() {
   const { activeProjectId, isLoadingProjectContext, isErrorProjectContext } = useResolvedProjectContext()
+  const canSeeBudget = canViewBudget(useProjectUser())
 
   const tripsQ = useQuery({
     queryKey: ['trips', activeProjectId],
@@ -59,7 +62,8 @@ export function useDashboardData() {
     queryKey: ['report-summary', activeProjectId],
     queryFn: () => import('@/services/reports.service').then(m => m.reportsService.getSummary(activeProjectId!)),
     staleTime: 60_000,
-    enabled: Boolean(activeProjectId),
+    // Refused for everyone else; asking would put the whole dashboard into its error state.
+    enabled: Boolean(activeProjectId) && canSeeBudget,
   })
   const locationsDashboardQ = useQuery({
     queryKey: ['locations-dashboard', activeProjectId],
@@ -88,6 +92,7 @@ export function useDashboardData() {
 
   return {
     isLoading: isLoadingProjectContext || tripsQ.isLoading || crewQ.isLoading || fuelQ.isLoading || approvalsQ.isLoading || alertsQ.isLoading || activityQ.isLoading || reportQ.isLoading || locationsDashboardQ.isLoading,
+    canSeeBudget,
     isError: isErrorProjectContext || tripsQ.isError || crewQ.isError || fuelQ.isError || approvalsQ.isError || alertsQ.isError || activityQ.isError || reportQ.isError || locationsDashboardQ.isError,
     kpis,
     transportKpis,

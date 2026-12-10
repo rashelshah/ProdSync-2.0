@@ -8,9 +8,10 @@ export interface MissionControlMobileProps {
   alerts: AlertItem[]
   events: ActivityEvent[]
   activeProject: ProjectRecord | null
+  canSeeBudget: boolean
 }
 
-export function MissionControlMobile({ kpis, pendingApprovals, alerts, events, activeProject }: MissionControlMobileProps) {
+export function MissionControlMobile({ kpis, pendingApprovals, alerts, events, activeProject, canSeeBudget }: MissionControlMobileProps) {
   const activeProductionHero = (
     <div className="rounded-[24px] bg-white dark:bg-[#1a1c1e] border border-zinc-200 dark:border-white/5 p-5 relative overflow-hidden shadow-sm">
       <div className="flex justify-between items-start mb-4 relative z-10">
@@ -65,6 +66,7 @@ export function MissionControlMobile({ kpis, pendingApprovals, alerts, events, a
         <h3 className="text-[13px] font-bold tracking-tight text-zinc-900 dark:text-white">Key Metrics</h3>
       </div>
       <div className="grid grid-cols-2 gap-3">
+        {canSeeBudget && <>
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl shadow-md min-w-0 flex flex-col justify-between">
           <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">Budget vs Actual</span>
           <div className="font-headline font-extrabold text-zinc-900 dark:text-white mt-1 whitespace-nowrap w-full tracking-tighter" style={getDynamicStyle(budgetActualStr)}>{budgetActualStr}</div>
@@ -77,6 +79,7 @@ export function MissionControlMobile({ kpis, pendingApprovals, alerts, events, a
           <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">Cash Flow</span>
           <div className="font-headline font-extrabold text-zinc-900 dark:text-white mt-1 whitespace-nowrap w-full tracking-tighter" style={getDynamicStyle(cashFlowStr)}>{cashFlowStr}</div>
         </div>
+        </>}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl shadow-md min-w-0 flex flex-col justify-between">
           <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">OT Cost Today</span>
           <div className="font-headline font-extrabold text-zinc-900 dark:text-white mt-1 whitespace-nowrap w-full tracking-tighter" style={getDynamicStyle(otCostStr)}>{otCostStr}</div>

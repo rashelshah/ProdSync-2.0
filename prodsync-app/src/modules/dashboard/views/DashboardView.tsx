@@ -8,7 +8,7 @@ import { useResolvedProjectContext } from '@/features/projects/useResolvedProjec
 import { formatProjectPhase, useProjectWorkflow } from '@/features/workflow/projectWorkflow'
 import { normalizeCrewPlanningDepartments, summarizeCrewPlanningDepartments } from '@/modules/projects/planningTemplates'
 import { projectsService } from '@/services/projects.service'
-import { formatCurrency, formatDate } from '@/utils'
+import { cn, formatCurrency, formatDate } from '@/utils'
 import { MissionControlMobile } from '../components/mission_control_mobile'
 
 export function DashboardView() {
@@ -21,6 +21,7 @@ export function DashboardView() {
     alerts,
     events,
     locationsDashboard,
+    canSeeBudget,
   } = useDashboardData()
 
   const { activeProject, activeProjectId } = useResolvedProjectContext()
@@ -29,7 +30,7 @@ export function DashboardView() {
   const planningQ = useQuery({
     queryKey: ['project-planning', activeProjectId],
     queryFn: () => projectsService.getProjectPlanning(activeProjectId!),
-    enabled: Boolean(activeProjectId),
+    enabled: Boolean(activeProjectId) && canSeeBudget,
     staleTime: 20_000,
   })
 
@@ -51,7 +52,8 @@ export function DashboardView() {
   const crewPlanning = getPlanningPayload('crew_planning')
   const castPlanning = getPlanningPayload('cast_planning')
   const expensePlanning = getPlanningPayload('expense_planning')
-  const isPlanningPhase = !activeProject || activeProject.projectPhase === 'planning'
+  // The planning view is the budget estimate; without budget access, show the operational dashboard instead.
+  const isPlanningPhase = canSeeBudget && (!activeProject || activeProject.projectPhase === 'planning')
 
   if (isPlanningPhase) {
     const crewSummary = summarizeCrewPlanningDepartments(normalizeCrewPlanningDepartments(crewPlanning))
@@ -119,6 +121,7 @@ export function DashboardView() {
       {/* ── Mobile ── */}
       <div className="block md:hidden">
         <MissionControlMobile
+          canSeeBudget={canSeeBudget}
           kpis={kpis}
           deptSnapshots={deptSnapshots}
           pendingApprovals={pendingApprovals}
@@ -167,7 +170,7 @@ export function DashboardView() {
 
 
         <section className="grid gap-4 md:grid-cols-3">
-          {quickActions.slice(0, 3).map(action => (
+          {quickActions.filter(action => canSeeBudget || (action.path !== '/reports' && !/budget|planning/.test(action.id))).slice(0, 3).map(action => (
             <button
               key={action.id}
               type="button"
@@ -181,10 +184,12 @@ export function DashboardView() {
         </section>
 
         {/* KPI Cards */}
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6">
+        <section className={cn('grid grid-cols-1 gap-4 sm:grid-cols-2', canSeeBudget ? 'xl:grid-cols-6' : 'xl:grid-cols-3')}>
+          {canSeeBudget && <>
           <KpiCard label="Budget vs Actual" value={formatCurrency(kpis.budgetActualUSD)} subLabel={kpis.budgetTotalUSD > 0 ? `${kpis.budgetPercent}% of total` : 'No financial snapshots yet'} />
           <KpiCard label="Today's Spend" value={formatCurrency(kpis.todaySpendUSD)} subLabel="Awaiting live transactions" accentColor="#f97316" />
           <KpiCard label="Cash Flow" value={formatCurrency(kpis.cashFlowUSD)} subLabel="Awaiting treasury sync" accentColor="#18181b" />
+          </>}
           <KpiCard label="OT Cost Today" value={formatCurrency(kpis.otCostTodayUSD)} subLabel={kpis.otCostTodayUSD > 0 ? 'Derived from OT groups' : 'No overtime records yet'} />
           <KpiCard label="Active Crew" value={String(kpis.activeCrew)} subLabel="Driven by attendance logs" />
           <KpiCard label="Pending Approvals" value={String(pendingApprovals.length)} subLabel="Driven by approval requests" />

@@ -13,7 +13,7 @@ import { getProjectProgressSnapshot } from '../../services/reportService'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
 import { buildDefaultCrewTemplatePayload, buildDefaultExpenseTemplatePayload, PLANNING_TEMPLATE_SEED_VERSION } from './expenseTemplate.registry'
-import { getRoleDefinition, hasModule, requireModule, resolveProjectRole, roleSeesBudget } from '../../utils/projectRoles'
+import { getRoleDefinition, hasModule, requireBudgetAccess, requireModule, resolveProjectRole, roleSeesBudget } from '../../utils/projectRoles'
 
 export const projectsRouter = Router()
 
@@ -596,10 +596,9 @@ projectsRouter.get(
       throw new HttpError(404, 'Invalid or expired project code / link')
     }
 
-    const [{ data: departmentRows }, { data: crewCountRows }, progress] = await Promise.all([
+    const [{ data: departmentRows }, { data: crewCountRows }] = await Promise.all([
       adminClient.from('project_departments').select('department').eq('project_id', projectRow.id).eq('enabled', true),
       adminClient.from('project_summary').select('active_crew_count').eq('project_id', projectRow.id),
-      getProjectProgressSnapshot(projectRow.id),
     ])
 
     const departments = (departmentRows ?? []).map(row => row.department)
@@ -615,7 +614,7 @@ projectsRouter.get(
         endDate: projectRow.end_date ?? '',
         enabledDepartments: departments,
         activeCrew,
-        progressPercent: progress.progress,
+        progressPercent: 0, // spend ÷ budget: not for people who are not on the project
       }
     })
   }),
@@ -650,7 +649,7 @@ projectsRouter.post(
     // Check membership explicitly (though DB unique constraint also prevents it)
     if (access.isMember || access.isOwner) {
       const project = await getProjectPayload(projectId)
-      return res.json({ project })
+      return res.json({ project: project && !roleSeesBudget(access.projectRole) ? withoutBudget(project) : project })
     }
 
     const dbRole = frontendRoleToDbRole[payload.roleRequested as FrontendProjectRole]
@@ -918,7 +917,7 @@ projectsRouter.patch(
       data: { type: 'project_phase_changed', projectPhase: payload.projectPhase },
     })
 
-    res.json({ project, history })
+    res.json({ project: project && !roleSeesBudget(access.projectRole) ? withoutBudget(project) : project, history })
   }),
 )
 
@@ -972,7 +971,7 @@ projectsRouter.get(
   '/:projectId/budget-allocation',
   authMiddleware,
   projectAccessMiddleware,
-  requireModule('settings'),
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const projectId = String(req.params.projectId ?? '')
     const allocations = await listBudgetAllocations(projectId)
@@ -984,6 +983,7 @@ projectsRouter.post(
   '/:projectId/budget-allocation',
   authMiddleware,
   projectAccessMiddleware,
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const projectId = String(req.params.projectId ?? '')
     const userId = req.authUser?.id
@@ -1141,7 +1141,7 @@ projectsRouter.get(
   '/:projectId/planning',
   authMiddleware,
   projectAccessMiddleware,
-  requireModule('settings'),
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const projectId = String(req.params.projectId ?? '')
     const [project, planning] = await Promise.all([
@@ -1163,6 +1163,7 @@ projectsRouter.put(
   '/:projectId/planning',
   authMiddleware,
   projectAccessMiddleware,
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const projectId = String(req.params.projectId ?? '')
     const userId = req.authUser?.id
@@ -1475,7 +1476,8 @@ projectsRouter.put(
           director_name: payload.director?.trim() || null,
           language: payload.language?.trim() || null,
           description: payload.description?.trim() || null,
-          budget: payload.budgetUSD,
+          // A role that cannot see the budget sends 0 for it: never let that overwrite the real figure.
+          ...(roleSeesBudget(access.projectRole) ? { budget: payload.budgetUSD } : {}),
           currency_code: payload.currency,
           start_date: payload.startDate || null,
           end_date: payload.endDate || null,
@@ -1534,7 +1536,7 @@ projectsRouter.put(
       data: { type: 'project_progress_updated' },
     })
 
-    res.json({ project })
+    res.json({ project: project && !roleSeesBudget(access.projectRole) ? withoutBudget(project) : project })
   }),
 )
 

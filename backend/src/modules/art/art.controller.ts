@@ -161,7 +161,7 @@ export async function updateArtSetController(req: Request, res: Response) {
 
 export async function getArtBudgetController(req: Request, res: Response) {
   if (!canViewArtBudget(req)) {
-    throw new HttpError(403, 'Budget visibility is limited to the Art Director and production leadership.')
+    throw new HttpError(403, 'Only the Executive Producer and Line Producer can see the project budget.')
   }
 
   const query = artProjectQuerySchema.parse(req.query)
@@ -175,6 +175,6 @@ export async function getArtAlertsController(req: Request, res: Response) {
   }
 
   const query = artProjectQuerySchema.parse(req.query)
-  const alerts = await listArtAlerts(query.projectId)
+  const alerts = await listArtAlerts(query.projectId, canViewArtBudget(req))
   res.json({ alerts })
 }
