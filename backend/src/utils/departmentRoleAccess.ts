@@ -1,5 +1,5 @@
 import type { Request } from 'express'
-import { hasModule } from './projectRoles'
+import { hasModule, roleSeesBudget } from './projectRoles'
 
 function normalize(value?: string | null) {
   return value?.trim().toUpperCase().replace(/[\s-]+/g, '_') ?? null
@@ -96,11 +96,7 @@ export function canManageArtSets(req: Request) {
 }
 
 export function canViewArtBudget(req: Request) {
-  return Boolean(
-    isProducerRequest(req)
-      || projectRole(req) === 'ART_DIRECTOR'
-      || (department(req) === 'ART' && membershipRole(req) === 'HOD'),
-  )
+  return roleSeesBudget(req.projectAccess?.projectRole)
 }
 
 export function canAccessWardrobeModule(req: Request) {

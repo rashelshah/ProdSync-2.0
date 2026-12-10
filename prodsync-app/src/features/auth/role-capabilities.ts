@@ -101,8 +101,13 @@ export function canManageArtSets(user: UserLike) {
   return canAccessArtWorkspace(user)
 }
 
+/** Money at project level is for the Executive Producer and Line Producer only. The API enforces it; this hides the UI. */
+export function canViewBudget(user: UserLike) {
+  return user?.role === 'EP' || user?.role === 'LineProducer'
+}
+
 export function canViewArtBudget(user: UserLike) {
-  return isProducerUser(user) || isArtDirector(user)
+  return canViewBudget(user)
 }
 
 export function canApproveArtExpense(user: UserLike) {

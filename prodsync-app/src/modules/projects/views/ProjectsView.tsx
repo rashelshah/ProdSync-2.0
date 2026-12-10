@@ -259,7 +259,7 @@ export function ProjectsView() {
                     badgeClass={statusTone[project.status]}
                     membershipLabel={isOwner ? 'Owner' : projectUser?.projectRoleTitle}
                     onOpen={() => openProject(project.id)}
-                    onPlanning={isOwner || canManageProjectWorkflowClient(projectUser) ? () => openPlanning(project.id) : undefined}
+                    onPlanning={!project.budgetHidden && (isOwner || canManageProjectWorkflowClient(projectUser)) ? () => openPlanning(project.id) : undefined}
                     onDelete={isOwner ? () => setDeleteProjectTarget(project) : undefined}
                     openLabel="Enter Workspace"
                   />

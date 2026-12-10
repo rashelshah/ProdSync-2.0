@@ -11,20 +11,20 @@ const DEPARTMENTS = ['transport', 'camera', 'crew', 'expenses', 'actors', 'wardr
 const EXPECTED = {
   executive_producer: ALL,
   line_producer: ALL,
-  production_manager: ALL,
+  production_manager: ALL.filter(module => module !== 'reports'),
   production_coordinator: ['transport', 'accommodation', 'food-beverages'],
-  first_ad: DEPARTMENTS, // every department, none of the screens that show the budget
-  dop: ['camera', 'crew', 'food-beverages', 'locations', 'reports'],
+  first_ad: DEPARTMENTS,
+  dop: ['camera', 'crew', 'food-beverages', 'locations'],
   first_ac: DEPARTMENTS,
   camera_operator: ['camera', 'crew'],
   data_wrangler: ['camera', 'crew'],
-  art_director: ['expenses', 'crew', 'food-beverages', 'locations', 'reports'],
+  art_director: ['expenses', 'crew', 'food-beverages', 'locations'],
   art_assistant: ['expenses', 'crew'],
-  transport_captain: ['transport', 'food-beverages', 'locations', 'reports'],
+  transport_captain: ['transport', 'food-beverages', 'locations'],
   driver: ['transport', 'crew'],
-  editor: ['camera', 'crew', 'food-beverages', 'locations', 'reports'],
+  editor: ['camera', 'crew', 'food-beverages', 'locations'],
   colorist: ['camera', 'crew'],
-  costume_supervisor: ['wardrobe', 'crew', 'food-beverages', 'locations', 'reports'],
+  costume_supervisor: ['wardrobe', 'crew', 'food-beverages', 'locations'],
   wardrobe_stylist: ['wardrobe', 'crew'],
   actor_coordinator: ['actors', 'accommodation', 'crew', 'food-beverages', 'locations'],
   junior_artist_coordinator: ['actors', 'accommodation', 'crew'],
@@ -48,7 +48,6 @@ const SCREENS = {
   locations: p => [`/api/locations?projectId=${p}`, `/api/locations/dashboard?projectId=${p}`],
   approvals: p => [`/api/requests/${p}`, `/api/requests/${p}/history`, `/api/requests/${p}/kpis`],
   reports: p => ['summary', 'departments', 'burn-chart'].map(name => `/api/reports/${name}?projectId=${p}`),
-  settings: p => [`/api/projects/${p}/planning`, `/api/projects/${p}/budget-allocation`],
 }
 
 const user = id => ({ id, email: `${id}@test.dev`, full_name: id })
@@ -180,20 +179,63 @@ test('the account carries no role', async () => {
   assert.deepEqual(Object.keys(body.user).filter(key => /role|department/i.test(key)), [])
 })
 
-test('1st AD sees every department but never the project budget; the producer still does', async () => {
-  const listed = async as => (await membershipOf(as, A)).project
-  const single = async as => (await call(as, `/api/projects/${A}`)).body.project
-  const progress = async as => (await call(as, `/api/projects/${A}/progress`)).body
+// The budget is for these two roles only. Everyone else gets nothing about it, from any route.
+const BUDGET_ROLES = ['executive_producer', 'line_producer']
 
-  for (const view of [await listed('first_ad'), await single('first_ad')]) {
-    assert.deepEqual([view.budgetUSD, view.spentAmount, view.progressPercent, view.isOverBudget, view.budgetHidden], [0, 0, 0, false, true])
-  }
-  assert.deepEqual(await progress('first_ad'), { progress: 0, spent: 0, budget: 0, isOverBudget: false, overBudgetAmount: 0, budgetHidden: true })
-  assert.doesNotMatch(JSON.stringify([await listed('first_ad'), await single('first_ad'), await progress('first_ad')]), /750000/)
+const budgetRoutes = p => [
+  `/api/projects/${p}/planning`,
+  `/api/projects/${p}/budget-allocation`,
+  `/api/art/budget?projectId=${p}`,
+  ...['summary', 'departments', 'burn-chart', 'alerts', 'export'].map(name => `/api/reports/${name}?projectId=${p}`),
+]
 
-  for (const viewer of ['executive_producer', 'first_ac', 'crew_member']) {
-    assert.equal((await single(viewer)).budgetUSD, 750000, `${viewer} is not a budget-hidden role`)
-    assert.equal((await single(viewer)).budgetHidden, undefined)
-  }
-  assert.equal((await progress('executive_producer')).budget, 750000)
+for (const role of roles) {
+  const allowed = BUDGET_ROLES.includes(role)
+  test(`${role} ${allowed ? 'sees' : 'never sees'} the budget`, async () => {
+    const listed = (await membershipOf(role, A)).project
+    const single = (await call(role, `/api/projects/${A}`)).body.project
+    const progress = (await call(role, `/api/projects/${A}/progress`)).body
+
+    if (allowed) {
+      assert.deepEqual([listed.budgetUSD, single.budgetUSD, progress.budget], [750000, 750000, 750000])
+      assert.equal(single.budgetHidden, undefined)
+    } else {
+      for (const view of [listed, single]) {
+        assert.deepEqual([view.budgetUSD, view.spentAmount, view.progressPercent, view.isOverBudget, view.budgetHidden], [0, 0, 0, false, true])
+      }
+      assert.deepEqual(progress, { progress: 0, spent: 0, budget: 0, isOverBudget: false, overBudgetAmount: 0, budgetHidden: true })
+      const joined = await call(role, '/api/projects/join', 'POST', { codeOrToken: 'CODE1', roleRequested: 'Driver' })
+      assert.equal(joined.body.project.budgetUSD, 0)
+    }
+
+    for (const url of budgetRoutes(A)) {
+      const { status } = await call(role, url)
+      if (allowed) assert.notEqual(status, 403, `${role} should open ${url}`)
+      else assert.equal(status, 403, `${role} must not open ${url}`)
+    }
+
+    if (!allowed) {
+      const section = { sectionType: 'expense_planning', payload: {}, isCompleted: false, isSkipped: false }
+      assert.equal((await call(role, `/api/projects/${A}/planning`, 'PUT', section)).status, 403)
+      assert.equal((await call(role, `/api/projects/${A}/budget-allocation`, 'POST', { allocations: [] })).status, 403)
+    }
+  })
+}
+
+test('a Production Manager can save project settings without touching the budget', async () => {
+  const saved = await call('production_manager', `/api/projects/${A}`, 'PUT', {
+    name: 'Renamed by the PM', location: 'Chennai', status: 'shooting', projectPhase: 'production',
+    budgetUSD: 0, // what a screen that cannot show the budget would send
+    currency: 'INR', activeCrew: 0, startDate: '', endDate: '', enabledDepartments: ['production'], otRulesLabel: 'x',
+  })
+  assert.equal(saved.status, 200)
+  assert.deepEqual([saved.body.project.budgetUSD, saved.body.project.budgetHidden], [0, true])
+  const stored = db.projects.find(item => item.id === A)
+  assert.deepEqual([stored.name, stored.budget], ['Renamed by the PM', 750000])
+})
+
+test('the invite preview shows no budget-derived progress', async () => {
+  const { body } = await call('outsider', '/api/projects/preview/CODE1')
+  assert.equal(body.project.progressPercent, 0)
+  assert.equal(body.project.budgetUSD, undefined)
 })

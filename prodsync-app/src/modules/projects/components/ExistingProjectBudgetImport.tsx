@@ -4,7 +4,7 @@ import { FileSpreadsheet } from 'lucide-react'
 import { invalidateProjectData } from '@/context/project-sync'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useProjectUser } from '@/features/projects/useProjectUser'
-import { canManageProjectWorkflowClient } from '@/features/workflow/projectWorkflow'
+import { canViewBudget } from '@/features/auth/role-capabilities'
 import { ExcelBudgetImportModal } from '@/modules/projects/components/ExcelBudgetImportModal'
 import type { ProjectRecord } from '@/types'
 
@@ -18,14 +18,14 @@ interface Props {
   className?: string
 }
 
-/** "Import Excel / CSV" button for a project the user is already inside. Producers/owners only (the API enforces it too). */
+/** "Import Excel / CSV" button for a project the user is already inside. Executive/Line Producer only (the API enforces it too). */
 export function ExistingProjectBudgetImport({ project, onImported, onOpenChange, className }: Props) {
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
   const user = useAuthStore(state => state.user)
   const projectUser = useProjectUser()
 
-  if (!(canManageProjectWorkflowClient(projectUser) || project.ownerId === user?.id)) return null
+  if (!(canViewBudget(projectUser) || project.ownerId === user?.id)) return null
 
   const setOpenState = (next: boolean) => {
     setOpen(next)

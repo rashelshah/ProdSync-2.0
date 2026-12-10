@@ -6,6 +6,7 @@ import { Surface } from '@/components/shared/Surface'
 import { useProject } from '@/context/ProjectContext'
 import { invalidateProjectData } from '@/context/project-sync'
 import { useProjectUser } from '@/features/projects/useProjectUser'
+import { canViewBudget } from '@/features/auth/role-capabilities'
 import { canManageProjectWorkflowClient } from '@/features/workflow/projectWorkflow'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
 import { ExistingProjectBudgetImport } from '@/modules/projects/components/ExistingProjectBudgetImport'
@@ -45,7 +46,9 @@ export function SettingsView() {
   const tabButtonRefs = useRef<Partial<Record<SettingsTabId, HTMLButtonElement | null>>>({})
 
   const rawTab = searchParams.get('tab')
-  const activeTab: SettingsTabId = isValidSettingsTab(rawTab) ? rawTab : 'general'
+  const canSeeBudget = canViewBudget(user)
+  const tabs = SETTINGS_TABS.filter(tab => tab.id !== 'budget' || canSeeBudget)
+  const activeTab: SettingsTabId = isValidSettingsTab(rawTab) && tabs.some(tab => tab.id === rawTab) ? rawTab : 'general'
 
   function handleTabChange(nextTab: SettingsTabId) {
     setSearchParams(
@@ -66,18 +69,18 @@ export function SettingsView() {
     let targetIndex: number | null = null
 
     if (event.key === 'ArrowRight') {
-      targetIndex = (currentIndex + 1) % SETTINGS_TABS.length
+      targetIndex = (currentIndex + 1) % tabs.length
     } else if (event.key === 'ArrowLeft') {
-      targetIndex = (currentIndex - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length
+      targetIndex = (currentIndex - 1 + tabs.length) % tabs.length
     } else if (event.key === 'Home') {
       targetIndex = 0
     } else if (event.key === 'End') {
-      targetIndex = SETTINGS_TABS.length - 1
+      targetIndex = tabs.length - 1
     }
 
     if (targetIndex === null) return
     event.preventDefault()
-    const targetTab = SETTINGS_TABS[targetIndex]
+    const targetTab = tabs[targetIndex]
     handleTabChange(targetTab.id)
     tabButtonRefs.current[targetTab.id]?.focus()
   }
@@ -96,7 +99,7 @@ export function SettingsView() {
   const budgetAllocationsQ = useQuery({
     queryKey: ['budget-allocations', activeProjectId],
     queryFn: () => projectsService.getBudgetAllocations(activeProjectId!),
-    enabled: Boolean(activeProjectId),
+    enabled: Boolean(activeProjectId) && canSeeBudget,
     staleTime: 30_000,
   })
 
@@ -406,7 +409,7 @@ export function SettingsView() {
           <span className="page-kicker">PROJECT SETTINGS</span>
           <h1 className="page-title page-title-compact">Settings</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-500 dark:text-zinc-400">
-            Manage project details, budgets, and crew access.
+            Manage project details{canSeeBudget ? ', budgets,' : ''} and crew access.
           </p>
         </div>
 
@@ -424,7 +427,7 @@ export function SettingsView() {
           aria-label="Project settings sections"
           className="no-scrollbar flex items-center gap-6 overflow-x-auto"
         >
-          {SETTINGS_TABS.map((tab, index) => {
+          {tabs.map((tab, index) => {
             const isSelected = activeTab === tab.id
             return (
               <button

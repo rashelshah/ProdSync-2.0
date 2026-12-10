@@ -1574,7 +1574,7 @@ export async function getArtBudget(projectId: string): Promise<ArtBudgetRecord> 
   }
 }
 
-export async function listArtAlerts(projectId: string): Promise<ArtAlertRecord[]> {
+export async function listArtAlerts(projectId: string, includeBudget: boolean): Promise<ArtAlertRecord[]> {
   const [budget, expenses, props, sets] = await Promise.all([
     getArtBudget(projectId),
     listArtExpenses(projectId),
@@ -1584,7 +1584,7 @@ export async function listArtAlerts(projectId: string): Promise<ArtAlertRecord[]
 
   const alerts: ArtAlertRecord[] = []
 
-  if (budget.isExceeded) {
+  if (includeBudget && budget.isExceeded) {
     alerts.push({
       type: 'critical',
       message: `Art spend exceeded the allocated budget by ${Math.abs(budget.remainingBudget).toFixed(0)}.`,
