@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ModuleBudgetBadge } from '@/components/project/ModuleBudgetBadge'
 import { KpiCard } from '@/components/shared/KpiCard'
 import { DataTable } from '@/components/shared/DataTable'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, LoadingState, PageLoader } from '@/components/system/SystemStates'
@@ -1040,37 +1041,31 @@ export function TransportView() {
   return (
     <div className="page-shell">
       <div className="max-md:hidden space-y-6">
-        <header className="page-header">
-        <div>
-          <span className="page-kicker">Logistics Control</span>
-          <h1 className="page-title page-title-compact">Transport & Logistics</h1>
-          <p className="page-subtitle">
-            Live transport operations for <span className="font-semibold text-zinc-900 dark:text-white">{activeProject.name}</span>.
-            Trips, fleet status, fuel audits, and transport alerts are sourced from the backend in real time.
-          </p>
-        </div>
-
-        <div className="flex flex-col items-end gap-3">
-          <ModuleBudgetBadge
-            projectId={activeProjectId}
-            department="transport"
-            currency={activeProject.currency}
-          />
-          {canManageTransport && (
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => {
-                  setVehicleForm(emptyVehicleForm)
-                  setVehicleModalOpen(true)
-                }}
-                className="btn-primary"
-              >
-                Add Vehicle
-              </button>
-            </div>
-          )}
-        </div>
-      </header>
+        <PageHeader
+          eyebrow="Logistics Control"
+          title="Transport & Logistics"
+          subtitle={`Manage fleet vehicles, active trips, and fuel audits for ${activeProject.name}.`}
+          actions={
+            <>
+              <ModuleBudgetBadge
+                projectId={activeProjectId}
+                department="transport"
+                currency={activeProject.currency}
+              />
+              {canManageTransport && (
+                <button
+                  onClick={() => {
+                    setVehicleForm(emptyVehicleForm)
+                    setVehicleModalOpen(true)
+                  }}
+                  className="btn-primary"
+                >
+                  Add Vehicle
+                </button>
+              )}
+            </>
+          }
+        />
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6">
         <KpiCard label="Active Vehicles" value={String(kpis.activeVehicles)} subLabel="Live fleet availability" />
@@ -1413,36 +1408,31 @@ export function TransportView() {
       </div>
 
       <div className="md:hidden mt-2 px-1 pb-[140px]">
-        <header className="px-3">
-          <div className="overflow-hidden rounded-[28px] border border-zinc-200/80 bg-white/88 px-4 py-4 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/8 dark:bg-zinc-900/82 dark:shadow-[0_20px_44px_rgba(0,0,0,0.32)]">
-            <span className="page-kicker text-orange-500">Logistics Control</span>
-            <div className="flex items-center justify-between gap-2 mt-1">
-               <h1 className="page-title page-title-compact text-zinc-900 dark:text-white">Transport & Logistics</h1>
-               {isDriver && <StatusBadge variant="active" label="Driver Mode" />}
-            </div>
-            <p className="page-subtitle mt-2 text-zinc-500 dark:text-zinc-400">
-               Live trips, fleet, and transport alerts.
-            </p>
-          </div>
-        </header>
+        <PageHeader
+          className="px-3"
+          eyebrow="Logistics Control"
+          title="Transport & Logistics"
+          subtitle="Live trips, fleet, and transport alerts."
+          actions={isDriver ? <StatusBadge variant="active" label="Driver Mode" /> : undefined}
+        />
 
         {activeMobileTab === 'home' && (
-          <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-8 px-3 pt-6 pb-[240px]">
+          <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-6 px-3 pt-4 pb-[240px]">
              <section className="grid grid-cols-2 gap-3 px-1 pb-2">
-                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl shadow-md min-w-0">
-                  <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">In Transit</span>
-                  <div className="text-4xl font-headline font-extrabold text-zinc-900 dark:text-white mt-1 break-all w-full">{kpis.inTransit}</div>
+                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl min-w-0 flex flex-col justify-between">
+                  <span className="text-zinc-500 text-[11px] font-medium uppercase tracking-wider truncate">In Transit</span>
+                  <div className="text-2xl font-semibold tabular-nums text-zinc-900 dark:text-white mt-1 truncate">{kpis.inTransit}</div>
                 </div>
-                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl shadow-md min-w-0">
-                  <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">Idle</span>
-                  <div className="text-4xl font-headline font-extrabold text-amber-500 mt-1 break-all w-full">{kpis.idleVehicles}</div>
+                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl min-w-0 flex flex-col justify-between">
+                  <span className="text-zinc-500 text-[11px] font-medium uppercase tracking-wider truncate">Idle</span>
+                  <div className="text-2xl font-semibold tabular-nums text-orange-500 mt-1 truncate">{kpis.idleVehicles}</div>
                 </div>
-                <div className="col-span-2 bg-surface-container border border-red-500/20 bg-red-500/5 p-4 rounded-xl relative overflow-hidden shadow-md min-w-0">
-                   <div className="absolute top-0 right-0 p-2 opacity-20">
-                     <span className="material-symbols-outlined text-red-500 text-3xl">warning</span>
+                <div className="col-span-2 border border-red-500/25 bg-red-500/[0.06] p-4 rounded-xl min-w-0 flex items-center justify-between">
+                   <div>
+                     <span className="text-red-500 text-[11px] font-medium uppercase tracking-wider">Alerts</span>
+                     <div className="text-2xl font-semibold tabular-nums text-red-500 mt-0.5">{alerts.length.toString().padStart(2, '0')}</div>
                    </div>
-                   <span className="text-red-500 text-[10px] font-bold uppercase tracking-widest">Alerts</span>
-                   <div className="text-4xl font-headline font-extrabold text-red-500 mt-1 break-all w-full">{alerts.length.toString().padStart(2, '0')}</div>
+                   <span className="material-symbols-outlined text-red-500 text-2xl">warning</span>
                 </div>
              </section>
 
@@ -2517,15 +2507,19 @@ function ModalShell({
   size?: 'lg' | 'xl'
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 px-4 py-8 backdrop-blur-sm pt-safe">
-      <div className={`clay-panel w-full ${size === 'xl' ? 'max-w-5xl' : 'max-w-4xl'} p-6 sm:p-7 flex flex-col max-h-[85vh]`}>
-        <div className="flex items-center justify-between gap-4 shrink-0">
-          <h2 className="text-2xl font-semibold tracking-[-0.04em] text-zinc-900 dark:text-white">{title}</h2>
-          <button onClick={onClose} className="clay-icon-button">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-sm pt-safe">
+      <div className={`w-full ${size === 'xl' ? 'max-w-4xl' : 'max-w-2xl'} rounded-xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-950 flex flex-col max-h-[88vh]`}>
+        <div className="flex items-center justify-between gap-4 border-b border-zinc-200/80 pb-3 dark:border-zinc-800 shrink-0">
+          <h2 className="text-[15px] font-semibold text-zinc-900 dark:text-white">{title}</h2>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-white"
+          >
             <span className="material-symbols-outlined text-[18px]">close</span>
           </button>
         </div>
-        <div className="mt-6 flex-1 overflow-y-auto custom-scrollbar pr-2">{children}</div>
+        <div className="mt-4 flex-1 overflow-y-auto settings-scrollbar pr-1">{children}</div>
       </div>
     </div>
   )

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { DataTable } from '@/components/shared/DataTable'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { EmptyState, ErrorState } from '@/components/system/SystemStates'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { LiquidGlassNavbar } from '@/components/shared/LiquidGlassNavbar'
@@ -131,23 +133,23 @@ function ModalShell({
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:px-4 sm:py-8 transition-opacity">
-      <button type="button" aria-label="Close modal" className="absolute inset-0 w-full h-full bg-black/55 backdrop-blur-sm" onClick={onClose} disabled={isSubmitting} />
-      <Surface variant="raised" padding="lg" className="relative z-10 flex max-h-[90vh] sm:max-h-[88vh] w-full max-w-2xl flex-col border border-zinc-200 shadow-2xl dark:border-zinc-800 rounded-t-[32px] rounded-b-none sm:rounded-[32px]">
-        <div className="shrink-0 pb-4 border-b border-zinc-100 dark:border-zinc-800/50">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:px-4 sm:py-6 transition-opacity">
+      <button type="button" aria-label="Close modal" className="absolute inset-0 w-full h-full bg-black/60 backdrop-blur-sm" onClick={onClose} disabled={isSubmitting} />
+      <Surface variant="raised" padding="none" className="relative z-10 flex max-h-[90vh] sm:max-h-[88vh] w-full max-w-xl flex-col border border-zinc-200 p-5 shadow-xl dark:border-zinc-800 rounded-t-2xl rounded-b-none sm:rounded-xl">
+        <div className="shrink-0 pb-3 border-b border-zinc-200/80 dark:border-zinc-800">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="section-kicker">{kicker}</p>
-              <h2 className="section-title mt-1">{title}</h2>
-              <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{description}</p>
+              <h2 className="section-title mt-0.5">{title}</h2>
+              <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">{description}</p>
             </div>
-            <button onClick={onClose} disabled={isSubmitting} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] text-[color:var(--app-muted)] transition hover:border-orange-200 hover:bg-orange-50 hover:text-orange-600">
+            <button onClick={onClose} disabled={isSubmitting} className="btn-ghost h-8 w-8 shrink-0 p-0">
               <span className="material-symbols-outlined text-[18px]">close</span>
             </button>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto py-6 sm:pr-2 custom-scrollbar">{children}</div>
-        <div className="shrink-0 pt-4 border-t border-zinc-100 dark:border-zinc-800/50 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+        <div className="flex-1 overflow-y-auto py-4 sm:pr-1 settings-scrollbar">{children}</div>
+        <div className="shrink-0 pt-3 border-t border-zinc-200/80 dark:border-zinc-800 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
           <button onClick={onClose} disabled={isSubmitting} className="btn-ghost w-full sm:w-auto justify-center">
             Cancel
           </button>
@@ -180,20 +182,20 @@ function ConfirmModal({
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:px-4 sm:py-8 transition-opacity">
-      <button type="button" aria-label="Close modal" className="absolute inset-0 w-full h-full bg-black/55 backdrop-blur-sm" onClick={onClose} disabled={isSubmitting} />
-      <Surface variant="raised" padding="lg" className="relative z-10 w-full max-w-lg border border-zinc-200 shadow-2xl dark:border-zinc-800 rounded-t-[32px] rounded-b-none sm:rounded-[32px]">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:px-4 sm:py-6 transition-opacity">
+      <button type="button" aria-label="Close modal" className="absolute inset-0 w-full h-full bg-black/60 backdrop-blur-sm" onClick={onClose} disabled={isSubmitting} />
+      <Surface variant="raised" padding="none" className="relative z-10 w-full max-w-md border border-zinc-200 p-5 shadow-xl dark:border-zinc-800 rounded-t-2xl rounded-b-none sm:rounded-xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="section-kicker">Confirmation</p>
-            <h2 className="section-title mt-1">{title}</h2>
-            <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{message}</p>
+            <h2 className="section-title mt-0.5">{title}</h2>
+            <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">{message}</p>
           </div>
-          <button onClick={onClose} disabled={isSubmitting} className="btn-ghost h-11 w-11 shrink-0 p-0 flex items-center justify-center">
+          <button onClick={onClose} disabled={isSubmitting} className="btn-ghost h-8 w-8 shrink-0 p-0">
             <span className="material-symbols-outlined text-[18px]">close</span>
           </button>
         </div>
-        <div className="mt-8 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+        <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
           <button onClick={onClose} disabled={isSubmitting} className="btn-ghost w-full sm:w-auto justify-center">
             Cancel
           </button>
@@ -828,17 +830,13 @@ export function AccommodationView() {
 
   return (
     <>
-      <div className="page-shell space-y-6 pb-56 md:pb-0">
-        <Surface variant="table" padding="lg" className="hidden md:block">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <p className="section-kicker">Operations</p>
-              <h1 className="section-title">Accommodation & Travel</h1>
-              <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                Manage hotels, room allocations, reminders, status updates, and transport pickup syncing from one workspace.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-3">
+      <div className="page-shell page-shell-narrow pb-56 md:pb-6">
+        <PageHeader
+          eyebrow="Operations"
+          title="Accommodation & Travel"
+          subtitle="Manage hotels, room allocations, and travel pickups."
+          actions={
+            <div className="hidden md:flex items-center gap-2.5">
               <button onClick={openCreateHotelModal} className="btn-soft" type="button">
                 Add Hotel
               </button>
@@ -846,44 +844,36 @@ export function AccommodationView() {
                 Add Allocation
               </button>
             </div>
-          </div>
-        </Surface>
+          }
+        />
 
-        <div className="md:hidden w-full relative z-10 pt-2 pb-2">
-          <div className="overflow-hidden rounded-[28px] border border-zinc-200/80 bg-white/88 px-4 py-4 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/8 dark:bg-zinc-900/82 dark:shadow-[0_20px_44px_rgba(0,0,0,0.32)]">
-            <span className="page-kicker text-orange-500">OPERATIONS</span>
-            <h1 className="page-title page-title-compact mt-1 text-zinc-900 dark:text-white">Accommodation & Travel</h1>
-            <p className="page-subtitle mt-2 text-zinc-500 dark:text-zinc-400">
-              Manage hotels, room allocations, reminders, status updates, and transport pickup syncing from one workspace.
-            </p>
-          </div>
-        </div>
+        <TaperedDivider />
 
         {/* Mobile Bottom Sticky Actions */}
-        <div ref={floatingActionsRef} className="fixed bottom-[88px] left-1/2 w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 z-40 md:hidden bg-[#111111] border border-[#222222] rounded-[32px] p-2.5 shadow-[0_20px_40px_rgba(0,0,0,0.5)] transition-transform duration-300">
-          <div className="grid grid-cols-2 gap-3">
-            <button onClick={openCreateAllocationModal} className="flex flex-col items-center justify-center rounded-[24px] bg-orange-500 py-3 font-bold text-zinc-950 transition active:scale-95" type="button">
-              <span className="material-symbols-outlined text-[24px]">hotel_class</span>
-              <span className="mt-1 text-[10px] uppercase tracking-wider">Add Allocation</span>
+        <div ref={floatingActionsRef} className="fixed bottom-[88px] left-1/2 w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 z-40 md:hidden bg-[#111111] border border-[#222222] rounded-2xl p-2 shadow-xl transition-transform duration-300">
+          <div className="grid grid-cols-2 gap-2.5">
+            <button onClick={openCreateAllocationModal} className="flex flex-col items-center justify-center rounded-xl bg-orange-500 py-2.5 font-semibold text-zinc-950 transition active:scale-95" type="button">
+              <span className="material-symbols-outlined text-[20px]">hotel_class</span>
+              <span className="mt-0.5 text-[10px] uppercase tracking-wider">Add Allocation</span>
             </button>
-            <button onClick={openCreateHotelModal} className="flex flex-col items-center justify-center rounded-[24px] border border-zinc-700 py-3 font-bold text-orange-500 transition active:scale-95" type="button">
-              <span className="material-symbols-outlined text-[24px]">domain_add</span>
-              <span className="mt-1 text-[10px] uppercase tracking-wider">Add Hotel</span>
+            <button onClick={openCreateHotelModal} className="flex flex-col items-center justify-center rounded-xl border border-zinc-700 py-2.5 font-semibold text-orange-500 transition active:scale-95" type="button">
+              <span className="material-symbols-outlined text-[20px]">domain_add</span>
+              <span className="mt-0.5 text-[10px] uppercase tracking-wider">Add Hotel</span>
             </button>
           </div>
         </div>
 
         {isPageEmpty ? (
-          <Surface variant="table" padding="lg" className="min-h-[420px]">
-            <div className="flex h-full min-h-[360px] flex-col items-center justify-center text-center">
-              <div className="flex h-18 w-18 items-center justify-center rounded-[28px] bg-orange-500/12 text-orange-500 dark:bg-orange-500/10 dark:text-orange-400">
-                <span className="material-symbols-outlined text-4xl">travel</span>
+          <Surface variant="table" padding="md" className="min-h-[320px]">
+            <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-orange-500/12 text-orange-500">
+                <span className="material-symbols-outlined text-2xl">travel</span>
               </div>
-              <h2 className="mt-6 text-3xl font-semibold tracking-[-0.03em] text-zinc-900 dark:text-white">No accommodation records yet</h2>
-              <p className="mt-3 max-w-2xl text-base leading-7 text-zinc-500 dark:text-zinc-400">
-                Turn this workspace into your live stay-management board by adding hotels and room allocations for cast and HOD travel.
+              <h2 className="mt-4 text-lg font-semibold tracking-tight text-zinc-900 dark:text-white">No accommodation records yet</h2>
+              <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                Add hotels and room allocations to coordinate cast and HOD stays.
               </p>
-              <div className="mt-8 flex flex-wrap justify-center gap-3">
+              <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                 <button onClick={openCreateAllocationModal} className="btn-primary" type="button">
                   Add Allocation
                 </button>

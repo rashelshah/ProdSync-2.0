@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { CheckCircle2, FileSpreadsheet, Plus, ShieldCheck, Trash2, Users } from 'lucide-react'
+import { ArrowUpRight, FileSpreadsheet, Plus, Settings2, Trash2, Wallet, X } from 'lucide-react'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { ProjectPhaseControl } from '@/components/project/ProjectPhaseControl'
 import { ExcelBudgetImportModal } from '@/modules/projects/components/ExcelBudgetImportModal'
 import { EmptyState, PageLoader } from '@/components/system/SystemStates'
@@ -12,7 +14,7 @@ import { getRoleOptionsForDepartment } from '@/features/auth/onboarding'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { useProjectsStore } from '@/features/projects/projects.store'
-import { canManageProjectWorkflowClient, getDefaultWorkspacePath } from '@/features/workflow/projectWorkflow'
+import { canManageProjectWorkflowClient, formatProjectPhase, getDefaultWorkspacePath } from '@/features/workflow/projectWorkflow'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
 import { projectsService, type ProjectPreview } from '@/services/projects.service'
 import { cn, formatCurrency, formatDate, timeAgo } from '@/utils'
@@ -29,9 +31,9 @@ const DEPARTMENTS: { id: ProjectDepartment; label: string }[] = [
 ]
 
 const statusTone: Record<ProjectStage, string> = {
-  'pre-production': 'bg-zinc-100 text-zinc-700 dark:bg-white/8 dark:text-zinc-300',
-  shooting: 'bg-orange-100 text-orange-700 dark:bg-orange-500/12 dark:text-orange-400',
-  post: 'bg-sky-100 text-sky-700 dark:bg-sky-500/12 dark:text-sky-300',
+  'pre-production': 'bg-zinc-100 text-zinc-700 dark:bg-white/[0.06] dark:text-zinc-300',
+  shooting: 'bg-orange-500/15 text-orange-600 dark:text-orange-400',
+  post: 'bg-zinc-200/80 text-zinc-800 dark:bg-white/[0.1] dark:text-zinc-200',
 }
 
 export function ProjectsView() {
@@ -88,7 +90,7 @@ export function ProjectsView() {
            setJoinCodeInput('')
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       showError(resolveErrorMessage(err, 'Invalid or expired project code'), { id: 'join-code' })
       setPreviewProject(null)
     } finally {
@@ -209,70 +211,82 @@ export function ProjectsView() {
   }
 
   return (
-    <div className="page-shell page-shell-narrow max-md:pt-16">
-      <header className="page-header max-md:py-4 max-md:px-2">
-        <div>
-          <span className="page-kicker max-md:text-[10px]">Access Control</span>
-          <h1 className="page-title page-title-compact max-md:text-2xl mt-1">Projects Hub</h1>
-          <p className="page-subtitle mt-2 max-md:text-xs max-md:leading-snug">
-            Your role is set per project. Create a project to lead it, or join one with a code and wait for a producer to approve you.
-          </p>
-        </div>
+    <div className="page-shell page-shell-narrow">
+      <PageHeader
+        eyebrow="Workspace"
+        title="Projects Hub"
+        subtitle="Switch active productions or start a new project."
+        actions={
+          <>
+            <button onClick={() => setShowExcelImportModal(true)} className="btn-soft">
+              <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />
+              Import Excel / CSV
+            </button>
+            <button onClick={startPlanning} className="btn-primary">
+              <Plus className="h-4 w-4" strokeWidth={2} />
+              New Project
+            </button>
+          </>
+        }
+      />
 
-          <div className="page-toolbar">
-            <div className="rounded-[24px] bg-zinc-50 px-4 py-3 text-sm text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
-              Active project:
-              <span className="ml-2 font-semibold text-zinc-900 dark:text-white">
-                {projects.find(project => project.id === activeProjectId)?.name ?? 'Not selected'}
+      <TaperedDivider />
+
+      <div className="space-y-6">
+        {(accessibleProjectIds.length > 0 || myPendingRequests.length > 0) && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <h2 className="section-title">Your Projects</h2>
+              <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
+                {projects.length} {projects.length === 1 ? 'production' : 'productions'}
               </span>
             </div>
-          <button onClick={() => setShowExcelImportModal(true)} className="btn-soft">
-            <FileSpreadsheet className="h-4 w-4" />
-            Import Excel / CSV
-          </button>
-          <button onClick={startPlanning} className="btn-primary">
-            <Plus className="h-4 w-4" />
-            Start Project Planning
-          </button>
-        </div>
-      </header>
 
-      <div className="space-y-8">
-        {(accessibleProjectIds.length > 0 || myPendingRequests.length > 0) && (
-          <section className="space-y-5">
-            <div className="section-heading">
-              <div>
-                <p className="section-kicker">Membership Access</p>
-                <h2 className="section-title">Your Projects</h2>
-              </div>
-            </div>
-
-            <div className="grid gap-5 xl:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               {projects.map(project => {
                 const isOwner = project.ownerId === userId
                 const projectUser = projectUserFor(project.id)
+                const isCurrentActive = project.id === activeProjectId
+                const canPlan = !project.budgetHidden && (isOwner || canManageProjectWorkflowClient(projectUser))
 
                 return (
                   <ProjectCard
                     key={project.id}
                     project={project}
-                    badgeClass={statusTone[project.status]}
+                    isActive={isCurrentActive}
                     membershipLabel={isOwner ? 'Owner' : projectUser?.projectRoleTitle}
+                    onActivate={() => {
+                      setActiveProject(project.id, project.currency)
+                      showSuccess(`Switched to ${project.name}`, { id: 'switch-project' })
+                    }}
                     onOpen={() => openProject(project.id)}
-                    onPlanning={!project.budgetHidden && (isOwner || canManageProjectWorkflowClient(projectUser)) ? () => openPlanning(project.id) : undefined}
+                    onBudget={
+                      !project.budgetHidden
+                        ? () => {
+                            setActiveProject(project.id, project.currency)
+                            navigate('/settings?tab=budget')
+                          }
+                        : undefined
+                    }
+                    onSettings={() => {
+                      setActiveProject(project.id, project.currency)
+                      navigate('/settings')
+                    }}
+                    onPlanning={canPlan ? () => openPlanning(project.id) : undefined}
                     onDelete={isOwner ? () => setDeleteProjectTarget(project) : undefined}
-                    openLabel="Enter Workspace"
                   />
                 )
               })}
               {myPendingRequests.map(request => (
-                <Surface key={request.id} variant="raised" className="rounded-[30px] max-md:rounded-[24px] max-md:p-4">
-                  <div className="inline-flex rounded-full bg-zinc-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-600 dark:bg-white/6 dark:text-zinc-300">
+                <Surface key={request.id} variant="raised" padding="md">
+                  <div className="inline-flex rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300">
                     Pending approval
                   </div>
-                  <h3 className="mt-4 text-2xl font-semibold tracking-[-0.04em] text-zinc-900 dark:text-white">{request.projectDetails?.name ?? 'Project'}</h3>
-                  <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                    You asked to join as {request.roleRequested}. A producer has to approve it before you get access.
+                  <h3 className="mt-3 text-base font-semibold tracking-tight text-zinc-900 dark:text-white">
+                    {request.projectDetails?.name ?? 'Project'}
+                  </h3>
+                  <p className="mt-1.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+                    Requested role: {request.roleRequested}. Waiting for producer approval.
                   </p>
                 </Surface>
               ))}
@@ -281,124 +295,127 @@ export function ProjectsView() {
         )}
 
         {canReviewJoinRequests && (
-          <section>
-            <div className="section-heading">
-              <div>
-                <p className="section-kicker">Approvals</p>
+          <>
+            <TaperedDivider />
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
                 <h2 className="section-title">Pending Join Requests</h2>
+                <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  {requestsToReview.length}
+                </span>
               </div>
-            </div>
 
-            <Surface variant="raised" className="mt-5">
-              {requestsToReview.length === 0 ? (
-                <EmptyState
-                  icon="mark_email_unread"
-                  title="No pending requests"
-                  description="New project access requests from crew and department leads will appear here."
-                />
-              ) : (
-                <div className="space-y-4">
-                  {requestsToReview.map(request => (
-                    <JoinRequestRow
-                      key={request.id}
-                      request={request}
-                      projectName={projects.find(project => project.id === request.projectId)?.name ?? 'Project'}
-                      onApprove={() => {
-                        void runProjectAction(
-                          () => reviewJoinRequestMutation.mutateAsync({ requestId: request.id, status: 'approved' }),
-                          {
-                            actionKey: `project-review-${request.id}`,
-                            loadingMessage: 'Approving join request...',
-                            successMessage: 'Approved successfully',
-                            errorMessage: 'Join request approval failed.',
-                          },
-                        )
-                      }}
-                      onReject={() => {
-                        void runProjectAction(
-                          () => reviewJoinRequestMutation.mutateAsync({ requestId: request.id, status: 'rejected' }),
-                          {
-                            actionKey: `project-review-${request.id}`,
-                            loadingMessage: 'Flagging join request...',
-                            successMessage: 'Request flagged',
-                            errorMessage: 'Join request could not be flagged.',
-                          },
-                        )
-                      }}
-                      isBusy={projectAction === `project-review-${request.id}`}
+              <Surface variant="raised" padding="none" className="overflow-hidden">
+                {requestsToReview.length === 0 ? (
+                  <div className="p-6">
+                    <EmptyState
+                      icon="mark_email_unread"
+                      title="No pending requests"
+                      description="Crew and department lead access requests will appear here."
                     />
-                  ))}
-                </div>
-              )}
-            </Surface>
-          </section>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800/80">
+                    {requestsToReview.map(request => (
+                      <JoinRequestRow
+                        key={request.id}
+                        request={request}
+                        projectName={projects.find(project => project.id === request.projectId)?.name ?? 'Project'}
+                        onApprove={() => {
+                          void runProjectAction(
+                            () => reviewJoinRequestMutation.mutateAsync({ requestId: request.id, status: 'approved' }),
+                            {
+                              actionKey: `project-review-${request.id}`,
+                              loadingMessage: 'Approving join request...',
+                              successMessage: 'Approved successfully',
+                              errorMessage: 'Join request approval failed.',
+                            },
+                          )
+                        }}
+                        onReject={() => {
+                          void runProjectAction(
+                            () => reviewJoinRequestMutation.mutateAsync({ requestId: request.id, status: 'rejected' }),
+                            {
+                              actionKey: `project-review-${request.id}`,
+                              loadingMessage: 'Flagging join request...',
+                              successMessage: 'Request flagged',
+                              errorMessage: 'Join request could not be flagged.',
+                            },
+                          )
+                        }}
+                        isBusy={projectAction === `project-review-${request.id}`}
+                      />
+                    ))}
+                  </div>
+                )}
+              </Surface>
+            </section>
+          </>
         )}
 
-          <section className="space-y-5">
-            <div className="section-heading">
-              <div>
-                <p className="section-kicker">Join Workspace</p>
-                <h2 className="section-title">Join a Project</h2>
-              </div>
-            </div>
+        <TaperedDivider />
 
-            {previewProject ? (
-              <ProjectPreviewCard
-                preview={previewProject}
-                onJoin={() => setShowJoinModal(true)}
-                onCancel={() => {
-                  setPreviewProject(null)
-                  setJoinCodeInput('')
-                }}
-              />
-            ) : (
-              <Surface variant={accessibleProjectIds.length === 0 ? 'muted' : 'raised'} padding="lg" className="rounded-[30px]">
-                {accessibleProjectIds.length === 0 && (
-                  <EmptyState
-                    icon="workspaces"
-                    title="Join a Project"
-                    description="Enter a project code or paste an invite link to get started."
-                  />
-                )}
-                
-                <div className={cn('mx-auto max-w-sm space-y-4 flex flex-col', accessibleProjectIds.length === 0 ? 'mt-8' : 'mt-2')}>
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="section-title">Join a Project</h2>
+          </div>
+
+          {previewProject ? (
+            <ProjectPreviewCard
+              preview={previewProject}
+              onJoin={() => setShowJoinModal(true)}
+              onCancel={() => {
+                setPreviewProject(null)
+                setJoinCodeInput('')
+              }}
+            />
+          ) : (
+            <Surface variant={accessibleProjectIds.length === 0 ? 'muted' : 'raised'} padding="md">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-zinc-900 dark:text-white">Enter project code or invite link</p>
+                  <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">Paste a project code shared by your producer to request crew access.</p>
+                </div>
+
+                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
                   <input
                     value={joinCodeInput}
                     onChange={e => setJoinCodeInput(e.target.value.toUpperCase())}
-                    placeholder="Enter project code or link"
-                    className="project-modal-input text-center text-lg tracking-widest uppercase disabled:opacity-50 font-medium"
+                    placeholder="PROJECT-CODE"
+                    className="h-9 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-[13px] uppercase tracking-wider text-zinc-900 outline-none transition-colors focus:border-orange-500 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white sm:w-56"
                     disabled={isVerifyingCode}
                     autoFocus={accessibleProjectIds.length === 0}
                   />
                   <button
                     onClick={() => verifyProjectCode(joinCodeInput)}
                     disabled={isVerifyingCode || joinCodeInput.trim().length < 3}
-                    className="btn-primary w-full h-12 text-base"
+                    className="btn-primary shrink-0"
                   >
                     {isVerifyingCode ? <span className="ui-spinner" /> : null}
-                    {isVerifyingCode ? 'Verifying...' : 'Next'}
+                    {isVerifyingCode ? 'Verifying...' : 'Verify Code'}
                   </button>
                 </div>
-              </Surface>
-            )}
-          </section>
+              </div>
+            </Surface>
+          )}
+        </section>
       </div>
 
       {deleteProjectTarget && (
         <ModalShell title="Delete Project" onClose={() => setDeleteProjectTarget(null)}>
-          <div className="space-y-5">
-            <div className="rounded-[24px] border border-red-200 bg-red-50 p-4 dark:border-red-500/20 dark:bg-red-500/10">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-red-600 dark:text-red-300">Project</p>
-              <p className="mt-2 text-lg font-semibold text-zinc-900 dark:text-white">{deleteProjectTarget.name}</p>
-              <p className="mt-3 text-sm leading-6 text-zinc-600 dark:text-zinc-300">
-                Are you sure you want to permanently remove this project from the active workspace? This action cannot be undone.
+          <div className="space-y-4">
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3.5 dark:border-red-500/20 dark:bg-red-500/10">
+              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-red-600 dark:text-red-300">Permanent Deletion</p>
+              <p className="mt-1 text-sm font-semibold text-zinc-900 dark:text-white">{deleteProjectTarget.name}</p>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-300">
+                Permanently remove this project from the workspace? This action cannot be undone.
               </p>
             </div>
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setDeleteProjectTarget(null)}
-                className="clay-ghost-button"
+                className="btn-ghost"
                 disabled={projectAction === `project-delete-${deleteProjectTarget.id}`}
               >
                 Cancel
@@ -406,7 +423,7 @@ export function ProjectsView() {
               <button
                 type="button"
                 onClick={confirmDeleteProject}
-                className="clay-primary-button"
+                className="btn-danger"
                 disabled={projectAction === `project-delete-${deleteProjectTarget.id}`}
               >
                 {projectAction === `project-delete-${deleteProjectTarget.id}` ? <span className="ui-spinner" /> : null}
@@ -419,21 +436,21 @@ export function ProjectsView() {
 
       {showJoinModal && previewProject && (
         <ModalShell title={`Join ${previewProject.name}`} onClose={() => setShowJoinModal(false)}>
-          <div className="space-y-5">
-            <div className="rounded-[24px] bg-zinc-50 px-5 py-4 text-sm text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
-              <p className="font-semibold text-zinc-900 dark:text-white">{previewProject.name}</p>
-              <p className="mt-2">{previewProject.location} - {previewProject.status}</p>
+          <div className="space-y-4">
+            <div className="border-b border-zinc-200/80 pb-3 dark:border-zinc-800">
+              <p className="text-sm font-semibold text-zinc-900 dark:text-white">{previewProject.name}</p>
+              <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">{previewProject.location || 'Location pending'} · {previewProject.status}</p>
             </div>
 
-            <label className="auth-field">
-              <span className="auth-field-label">Department</span>
-              <select 
-                value={joinDepartment} 
+            <label className="grid gap-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">Department</span>
+              <select
+                value={joinDepartment}
                 onChange={event => {
                   const dept = event.target.value as ProjectDepartment
                   setJoinDepartment(dept)
                   setJoinRole(getRoleOptionsForDepartment(dept)[0].id)
-                }} 
+                }}
                 className="project-modal-select"
               >
                 {DEPARTMENTS.map(dept => (
@@ -442,8 +459,8 @@ export function ProjectsView() {
               </select>
             </label>
 
-            <label className="auth-field">
-              <span className="auth-field-label">Role</span>
+            <label className="grid gap-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">Role</span>
               <select value={joinRole} onChange={event => setJoinRole(event.target.value as ProjectRequestedRole)} className="project-modal-select">
                 {joinRoleOptions.map(role => (
                   <option key={role} value={role}>{role}</option>
@@ -452,9 +469,9 @@ export function ProjectsView() {
             </label>
           </div>
 
-          <div className="mt-8 flex flex-wrap gap-3">
-            <button onClick={() => setShowJoinModal(false)} className="clay-ghost-button" disabled={projectAction === 'project-join'}>Cancel</button>
-            <button onClick={performJoin} className="clay-primary-button" disabled={projectAction === 'project-join'}>
+          <div className="mt-6 flex flex-wrap justify-end gap-2.5">
+            <button onClick={() => setShowJoinModal(false)} className="btn-ghost" disabled={projectAction === 'project-join'}>Cancel</button>
+            <button onClick={performJoin} className="btn-primary" disabled={projectAction === 'project-join'}>
               {projectAction === 'project-join' ? <span className="ui-spinner" /> : null}
               {projectAction === 'project-join' ? 'Joining...' : 'Confirm Join'}
             </button>
@@ -477,20 +494,24 @@ export function ProjectsView() {
 
 function ProjectCard({
   project,
-  badgeClass,
+  isActive,
   membershipLabel,
+  onActivate,
   onOpen,
+  onBudget,
+  onSettings,
   onPlanning,
   onDelete,
-  openLabel = 'Open',
 }: {
   project: ProjectRecord
-  badgeClass: string
+  isActive: boolean
   membershipLabel?: string
-  onOpen?: () => void
+  onActivate: () => void
+  onOpen: () => void
+  onBudget?: () => void
+  onSettings: () => void
   onPlanning?: () => void
   onDelete?: () => void
-  openLabel?: string
 }) {
   const planningLabel = project.projectPhase !== 'planning' || project.progressPercent >= 100
     ? 'Edit Planning'
@@ -498,98 +519,162 @@ function ProjectCard({
       ? 'Continue Planning'
       : 'Start Planning'
 
+  const progressWidth = Math.max(0, Math.min(project.progressPercent, 100))
+
   return (
-    <Surface variant="raised" className="rounded-[30px] max-md:rounded-[24px] max-md:p-4">
-      <div className="flex flex-wrap items-start justify-between gap-4 max-md:gap-2">
-        <div>
-          <div className={cn('inline-flex rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] max-md:text-[9px] max-md:px-2 max-md:py-0.5', badgeClass)}>
-            {project.status}
-          </div>
-          <h3 className="mt-4 text-2xl font-semibold tracking-[-0.04em] text-zinc-900 dark:text-white max-md:mt-3 max-md:text-[18px] max-md:leading-tight">{project.name}</h3>
-          <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 max-md:mt-1 max-md:text-xs">{project.ownerName} - {project.location}</p>
-        </div>
+    <Surface
+      variant="raised"
+      padding="none"
+      className={cn(
+        'flex flex-col justify-between p-5 transition-colors',
+        isActive && 'border-orange-500/40 dark:border-orange-500/35',
+      )}
+    >
+      <div>
+        {/* Top Row: Eyebrow + Status/Switch */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">
+            {formatProjectPhase(project.projectPhase)} · {project.currency}
+          </span>
 
-        {membershipLabel && (
-          <div className="flex flex-wrap gap-2">
-            <div className="rounded-full bg-zinc-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-600 dark:bg-white/6 dark:text-zinc-300 max-md:text-[9px] max-md:px-2 max-md:py-0.5">
-              {membershipLabel}
-            </div>
-            <div className="rounded-full bg-zinc-900 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white dark:bg-zinc-100 dark:text-zinc-900 max-md:text-[9px] max-md:px-2 max-md:py-0.5">
-              {project.currency}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="mt-5">
-        <ProjectPhaseControl project={project} compact />
-      </div>
-
-      <div className={cn('mt-6 grid gap-4 max-md:mt-5 max-md:gap-2', !project.budgetHidden && 'sm:grid-cols-3')}>
-        {!project.budgetHidden && <MetricTile label="Budget" value={formatCurrency(project.budgetUSD, project.currency)} icon={<ShieldCheck className="h-4 w-4 max-md:h-3 max-md:w-3" />} />}
-        <MetricTile label="Active crew" value={`${project.activeCrew}`} icon={<Users className="h-4 w-4 max-md:h-3 max-md:w-3" />} />
-        {!project.budgetHidden && <MetricTile label="Progress" value={`${project.progressPercent}%`} icon={<CheckCircle2 className="h-4 w-4 max-md:h-3 max-md:w-3" />} />}
-      </div>
-
-      {!project.budgetHidden && <div className="mt-5 rounded-[24px] bg-zinc-50 px-4 py-4 dark:bg-zinc-900 max-md:rounded-[18px] max-md:px-3 max-md:py-3">
-        <div className="flex items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400 max-md:text-[9px]">
-          <span>Financial Progress</span>
-          <span>{project.progressPercent}%</span>
-        </div>
-        <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-zinc-200/80 dark:bg-white/10">
-          <div
-            className={cn(
-              'h-full rounded-full transition-[width,background-color,box-shadow] duration-200',
-              project.isOverBudget
-                ? 'bg-red-500 shadow-[0_0_18px_rgba(239,68,68,0.32)]'
-                : 'bg-orange-500 shadow-[0_0_18px_rgba(249,115,22,0.28)]',
+          <div className="flex items-center gap-1.5">
+            {membershipLabel && (
+              <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300">
+                {membershipLabel}
+              </span>
             )}
-            style={{ width: `${Math.max(0, Math.min(project.progressPercent, 100))}%` }}
-          />
+            {isActive ? (
+              <span className="rounded-md bg-orange-500/15 px-2 py-0.5 text-[11px] font-semibold text-orange-600 dark:text-orange-400">
+                Active
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={onActivate}
+                className="rounded-md border border-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-600 transition-colors hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-white"
+              >
+                Switch
+              </button>
+            )}
+          </div>
         </div>
-        <p className="mt-3 text-sm text-zinc-500 dark:text-zinc-400 max-md:text-xs">
-          {formatCurrency(project.spentAmount, project.currency)} spent against {formatCurrency(project.budgetUSD, project.currency)} budget.
-        </p>
-        {project.isOverBudget && (
-          <p className="mt-2 text-sm font-medium text-red-600 dark:text-red-400 max-md:text-xs">
-            Spend has crossed the allocated budget for this project.
-          </p>
-        )}
-      </div>}
 
-      <div className="mt-6 flex flex-wrap gap-2 text-sm text-zinc-500 dark:text-zinc-400 max-md:mt-5 max-md:gap-1.5">
-        {project.enabledDepartments.map(department => (
-          <span key={department} className="rounded-full bg-zinc-100 px-3 py-1.5 dark:bg-white/6 max-md:px-2 max-md:py-1 max-md:text-[10px]">{department}</span>
-        ))}
+        {/* Title Row */}
+        <div className="mt-2.5 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-semibold tracking-tight text-zinc-900 dark:text-white">
+              {project.name}
+            </h3>
+            <p className="mt-0.5 truncate text-[13px] text-zinc-500 dark:text-zinc-400">
+              {project.location?.trim() ? project.location : 'Location pending'} · {formatDate(project.startDate)} – {formatDate(project.endDate)}
+            </p>
+          </div>
+          {onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10 dark:hover:text-red-400"
+              aria-label={`Delete ${project.name}`}
+              title="Delete project"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        <TaperedDivider className="my-3.5" />
+
+        {/* Inline Key Metrics Strip */}
+        <div className={cn('grid gap-3 divide-x divide-zinc-200/70 dark:divide-zinc-800/80', project.budgetHidden ? 'grid-cols-2' : 'grid-cols-3')}>
+          {!project.budgetHidden && (
+            <div className="flex min-w-0 flex-col justify-between pr-2">
+              <span className="truncate text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
+                Budget
+              </span>
+              <span className="mt-1 truncate text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">
+                {formatCurrency(project.budgetUSD, project.currency)}
+              </span>
+            </div>
+          )}
+
+          <div className={cn('flex min-w-0 flex-col justify-between', !project.budgetHidden && 'px-3')}>
+            <span className="truncate text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
+              Crew
+            </span>
+            <span className="mt-1 truncate text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">
+              {project.activeCrew} {project.activeCrew === 1 ? 'member' : 'members'}
+            </span>
+          </div>
+
+          <div className="flex min-w-0 flex-col justify-between pl-3">
+            <div className="flex items-center justify-between gap-1">
+              <span className="truncate text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
+                Progress
+              </span>
+              <span className={cn('text-xs font-semibold tabular-nums', project.isOverBudget ? 'text-red-500' : 'text-zinc-900 dark:text-white')}>
+                {project.progressPercent}%
+              </span>
+            </div>
+            <div className="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+              <div
+                className={cn('h-full rounded-full transition-[width] duration-200', project.isOverBudget ? 'bg-red-500' : 'bg-orange-500')}
+                style={{ width: `${progressWidth}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Inline Phase Selector */}
+        <div className="mt-3.5">
+          <ProjectPhaseControl project={project} compact />
+        </div>
       </div>
 
-      <div className="mt-8 flex flex-wrap items-center gap-3 max-md:mt-5 max-md:gap-2">
-        {onPlanning && <button onClick={onPlanning} className="btn-soft max-md:flex-1 max-md:h-10 max-md:text-xs">{planningLabel}</button>}
-        {onOpen && <button onClick={onOpen} className="btn-primary max-md:flex-1 max-md:h-10 max-md:text-xs">{openLabel}</button>}
-        {onDelete && (
-          <button
-            type="button"
-            onClick={onDelete}
-            className="inline-flex items-center gap-2 rounded-full border border-red-200 bg-red-50 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-red-600 transition hover:bg-red-100 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300 max-md:flex-1 max-md:h-10 max-md:justify-center max-md:text-xs"
-          >
-            <Trash2 className="h-4 w-4" />
-            Delete
-          </button>
-        )}
-        <span className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400 max-md:w-full max-md:text-center max-md:text-[9px] max-md:mt-2">
-          {formatDate(project.startDate)} - {formatDate(project.endDate)}
-        </span>
+      <div>
+        <TaperedDivider className="my-3.5" />
+
+        {/* Bottom Quick-Action Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpen}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-orange-500 px-3 text-xs font-semibold text-black transition-colors hover:bg-orange-600"
+            >
+              Open Dashboard
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+            {onBudget && (
+              <button
+                type="button"
+                onClick={onBudget}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                <Wallet className="h-3.5 w-3.5" />
+                Budget
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onSettings}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              Settings
+            </button>
+          </div>
+          {onPlanning && (
+            <button
+              type="button"
+              onClick={onPlanning}
+              className="inline-flex h-8 items-center rounded-lg px-2 text-xs font-medium text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            >
+              {planningLabel}
+            </button>
+          )}
+        </div>
       </div>
     </Surface>
-  )
-}
-
-function MetricTile({ label, value, icon }: { label: string; value: string; icon: ReactNode }) {
-  return (
-    <div className="rounded-[24px] bg-zinc-50 px-4 py-4 dark:bg-zinc-900 max-md:rounded-[16px] max-md:px-3 max-md:py-3">
-      <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 max-md:gap-1.5">{icon}<span className="text-xs font-semibold uppercase tracking-[0.18em] max-md:text-[9px]">{label}</span></div>
-      <p className="mt-3 text-xl font-semibold tracking-[-0.04em] text-zinc-900 dark:text-white max-md:mt-1.5 max-md:text-sm">{value}</p>
-    </div>
   )
 }
 
@@ -607,17 +692,17 @@ function JoinRequestRow({
   isBusy?: boolean
 }) {
   return (
-    <div className="flex flex-col gap-4 rounded-[26px] bg-zinc-50 px-5 py-5 dark:bg-zinc-950 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <p className="text-sm font-semibold text-zinc-900 dark:text-white">{request.userName} requested {request.roleRequested}</p>
-        <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{projectName} - {timeAgo(new Date(request.createdAt))}</p>
-        {request.message && <p className="mt-3 text-sm leading-6 text-zinc-600 dark:text-zinc-300">{request.message}</p>}
+    <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="text-[13.5px] font-medium text-zinc-900 dark:text-white">{request.userName} requested {request.roleRequested}</p>
+        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{projectName} · {timeAgo(new Date(request.createdAt))}</p>
+        {request.message && <p className="mt-1.5 text-xs leading-5 text-zinc-600 dark:text-zinc-300">{request.message}</p>}
       </div>
-      <div className="flex flex-wrap gap-3">
-        <button onClick={onReject} className="btn-danger" disabled={isBusy}>
+      <div className="flex shrink-0 items-center gap-2">
+        <button onClick={onReject} className="btn-danger h-8 px-3 text-xs" disabled={isBusy}>
           {isBusy ? 'Working...' : 'Reject'}
         </button>
-        <button onClick={onApprove} className="btn-approve" disabled={isBusy}>
+        <button onClick={onApprove} className="btn-approve h-8 px-3 text-xs" disabled={isBusy}>
           {isBusy ? 'Working...' : 'Approve'}
         </button>
       </div>
@@ -627,15 +712,20 @@ function JoinRequestRow({
 
 function ModalShell({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 px-4 py-8 backdrop-blur-sm">
-      <div className="clay-panel w-full max-w-3xl p-6 sm:p-7">
-        <div className="flex items-center justify-between gap-4">
-          <h2 className="text-2xl font-semibold tracking-[-0.04em] text-zinc-900 dark:text-white">{title}</h2>
-          <button onClick={onClose} className="clay-icon-button">
-            <span className="material-symbols-outlined text-[18px]">close</span>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 px-4 py-6 backdrop-blur-sm">
+      <div className="w-full max-w-lg rounded-xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex items-center justify-between gap-4 border-b border-zinc-200/80 pb-3 dark:border-zinc-800">
+          <h2 className="text-[15px] font-semibold text-zinc-900 dark:text-white">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-white"
+          >
+            <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="mt-6">{children}</div>
+        <div className="mt-4">{children}</div>
       </div>
     </div>
   )
@@ -651,38 +741,47 @@ function ProjectPreviewCard({
   onCancel: () => void
 }) {
   return (
-    <Surface variant="raised" className="rounded-[30px] max-md:rounded-[24px] max-md:p-4">
-      <div className="flex flex-wrap items-start justify-between gap-4 max-md:gap-2">
+    <Surface variant="raised" padding="md">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className={cn('inline-flex rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] max-md:text-[9px] max-md:px-2 max-md:py-0.5', statusTone[preview.status])}>
+          <span className={cn('inline-flex rounded-md px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.14em]', statusTone[preview.status])}>
             {preview.status}
+          </span>
+          <h3 className="mt-2 text-base font-semibold tracking-tight text-zinc-900 dark:text-white">{preview.name}</h3>
+          <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+            {preview.location || 'Location pending'} · {formatDate(preview.startDate)} – {formatDate(preview.endDate)}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-6 text-right">
+          <div>
+            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">Active Crew</span>
+            <p className="mt-0.5 text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">{preview.activeCrew}</p>
           </div>
-          <h3 className="mt-4 text-2xl font-semibold tracking-[-0.04em] text-zinc-900 dark:text-white max-md:mt-3 max-md:text-[18px] max-md:leading-tight">{preview.name}</h3>
-          <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 max-md:mt-1 max-md:text-xs">Location: {preview.location}</p>
+          <div>
+            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">Progress</span>
+            <p className="mt-0.5 text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">{preview.progressPercent}%</p>
+          </div>
         </div>
       </div>
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 max-md:mt-5 max-md:gap-2">
-        <MetricTile label="Active crew" value={`${preview.activeCrew}`} icon={<Users className="h-4 w-4 max-md:h-3 max-md:w-3" />} />
-        <MetricTile label="Progress" value={`${preview.progressPercent}%`} icon={<CheckCircle2 className="h-4 w-4 max-md:h-3 max-md:w-3" />} />
-      </div>
+      <TaperedDivider className="my-3.5" />
 
-      <div className="mt-6 flex flex-wrap gap-2 text-sm text-zinc-500 dark:text-zinc-400 max-md:mt-5 max-md:gap-1.5">
-        {preview.enabledDepartments.map(department => (
-          <span key={department} className="rounded-full bg-zinc-100 px-3 py-1.5 dark:bg-white/6 max-md:px-2 max-md:py-1 max-md:text-[10px]">{department}</span>
-        ))}
-      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
+          {preview.enabledDepartments.map(department => (
+            <span key={department} className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300">{department}</span>
+          ))}
+        </div>
 
-      <div className="mt-8 flex flex-wrap items-center gap-3 max-md:mt-5 max-md:gap-2">
-        <button onClick={onCancel} className="btn-soft max-md:flex-1 max-md:h-10 max-md:text-xs">
-          Cancel
-        </button>
-        <button onClick={onJoin} className="btn-primary max-md:flex-1 max-md:h-10 max-md:text-xs">
-          Join Project
-        </button>
-        <span className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400 max-md:w-full max-md:text-center max-md:text-[9px] max-md:mt-2">
-          {formatDate(preview.startDate)} - {formatDate(preview.endDate)}
-        </span>
+        <div className="flex items-center gap-2">
+          <button onClick={onCancel} className="btn-ghost h-8 px-3 text-xs">
+            Cancel
+          </button>
+          <button onClick={onJoin} className="btn-primary h-8 px-3 text-xs">
+            Join Project
+          </button>
+        </div>
       </div>
     </Surface>
   )

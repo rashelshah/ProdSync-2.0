@@ -15,6 +15,7 @@ export interface ProjectUser extends User {
   projectRoleTitle: ProjectRequestedRole
   departmentId: ProjectDepartment
   modules: string[]
+  budgetTotalsOverride?: boolean
 }
 
 export type ProjectStage = 'pre-production' | 'shooting' | 'post'

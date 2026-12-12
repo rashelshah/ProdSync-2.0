@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateActio
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DataTable } from '@/components/shared/DataTable'
 import { KpiCard } from '@/components/shared/KpiCard'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { ModuleBudgetBadge } from '@/components/project/ModuleBudgetBadge'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
@@ -33,10 +34,10 @@ type LocationSearchResult = { name: string; lat: number; lng: number }
 type AttendanceHistoryPreset = 'last_5_days' | 'last_30_days' | 'last_2_months' | 'custom'
 
 const inputClass =
-  'w-full rounded-[18px] border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-900 outline-none transition-colors focus:border-orange-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white'
+  'h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13.5px] text-zinc-900 outline-none transition-colors focus:border-orange-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white'
 
 const secondaryButtonClass =
-  'inline-flex items-center justify-center gap-2 rounded-full border border-zinc-200 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-900 transition-colors hover:border-orange-200 hover:bg-orange-50 hover:text-orange-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:text-white dark:hover:border-orange-500/20 dark:hover:bg-orange-500/10 dark:hover:text-orange-200'
+  'btn-soft h-8 px-3 text-xs'
 
 function formatDuration(seconds: number) {
   const safeSeconds = Math.max(0, Math.floor(seconds))
@@ -735,34 +736,29 @@ export function CrewView() {
           </Surface>
         ) : null}
 
-        <header className="page-header">
-          <div>
-            <span className="page-kicker">Attendance, Geofence, and Crew Visibility</span>
-            <h1 className="page-title page-title-compact">Crew Control Center</h1>
-            <p className="page-subtitle">
-              {isSelfServiceOnly
-                ? 'Your check-in, check-out, and personal attendance history are locked to your own records.'
-                : canSeeFullCrew
-                  ? 'Full-project operational visibility with geofence controls and batta oversight.'
-                  : 'Department-scoped crew visibility with a cleaner, production-focused layout.'}
-            </p>
-          </div>
-          <div className="flex flex-col items-end gap-3">
-            {activeProjectId && (
-              <ModuleBudgetBadge
-                projectId={activeProjectId}
-                department="crew"
-                currency={activeProject?.currency}
-              />
-            )}
-            <div className="flex items-center gap-3">
-              <StatusBadge variant="verified" label="OpenStreetMap" />
-              <div className="rounded-full bg-zinc-900 px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-white dark:bg-zinc-100 dark:text-zinc-900">
+        <PageHeader
+          eyebrow="Crew & Attendance"
+          title="Crew Control"
+          subtitle={
+            isSelfServiceOnly
+              ? 'Personal check-in history and attendance records.'
+              : 'Monitor active crew, geofence status, and overtime settlement.'
+          }
+          actions={
+            <>
+              {activeProjectId && (
+                <ModuleBudgetBadge
+                  projectId={activeProjectId}
+                  department="crew"
+                  currency={activeProject?.currency}
+                />
+              )}
+              <span className="inline-flex h-9 items-center rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
                 {formatRoleLabel(projectRole)}
-              </div>
-            </div>
-          </div>
-        </header>
+              </span>
+            </>
+          }
+        />
 
         {(canSeeFinancials || canSeeCrewTable) && (
         <section className={cn('grid gap-4', canSeeFinancials ? 'sm:grid-cols-2 xl:grid-cols-5' : 'sm:grid-cols-2 xl:grid-cols-2')}>

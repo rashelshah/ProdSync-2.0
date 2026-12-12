@@ -1,6 +1,6 @@
 import type { ProjectUser } from '@/types'
 
-type UserLike = Pick<ProjectUser, 'role' | 'projectRoleTitle' | 'departmentId' | 'modules'> | null | undefined
+type UserLike = Pick<ProjectUser, 'role' | 'projectRoleTitle' | 'departmentId' | 'modules' | 'budgetTotalsOverride'> | null | undefined
 
 function hasProjectRole(user: UserLike, titles: string[]) {
   return Boolean(user?.projectRoleTitle && titles.includes(user.projectRoleTitle))
@@ -103,6 +103,9 @@ export function canManageArtSets(user: UserLike) {
 
 /** Money at project level is for the Executive Producer and Line Producer only. The API enforces it; this hides the UI. */
 export function canViewBudget(user: UserLike) {
+  if (typeof user?.budgetTotalsOverride === 'boolean') {
+    return user.budgetTotalsOverride
+  }
   return user?.role === 'EP' || user?.role === 'LineProducer'
 }
 

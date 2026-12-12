@@ -5,7 +5,7 @@ import { useTheme } from '@/components/theme/ThemeProvider'
 import type { ReportDepartmentRow } from '@/types'
 import { formatCurrency } from '@/utils'
 
-const BAR_COLORS = ['#f97316', '#8b5cf6', '#fb7185', '#14b8a6', '#0ea5e9', '#eab308', '#ec4899']
+const BAR_COLORS = ['#f97316', '#fb923c', '#fdba74', '#71717a', '#a1a1aa', '#52525b', '#d4d4d8']
 
 interface DepartmentBreakdownProps {
   departments: ReportDepartmentRow[]

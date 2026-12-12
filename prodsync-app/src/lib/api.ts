@@ -1,3 +1,4 @@
+import { usePreviewModeStore } from '@/features/auth/previewMode.store'
 import { supabase } from './supabase'
 import { showError } from './toast'
 
@@ -64,7 +65,12 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
   const accessToken = data.session?.access_token
   const headers = new Headers(init.headers)
   const isFormDataBody = typeof FormData !== 'undefined' && init.body instanceof FormData
-  const method = init.method ?? 'GET'
+  const method = (init.method ?? 'GET').toUpperCase()
+  if (method !== 'GET' && usePreviewModeStore.getState().previewMember) {
+    const message = 'Read-only preview simulation is active. Exit preview to make changes.'
+    showError(message, { id: 'preview-readonly' })
+    throw annotateError(message, { feedbackShown: true, status: 403 })
+  }
   const shouldLog = import.meta.env.DEV
 
   if (!headers.has('Content-Type') && init.body && !isFormDataBody) {

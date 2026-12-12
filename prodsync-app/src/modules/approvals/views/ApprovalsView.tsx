@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { invalidateProjectData } from '@/context/project-sync'
 import { approvalsService } from '@/services/approvals.service'
 import { KpiCard } from '@/components/shared/KpiCard'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
@@ -123,36 +124,36 @@ export function ApprovalsView() {
     <div className="page-shell space-y-6 md:space-y-0 pb-safe">
       {/* DESKTOP UI */}
       <div className="hidden xl:block space-y-6">
-      <header className="page-header">
-        <div>
-          <span className="page-kicker">Decision Layer</span>
-          <h1 className="page-title page-title-compact">Approvals Center</h1>
-          <p className="page-subtitle">Approval workflows now read and update the live backend queue for the selected project.</p>
-        </div>
-        <ProducerOnly>
-          <button
-            onClick={() => runApprovalAction(() => approveAllMutation.mutateAsync(), {
-              successMessage: 'All pending requests approved.',
-              loadingKey: 'approve-all',
-              loadingMessage: 'Approving all pending requests...',
-              errorMessage: 'Bulk approval failed.',
-            })}
-            className="btn-approve"
-            disabled={!activeProjectId || actionablePending.length === 0 || activeAction !== null}
-          >
-            <span className="material-symbols-outlined text-sm">done_all</span>
-            {activeAction === 'approve-all' ? 'Updating...' : 'Approve All'}
-          </button>
-        </ProducerOnly>
-      </header>
+      <PageHeader
+        eyebrow="Decision Layer"
+        title="Approvals Center"
+        subtitle="Review and approve pending requests across project departments."
+        actions={
+          <ProducerOnly>
+            <button
+              onClick={() => runApprovalAction(() => approveAllMutation.mutateAsync(), {
+                successMessage: 'All pending requests approved.',
+                loadingKey: 'approve-all',
+                loadingMessage: 'Approving all pending requests...',
+                errorMessage: 'Bulk approval failed.',
+              })}
+              className="btn-approve"
+              disabled={!activeProjectId || actionablePending.length === 0 || activeAction !== null}
+            >
+              <span className="material-symbols-outlined text-sm">done_all</span>
+              {activeAction === 'approve-all' ? 'Updating...' : 'Approve All'}
+            </button>
+          </ProducerOnly>
+        }
+      />
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6">
-        <KpiCard label="Total Pending" value={String(kpis?.totalPending ?? 0)} subLabel="Live queue size" />
-        <KpiCard label="High-Value" value={String(kpis?.highValue ?? 0)} subLabel="Awaiting real thresholds" />
+        <KpiCard label="Total Pending" value={String(kpis?.totalPending ?? 0)} subLabel="Open requests" />
+        <KpiCard label="High-Value" value={String(kpis?.highValue ?? 0)} subLabel="Priority sign-off" />
         <KpiCard label="Approved Today" value={String(kpis?.approvedToday ?? 0)} subLabel="Today only" />
         <KpiCard label="Rejected Today" value={String(kpis?.rejectedToday ?? 0)} subLabel="Today only" />
-        <KpiCard label="Pending Value" value={formatCurrency(kpis?.pendingValueINR ?? 0)} subLabel="Live financial exposure" />
-        <KpiCard label="Avg Action Time" value={`${kpis?.avgActionTimeMinutes ?? 0}m`} subLabel="Computed from audits" />
+        <KpiCard label="Pending Value" value={formatCurrency(kpis?.pendingValueINR ?? 0)} subLabel="Financial exposure" />
+        <KpiCard label="Avg Action Time" value={`${kpis?.avgActionTimeMinutes ?? 0}m`} subLabel="Turnaround speed" />
       </section>
 
 
@@ -299,49 +300,48 @@ export function ApprovalsView() {
 
     {/* MOBILE UI */}
     <div className="flex flex-col md:hidden mt-2 px-1 pb-[140px] min-h-screen">
-      {/* Header */}
-      <header className="px-3 mb-6">
-        <div className="flex items-center justify-between overflow-hidden rounded-[28px] border border-zinc-200/80 bg-white/88 px-4 py-4 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/8 dark:bg-zinc-900/82 dark:shadow-[0_20px_44px_rgba(0,0,0,0.32)]">
-          <div>
-            <span className="page-kicker text-orange-500">Decision Layer</span>
-            <h1 className="page-title page-title-compact mt-1 text-zinc-900 dark:text-white tracking-tight leading-none">Approvals Center</h1>
-          </div>
-          <ProducerOnly>
-            <button
-              onClick={() => runApprovalAction(() => approveAllMutation.mutateAsync(), {
+      <div className="px-3 mb-4">
+        <PageHeader
+          eyebrow="Decision Layer"
+          title="Approvals Center"
+          actions={
+            <ProducerOnly>
+              <button
+                onClick={() => runApprovalAction(() => approveAllMutation.mutateAsync(), {
                   successMessage: 'All pending requests approved.',
                   loadingKey: 'approve-all',
                   loadingMessage: 'Approving all pending requests...',
                   errorMessage: 'Bulk approval failed.',
-              })}
-              className="btn-approve px-4 py-3 rounded-xl text-xs font-bold tracking-wider text-center"
-              disabled={!activeProjectId || actionablePending.length === 0 || activeAction !== null}
-             >
-              Approve<br/>All
-            </button>
-          </ProducerOnly>
-        </div>
-      </header>
+                })}
+                className="btn-approve h-8 px-3 text-xs"
+                disabled={!activeProjectId || actionablePending.length === 0 || activeAction !== null}
+              >
+                Approve All
+              </button>
+            </ProducerOnly>
+          }
+        />
+      </div>
 
-      <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-8 px-3 pt-6 pb-[240px]">
+      <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-6 px-3 pt-2 pb-[240px]">
         <section className="px-1 pb-2">
-           <div className="flex items-center gap-4 mb-4">
-             <h2 className="text-[10px] font-bold tracking-[0.2em] uppercase text-zinc-500">LIVE PIPELINE</h2>
-             <div className="h-[1px] flex-1 bg-zinc-200 dark:bg-zinc-800"></div>
+           <div className="flex items-center gap-4 mb-3">
+             <h2 className="text-[11px] font-medium tracking-[0.16em] uppercase text-zinc-500">Live Pipeline</h2>
+             <div className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800"></div>
            </div>
-           
+
            <div className="grid grid-cols-2 gap-3">
-             <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl shadow-md min-w-0 flex flex-col justify-between">
-               <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">In Pipeline</span>
-               <div className="text-4xl font-headline font-extrabold text-zinc-900 dark:text-white mt-1 whitespace-nowrap w-full tracking-tighter" style={{ fontSize: String(kpis?.totalPending ?? 0).length >= 12 ? '0.9rem' : String(kpis?.totalPending ?? 0).length >= 10 ? '1.05rem' : String(kpis?.totalPending ?? 0).length >= 8 ? '1.25rem' : '2rem' }}>{kpis?.totalPending ?? 0}</div>
+             <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl min-w-0 flex flex-col justify-between">
+               <span className="text-zinc-500 text-[11px] font-medium uppercase tracking-wider truncate">In Pipeline</span>
+               <div className="text-2xl font-semibold tabular-nums text-zinc-900 dark:text-white mt-1 truncate">{kpis?.totalPending ?? 0}</div>
              </div>
-             <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl shadow-md min-w-0 flex flex-col justify-between">
-               <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">Avg Time</span>
-               <div className="text-4xl font-headline font-extrabold text-zinc-900 dark:text-white mt-1 whitespace-nowrap w-full tracking-tighter" style={{ fontSize: String(kpis?.avgActionTimeMinutes ?? 0).length >= 11 ? '0.9rem' : String(kpis?.avgActionTimeMinutes ?? 0).length >= 9 ? '1.05rem' : String(kpis?.avgActionTimeMinutes ?? 0).length >= 7 ? '1.25rem' : '2rem' }}>{kpis?.avgActionTimeMinutes ?? 0}m</div>
+             <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl min-w-0 flex flex-col justify-between">
+               <span className="text-zinc-500 text-[11px] font-medium uppercase tracking-wider truncate">Avg Time</span>
+               <div className="text-2xl font-semibold tabular-nums text-zinc-900 dark:text-white mt-1 truncate">{kpis?.avgActionTimeMinutes ?? 0}m</div>
              </div>
-             <div className="col-span-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl shadow-md min-w-0 flex flex-col justify-between">
-               <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">Pending Value</span>
-               <div className="text-4xl font-headline font-extrabold text-zinc-900 dark:text-white mt-1 whitespace-nowrap w-full tracking-tighter" style={{ fontSize: String(formatCurrency(kpis?.pendingValueINR ?? 0)).length >= 12 ? '0.9rem' : String(formatCurrency(kpis?.pendingValueINR ?? 0)).length >= 10 ? '1.05rem' : String(formatCurrency(kpis?.pendingValueINR ?? 0)).length >= 8 ? '1.25rem' : '2rem' }}>{formatCurrency(kpis?.pendingValueINR ?? 0)}</div>
+             <div className="col-span-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl min-w-0 flex flex-col justify-between">
+               <span className="text-zinc-500 text-[11px] font-medium uppercase tracking-wider truncate">Pending Value</span>
+               <div className="text-2xl font-semibold tabular-nums text-zinc-900 dark:text-white mt-1 truncate">{formatCurrency(kpis?.pendingValueINR ?? 0)}</div>
              </div>
            </div>
         </section>

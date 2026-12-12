@@ -8,6 +8,8 @@ import { approvalsService } from '@/services/approvals.service'
 import { alertsService } from '@/services/alerts.service'
 import { activityService } from '@/services/activity.service'
 import { locationsService } from '@/services/locations.service'
+import { projectsService } from '@/services/projects.service'
+import { reportsService } from '@/services/reports.service'
 import { mapDashboardKpis, buildDeptVelocity, buildBurnData, buildDeptSnapshots } from '@/services/adapters/dashboard.adapter'
 import { mapTransportKpis, transformFuelLog } from '@/services/adapters/transport.adapter'
 import { mapCrewKpis } from '@/services/adapters/crew.adapter'
@@ -60,9 +62,21 @@ export function useDashboardData() {
   })
   const reportQ = useQuery({
     queryKey: ['report-summary', activeProjectId],
-    queryFn: () => import('@/services/reports.service').then(m => m.reportsService.getSummary(activeProjectId!)),
+    queryFn: () => reportsService.getSummary(activeProjectId!),
     staleTime: 60_000,
     // Refused for everyone else; asking would put the whole dashboard into its error state.
+    enabled: Boolean(activeProjectId) && canSeeBudget,
+  })
+  const reportDepartmentsQ = useQuery({
+    queryKey: ['report-departments', activeProjectId],
+    queryFn: () => reportsService.getDepartments(activeProjectId!),
+    staleTime: 60_000,
+    enabled: Boolean(activeProjectId) && canSeeBudget,
+  })
+  const budgetAllocationsQ = useQuery({
+    queryKey: ['budget-allocations', activeProjectId],
+    queryFn: () => projectsService.getBudgetAllocations(activeProjectId!),
+    staleTime: 60_000,
     enabled: Boolean(activeProjectId) && canSeeBudget,
   })
   const locationsDashboardQ = useQuery({
@@ -80,6 +94,8 @@ export function useDashboardData() {
   const alerts = alertsQ.data ?? []
   const events = activityQ.data ?? []
   const report = reportQ.data
+  const reportDepartments = reportDepartmentsQ.data ?? []
+  const budgetAllocations = budgetAllocationsQ.data ?? []
   const locationsDashboard = locationsDashboardQ.data
 
   const kpis = mapDashboardKpis(otGroups, crew, report)
@@ -102,9 +118,12 @@ export function useDashboardData() {
     burnData,
     deptSnapshots,
     pendingApprovals: pendingApprovals.slice(0, 3),
-    alerts: alerts.slice(0, 4),
-    events: events.slice(0, 5),
+    alerts: alerts.slice(0, 8),
+    events: events.slice(0, 10),
     trips: trips.slice(0, 5),
     locationsDashboard,
+    report,
+    reportDepartments,
+    budgetAllocations,
   }
 }

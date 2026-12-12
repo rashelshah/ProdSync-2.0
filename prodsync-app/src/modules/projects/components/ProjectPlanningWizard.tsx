@@ -6,6 +6,7 @@ import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, 
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Check, ChevronDown, CircleHelp, GripVertical } from 'lucide-react'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { Surface } from '@/components/shared/Surface'
 import { ExistingProjectBudgetImport } from '@/modules/projects/components/ExistingProjectBudgetImport'
 import { KpiCard } from '@/components/shared/KpiCard'
@@ -440,28 +441,32 @@ export function ProjectPlanningWizard() {
     const draftProgressPercent = Math.round(((stepIndex + 1) / steps.length) * 100)
     return (
       <Tooltip.Provider delayDuration={350} skipDelayDuration={120}>
-        <div className="page-shell page-shell-narrow pb-12 max-md:pt-16">
-          <header className="page-header page-header-card">
-            <div>
-              <span className="page-kicker">Project Planning</span>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="page-title page-title-compact">{currentStep.title}</h1>
+        <div className="page-shell page-shell-narrow pb-12">
+          <PageHeader
+            eyebrow="Project Planning"
+            title={
+              <span className="inline-flex items-center gap-2">
+                {currentStep.title}
                 <HelpMarker label="Project Information" content="Create the project here. This becomes the official planning entry point." />
+              </span>
+            }
+            subtitle={currentStep.help}
+            actions={
+              <div className="min-w-[210px] rounded-xl border border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
+                  <span>Completion</span>
+                  <span className="font-semibold text-zinc-900 tabular-nums dark:text-white">{draftProgressPercent}%</span>
+                </div>
+                <div className="mt-2 h-1.5 rounded-full bg-zinc-200 dark:bg-white/10"><div className="h-full rounded-full bg-orange-500" style={{ width: `${draftProgressPercent}%` }} /></div>
               </div>
-              <p className="page-subtitle">{currentStep.help}</p>
-            </div>
-            <Surface variant="raised" className="min-w-[260px]" padding="md">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">Estimated Completion</p>
-              <p className="mt-2 text-3xl font-bold tracking-[-0.05em] text-zinc-900 dark:text-white">{draftProgressPercent}%</p>
-              <div className="mt-3 h-2 rounded-full bg-zinc-200 dark:bg-white/10"><div className="h-full rounded-full bg-orange-500" style={{ width: `${draftProgressPercent}%` }} /></div>
-            </Surface>
-          </header>
+            }
+          />
 
           <section className="grid gap-3 md:grid-cols-5">
             {steps.map((step, index) => {
               const state = index === stepIndex ? 'Current' : 'Upcoming'
               return (
-                <div key={step.id} className={cn('rounded-[24px] border px-4 py-4 text-left transition-all', index === stepIndex ? 'border-orange-300 bg-orange-50 dark:border-orange-500/30 dark:bg-orange-500/10' : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900')}>
+                <div key={step.id} className={cn('rounded-xl border px-3.5 py-3 text-left transition-colors', index === stepIndex ? 'border-orange-300 bg-orange-50 dark:border-orange-500/30 dark:bg-orange-500/10' : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900')}>
                   <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Step {index + 1} of {steps.length} | {state}</p>
                   <div className="mt-2 flex items-center gap-2">
                     <p className="text-sm font-semibold text-zinc-900 dark:text-white">{step.title}</p>
@@ -644,32 +649,36 @@ export function ProjectPlanningWizard() {
 
   return (
     <Tooltip.Provider delayDuration={350} skipDelayDuration={120}>
-      <div className="page-shell page-shell-narrow pb-12 max-md:pt-16">
-      <header className="page-header page-header-card">
-        <div>
-          <span className="page-kicker">Project Planning</span>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="page-title page-title-compact">{currentStep.title}</h1>
+      <div className="page-shell page-shell-narrow pb-12">
+      <PageHeader
+        eyebrow="Project Planning"
+        title={
+          <span className="inline-flex items-center gap-2">
+            {currentStep.title}
             <HelpMarker label={currentStep.title} content={currentStep.help} />
-          </div>
-          <p className="page-subtitle">{currentStep.help}</p>
-          <div className="mt-3">
+          </span>
+        }
+        subtitle={currentStep.help}
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
             <ExistingProjectBudgetImport project={planning.project} onImported={reloadAfterImport} onOpenChange={setImportOpen} />
+            <div className="min-w-[180px] rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-950">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
+                <span>Completion</span>
+                <span className="font-semibold text-zinc-900 tabular-nums dark:text-white">{planning.progressPercent}%</span>
+              </div>
+              <div className="mt-1.5 h-1.5 rounded-full bg-zinc-200 dark:bg-white/10"><div className="h-full rounded-full bg-orange-500" style={{ width: `${planning.progressPercent}%` }} /></div>
+            </div>
           </div>
-        </div>
-        <Surface variant="raised" className="min-w-[260px]" padding="md">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">Estimated Completion</p>
-          <p className="mt-2 text-3xl font-bold tracking-[-0.05em] text-zinc-900 dark:text-white">{planning.progressPercent}%</p>
-          <div className="mt-3 h-2 rounded-full bg-zinc-200 dark:bg-white/10"><div className="h-full rounded-full bg-orange-500" style={{ width: `${planning.progressPercent}%` }} /></div>
-        </Surface>
-      </header>
+        }
+      />
 
       <section className="grid gap-3 md:grid-cols-5">
         {steps.map((step, index) => {
           const stepSection = planning.sections.find(item => item.sectionType === step.id)
           const state = index === stepIndex ? 'Current' : stepSection?.isCompleted ? 'Completed' : stepSection?.isSkipped ? 'Skipped' : 'Upcoming'
           return (
-            <div key={step.id} role="button" tabIndex={0} aria-disabled={actionBusy} onClick={() => !actionBusy && setStepIndex(index)} onKeyDown={event => { if (actionBusy) return; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setStepIndex(index) } }} className={cn('rounded-[24px] border px-4 py-4 text-left transition-all', index === stepIndex ? 'border-orange-300 bg-orange-50 dark:border-orange-500/30 dark:bg-orange-500/10' : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900', actionBusy && 'cursor-not-allowed opacity-75')}>
+            <div key={step.id} role="button" tabIndex={0} aria-disabled={actionBusy} onClick={() => !actionBusy && setStepIndex(index)} onKeyDown={event => { if (actionBusy) return; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setStepIndex(index) } }} className={cn('rounded-xl border px-3.5 py-3 text-left transition-colors', index === stepIndex ? 'border-orange-300 bg-orange-50 dark:border-orange-500/30 dark:bg-orange-500/10' : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900', actionBusy && 'cursor-not-allowed opacity-75')}>
               <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Step {index + 1} | {state}</p>
               <div className="mt-2 flex items-center gap-2">
                 <p className="text-sm font-semibold text-zinc-900 dark:text-white">{step.title}</p>

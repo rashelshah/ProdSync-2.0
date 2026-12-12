@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ActionFeedbackToast } from '@/components/shared/ActionFeedbackToast'
 import { ModuleBudgetBadge } from '@/components/project/ModuleBudgetBadge'
 import { KpiCard } from '@/components/shared/KpiCard'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
@@ -206,22 +207,22 @@ function ModalShell({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4 py-8 backdrop-blur-sm pt-safe">
-      <Surface variant="table" padding="lg" className="w-full max-w-xl border border-zinc-200 shadow-2xl dark:border-zinc-800 flex flex-col max-h-[85vh] sm:max-h-[85vh]">
-        <div className="flex items-start justify-between gap-4 shrink-0">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-sm pt-safe">
+      <Surface variant="table" padding="none" className="w-full max-w-lg rounded-xl border border-zinc-200 p-5 shadow-xl dark:border-zinc-800 flex flex-col max-h-[88vh]">
+        <div className="flex items-start justify-between gap-4 border-b border-zinc-200/80 pb-3 dark:border-zinc-800 shrink-0">
           <div>
             <p className="section-kicker">{kicker}</p>
-            <h2 className="section-title">{title}</h2>
-            <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{description}</p>
+            <h2 className="section-title mt-0.5">{title}</h2>
+            <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">{description}</p>
           </div>
-          <button onClick={onClose} disabled={isSubmitting} className="btn-ghost px-3 py-2 text-[10px]">
+          <button onClick={onClose} disabled={isSubmitting} className="btn-ghost h-8 px-2.5 text-xs">
             Close
           </button>
         </div>
 
-        <div className="mt-6 flex-1 overflow-y-auto pr-2 break-words custom-scrollbar">{children}</div>
+        <div className="mt-4 flex-1 overflow-y-auto pr-1 break-words settings-scrollbar">{children}</div>
 
-        <div className="mt-6 flex justify-end gap-3 shrink-0">
+        <div className="mt-4 flex justify-end gap-2.5 border-t border-zinc-200/80 pt-3 dark:border-zinc-800 shrink-0">
           <button onClick={onClose} disabled={isSubmitting} className="btn-ghost">
             Cancel
           </button>
@@ -1325,42 +1326,39 @@ export function ExpensesView() {
       />
 
       <div className="hidden md:block space-y-6">
-        <header className="page-header">
-        <div>
-          <span className="page-kicker">{canViewBudgetAccess ? 'Budget Tracking' : 'Art Operations'}</span>
-          <h1 className="page-title page-title-compact">Art & Expenses</h1>
-          <p className="page-subtitle">
-            {canViewBudgetAccess
-              ? `Live petty cash, props, set builds, and budget visibility for ${activeProject.name}.`
-              : `Track petty cash, props, and set builds for ${activeProject.name}.`}
-          </p>
-        </div>
-
-        <div className="flex flex-col items-end gap-3">
-          <ModuleBudgetBadge
-            projectId={activeProjectId}
-            department="art"
-            currency={activeProject.currency}
-          />
-          <div className="flex items-center gap-3">
-            {canCreateExpenses && (
-              <button onClick={openExpenseModal} className="btn-primary">
-                + Add Art Expense
-              </button>
-            )}
-            {canManagePropsAccess && (
-              <button onClick={openCreatePropModal} className="btn-primary">
-                + Add Prop Master
-              </button>
-            )}
-            {canManageSetsAccess && (
-              <button onClick={openCreateSetModal} className="btn-primary">
-                + Add Production Set
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+        <PageHeader
+          eyebrow={canViewBudgetAccess ? 'Budget Tracking' : 'Art Operations'}
+          title="Art Department"
+          subtitle={
+            canViewBudgetAccess
+              ? `Petty cash, props, set builds, and department spend for ${activeProject.name}.`
+              : `Track petty cash, props, and set builds for ${activeProject.name}.`
+          }
+          actions={
+            <>
+              <ModuleBudgetBadge
+                projectId={activeProjectId}
+                department="art"
+                currency={activeProject.currency}
+              />
+              {canManagePropsAccess && (
+                <button onClick={openCreatePropModal} className="btn-soft">
+                  + Add Prop
+                </button>
+              )}
+              {canManageSetsAccess && (
+                <button onClick={openCreateSetModal} className="btn-soft">
+                  + Add Set
+                </button>
+              )}
+              {canCreateExpenses && (
+                <button onClick={openExpenseModal} className="btn-primary">
+                  + Add Art Expense
+                </button>
+              )}
+            </>
+          }
+        />
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {desktopStats.map(card => (
@@ -1618,15 +1616,12 @@ export function ExpensesView() {
       </div>
 
       <div className="md:hidden mt-2 px-1 pb-44">
-        <header className="px-3">
-          <div className="overflow-hidden rounded-[28px] border border-zinc-200/80 bg-white/88 px-4 py-4 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/8 dark:bg-zinc-900/82 dark:shadow-[0_20px_44px_rgba(0,0,0,0.32)]">
-            <span className="page-kicker text-orange-500">{canViewBudgetAccess ? 'Budget Tracking' : 'Art Operations'}</span>
-            <h1 className="page-title page-title-compact mt-1 text-zinc-900 dark:text-white">Art & Expenses</h1>
-            <p className="page-subtitle mt-2 text-zinc-500 dark:text-zinc-400">
-              {canViewBudgetAccess ? 'Track expenses, props, set builds, and budget' : 'Track expenses, props, and set builds'}
-            </p>
-          </div>
-        </header>
+        <PageHeader
+          className="px-3 mb-2"
+          eyebrow={canViewBudgetAccess ? 'Budget Tracking' : 'Art Operations'}
+          title="Art Department"
+          subtitle={canViewBudgetAccess ? 'Track expenses, props, set builds, and budget.' : 'Track expenses, props, and set builds.'}
+        />
 
         {activeMobileTab === 'home' && (
         <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-8 px-3 pt-6 pb-28">

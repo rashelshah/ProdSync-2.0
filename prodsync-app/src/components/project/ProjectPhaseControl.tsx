@@ -51,18 +51,17 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
   }
 
   return (
-    <div className={cn('space-y-4', compact && 'space-y-3')}>
-      <div className={cn('rounded-[22px] border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900', compact && 'p-3')}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Project Phase</p>
-            <p className="mt-1 text-sm font-semibold text-zinc-900 dark:text-white">{formatProjectPhase(project.projectPhase)}</p>
-          </div>
+    <div className={cn('space-y-3', compact && 'space-y-0')}>
+      {compact ? (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">
+            Phase
+          </span>
           <select
             value={project.projectPhase}
             onChange={event => handlePhaseChange(event.target.value as ProjectPhase)}
             disabled={!canManagePhase || updatePhaseMutation.isPending}
-            className="auth-input min-w-[190px] disabled:cursor-not-allowed disabled:opacity-60"
+            className="h-8 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-900 outline-none transition-colors focus:border-orange-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white"
             aria-label="Project phase"
           >
             {PROJECT_PHASE_OPTIONS.map(option => (
@@ -70,27 +69,44 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
             ))}
           </select>
         </div>
-        {!canManagePhase && (
-          <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">Phase changes are limited to production leadership for this project.</p>
-        )}
-      </div>
+      ) : (
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-900/70">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">Current Phase</p>
+            <select
+              value={project.projectPhase}
+              onChange={event => handlePhaseChange(event.target.value as ProjectPhase)}
+              disabled={!canManagePhase || updatePhaseMutation.isPending}
+              className="h-9 min-w-[190px] rounded-lg border border-zinc-200 bg-white px-3 text-[13.5px] font-medium text-zinc-900 outline-none transition-colors focus:border-orange-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white"
+              aria-label="Project phase"
+            >
+              {PROJECT_PHASE_OPTIONS.map(option => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+          {!canManagePhase && (
+            <p className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">Phase changes are limited to Executive Producers.</p>
+          )}
+        </div>
+      )}
 
       {showHistory && (
-        <div className="rounded-[22px] border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Phase History</p>
-          <div className="mt-4 space-y-3">
+        <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">Phase History</p>
+          <div className="mt-3 max-h-[420px] divide-y divide-zinc-200/70 overflow-y-auto settings-scrollbar dark:divide-zinc-800/80">
             {(historyQ.data ?? []).length === 0 ? (
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">No phase changes recorded yet.</p>
+              <p className="py-4 text-[13px] text-zinc-500 dark:text-zinc-400">No phase changes recorded yet.</p>
             ) : (
               historyQ.data?.map(item => (
-                <div key={item.id} className="rounded-[18px] bg-zinc-50 px-4 py-3 dark:bg-zinc-900">
-                  <p className="text-sm font-semibold text-zinc-900 dark:text-white">
-                    {item.previousPhase ? `${formatProjectPhase(item.previousPhase)} to ` : ''}{formatProjectPhase(item.newPhase)}
+                <div key={item.id} className="py-3 first:pt-1 last:pb-1">
+                  <p className="text-[13.5px] font-medium text-zinc-900 dark:text-white">
+                    {item.previousPhase ? `${formatProjectPhase(item.previousPhase)} → ` : ''}{formatProjectPhase(item.newPhase)}
                   </p>
-                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                    {item.changedByName} on {formatDate(item.changedAt)}
+                  <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    {formatDate(item.changedAt)} · by {item.changedByName}
                   </p>
-                  {item.notes && <p className="mt-2 text-xs leading-5 text-zinc-600 dark:text-zinc-300">{item.notes}</p>}
+                  {item.notes && <p className="mt-1.5 text-xs leading-5 text-zinc-600 dark:text-zinc-300">{item.notes}</p>}
                 </div>
               ))
             )}
