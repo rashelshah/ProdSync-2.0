@@ -1,10 +1,15 @@
-import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useMemo, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import { AlertTriangle, Hammer, Package, Plus, Receipt } from 'lucide-react'
 import { ActionFeedbackToast } from '@/components/shared/ActionFeedbackToast'
-import { ModuleBudgetBadge } from '@/components/project/ModuleBudgetBadge'
-import { KpiCard } from '@/components/shared/KpiCard'
+import {
+  OpenKpiStrip,
+  OperationalAlertBanner,
+  type OpenKpiItem,
+} from '@/components/shared/DepartmentCanvas'
+import { ModuleTabs } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
-import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
@@ -20,10 +25,17 @@ import {
   isArtDirector,
 } from '@/features/auth/role-capabilities'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
+import { useDepartmentBudget } from '@/hooks/useDepartmentBudget'
+import {
+  ArtAlertsTab,
+  ArtExpensesTab,
+  ArtPropsTab,
+  ArtSetsTab,
+  type ArtTabId,
+} from '@/modules/expenses/components/ArtWorkspaceTabs'
 import { useArtData } from '@/modules/expenses/hooks/useArtData'
 import type {
   ArtExpense,
-  ArtExpenseApprovalStatus,
   ArtExpenseCategory,
   ArtProp,
   ArtPropSourcingType,
@@ -33,9 +45,7 @@ import type {
 } from '@/modules/expenses/types'
 import { artService } from '@/services/art.service'
 import { approvalsService } from '@/services/approvals.service'
-import { formatCurrency, formatDate, formatTime, timeAgo } from '@/utils'
-import { useMobileScrollHide } from '@/hooks/useMobileScrollHide'
-import { LiquidGlassNavbar } from '@/components/shared/LiquidGlassNavbar'
+import { formatCurrency } from '@/utils'
 
 const emptyExpenseForm = {
   description: '',
@@ -60,10 +70,6 @@ const emptySetForm = {
   actualCost: '',
   status: 'planned' as ArtSetStatus,
   progressPercentage: '0',
-}
-
-function formatDateTime(value: string) {
-  return `${formatDate(value)} | ${formatTime(value)}`
 }
 
 function parseNonNegativeNumber(value: string, fieldLabel: string) {
@@ -91,94 +97,6 @@ function parseProgress(value: string) {
   }
 
   return parsed
-}
-
-function panelEmpty(title: string, description: string) {
-  return (
-    <div className="px-6 py-10 text-center">
-      <p className="text-sm font-semibold text-zinc-900 dark:text-white">{title}</p>
-      <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{description}</p>
-    </div>
-  )
-}
-
-function expenseCategoryLabel(category: ArtExpenseCategory) {
-  return category.charAt(0).toUpperCase() + category.slice(1)
-}
-
-function expenseValidationBadge(expense: ArtExpense) {
-  if (expense.status === 'anomaly') {
-    return <StatusBadge variant="mismatch" label={String(expense.ocrData.mismatchLabel ?? 'Amount Not Matching')} />
-  }
-
-  if (expense.status === 'verified') {
-    return <StatusBadge variant="active" label="Receipt Verified" />
-  }
-
-  return <StatusBadge variant="warning" label={expense.hasReceipt ? 'Receipt Pending Review' : 'Missing Receipt'} />
-}
-
-function expenseApprovalBadge(status: ArtExpenseApprovalStatus) {
-  if (status === 'approved') {
-    return <StatusBadge variant="approved" label="Approved" />
-  }
-
-  if (status === 'denied') {
-    return <StatusBadge variant="rejected" label="Denied" />
-  }
-
-  if (status === 'pending_art_director') {
-    return <StatusBadge variant="pending" label="Pending Art Director" />
-  }
-
-  return <StatusBadge variant="pending" label="Pending Producer" />
-}
-
-function expenseApprovalText(status: ArtExpenseApprovalStatus) {
-  if (status === 'approved') return 'Producer approved'
-  if (status === 'denied') return 'Denied'
-  if (status === 'pending_art_director') return 'Waiting for Art Director'
-  return 'Art Director approved | Waiting for Producer'
-}
-
-function propStatusBadge(status: ArtPropStatus) {
-  if (status === 'missing') return <StatusBadge variant="rejected" label="Missing" />
-  if (status === 'returned') return <StatusBadge variant="completed" label="Returned" />
-  if (status === 'in_use') return <StatusBadge variant="active" label="In Use" />
-  return <StatusBadge variant="stable" label="In Storage" />
-}
-
-function setStatusBadge(status: ArtSetStatus) {
-  if (status === 'completed') return <StatusBadge variant="completed" label="Completed" />
-  if (status === 'in_progress') return <StatusBadge variant="active" label="In Progress" />
-  return <StatusBadge variant="pending" label="Planned" />
-}
-
-type StatCard = {
-  label: string
-  value: string
-  subLabel: string
-  subType?: 'warning' | 'critical' | 'default' | 'success'
-}
-
-function SectionHeader({
-  kicker,
-  title,
-  action,
-}: {
-  kicker: string
-  title: string
-  action?: ReactNode
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4 border-b border-zinc-200 px-6 py-5 dark:border-zinc-800">
-      <div>
-        <p className="section-kicker">{kicker}</p>
-        <p className="section-title">{title}</p>
-      </div>
-      {action}
-    </div>
-  )
 }
 
 function ModalShell({
@@ -683,8 +601,14 @@ function SetModal({
 }
 
 export function ExpensesView() {
-  const [activeMobileTab, setActiveMobileTab] = useState<'home' | 'expenses' | 'props' | 'sets'>('home')
-  const { navRef: bottomNavRef, companionRef: floatingActionsRef } = useMobileScrollHide()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawTab = searchParams.get('tab')
+  const activeTab: ArtTabId =
+    rawTab === 'expenses' || rawTab === 'props' || rawTab === 'sets' || rawTab === 'alerts'
+      ? rawTab
+      : 'expenses'
+  const [highlightedExpenseId, setHighlightedExpenseId] = useState<string | null>(null)
+  const [propFilterKey, setPropFilterKey] = useState<'all' | 'in_use' | 'in_storage' | 'overdue'>('all')
   const queryClient = useQueryClient()
   const user = useProjectUser()
   const { activeProjectId, activeProject, isLoadingProjectContext } = useResolvedProjectContext()
@@ -746,61 +670,97 @@ export function ExpensesView() {
   const activeSets = sets.filter(set => set.status === 'in_progress').length
   const missingReceipts = expenses.filter(expense => !expense.hasReceipt).length
   const overdueProps = props.filter(prop => prop.isOverdue || prop.status === 'missing').length
-  const criticalAlerts = alerts.filter(alert => alert.type === 'critical')
-  const desktopStatCards: StatCard[] = canViewBudgetAccess && budget
-    ? [
-        {
-          label: 'Art Spend',
-          value: formatCurrency(budget.usedBudget),
-          subLabel: `${expenses.length} logged expenses`,
-          subType: missingReceipts > 0 ? 'warning' : 'default',
-        },
-        {
-          label: 'Remaining Budget',
-          value: formatCurrency(budget.remainingBudget),
-          subLabel: budget.isExceeded ? 'Budget exceeded' : 'Current buffer',
-          subType: budget.isExceeded ? 'critical' : 'success',
-        },
-      ]
-    : [
-        {
-          label: 'Expenses Logged',
-          value: String(expenses.length),
-          subLabel: `${missingReceipts} missing receipts`,
-          subType: missingReceipts > 0 ? 'warning' : 'default',
-        },
-      ]
-  const desktopStats: StatCard[] = [
-    ...desktopStatCards,
-    {
-      label: 'Props Tracked',
-      value: String(props.length),
-      subLabel: `${overdueProps} flagged returns or missing`,
-      subType: overdueProps > 0 ? 'warning' : 'default',
-    },
-    {
-      label: 'Set Builds',
-      value: String(sets.length),
-      subLabel: `${activeSets} active construction lines`,
-      subType: activeSets > 0 ? 'warning' : 'default',
-    },
-  ]
-  const mobileStats = [
-    ...(canViewBudgetAccess && budget
+
+  const liveArtSpend = useMemo(() => {
+    const nonDeniedExpensesTotal = expenses
+      .filter(expense => expense.approvalStatus !== 'denied')
+      .reduce((sum, expense) => sum + Number(expense.manualAmount ?? expense.amount ?? 0), 0)
+    const completedSetsTotal = sets
+      .filter(set => set.status === 'completed')
+      .reduce((sum, set) => sum + Number(set.actualCost ?? 0), 0)
+    return Math.max(budget?.usedBudget ?? 0, nonDeniedExpensesTotal + completedSetsTotal)
+  }, [budget?.usedBudget, expenses, sets])
+
+  const departmentBudget = useDepartmentBudget(activeProjectId, 'art', {
+    liveUsedBudget: liveArtSpend,
+    fallbackAllocatedBudget: budget?.allocatedBudget ?? 0,
+  })
+
+  const currency = activeProject?.currency ?? 'INR'
+  const kpiItems: OpenKpiItem[] = [
+    ...(canViewBudgetAccess
       ? [
-          { label: 'Art Spend', value: formatCurrency(budget.usedBudget), icon: 'payments', tone: 'text-orange-500' },
           {
-            label: 'Remaining',
-            value: formatCurrency(budget.remainingBudget),
-            icon: 'account_balance_wallet',
-            tone: budget.isExceeded ? 'text-red-500' : 'text-emerald-500',
+            id: 'art-spend',
+            label: 'Art Spend',
+            value: formatCurrency(departmentBudget.usedBudget, currency),
+            subtext: `${expenses.length} logged ${expenses.length === 1 ? 'expense' : 'expenses'} · ${departmentBudget.utilizationPercent}% used`,
+            tone: (missingReceipts > 0 ? 'warning' : 'default') as OpenKpiItem['tone'],
+            progress: {
+              percent: departmentBudget.utilizationPercent,
+              isExceeded: departmentBudget.isExceeded,
+            },
+          },
+          {
+            id: 'remaining-budget',
+            label: 'Remaining Budget',
+            value: formatCurrency(departmentBudget.remainingBudget, currency),
+            subtext: `of ${formatCurrency(departmentBudget.allocatedBudget, currency)} allocated`,
+            tone: (departmentBudget.isExceeded ? 'critical' : 'default') as OpenKpiItem['tone'],
           },
         ]
-      : []),
-    { label: 'Expenses', value: String(expenses.length), icon: 'receipt_long', tone: missingReceipts > 0 ? 'text-amber-500' : 'text-orange-500' },
-    { label: 'Props', value: String(props.length), icon: 'category', tone: overdueProps > 0 ? 'text-red-500' : 'text-sky-500' },
-    { label: 'Set Builds', value: String(sets.length), icon: 'foundation', tone: 'text-orange-500' },
+      : [
+          {
+            id: 'expenses-logged',
+            label: 'Expenses Logged',
+            value: String(expenses.length),
+            subtext: `${missingReceipts} missing ${missingReceipts === 1 ? 'receipt' : 'receipts'}`,
+            tone: (missingReceipts > 0 ? 'warning' : 'default') as OpenKpiItem['tone'],
+          },
+        ]),
+    {
+      id: 'props-tracked',
+      label: 'Props Tracked',
+      value: String(props.length),
+      subtext:
+        overdueProps > 0
+          ? `${overdueProps} overdue ${overdueProps === 1 ? 'return' : 'returns'}`
+          : 'All returns on schedule',
+      tone: overdueProps > 0 ? 'warning' : 'default',
+    },
+    {
+      id: 'set-builds',
+      label: 'Set Builds',
+      value: String(sets.length),
+      subtext: `${activeSets} active construction`,
+      tone: 'default',
+    },
   ]
+
+  const alertBreakdown: string[] = []
+  if (missingReceipts > 0) {
+    alertBreakdown.push(`${missingReceipts} missing ${missingReceipts === 1 ? 'receipt' : 'receipts'}`)
+  }
+  if (overdueProps > 0) {
+    alertBreakdown.push(`${overdueProps} overdue ${overdueProps === 1 ? 'return' : 'returns'}`)
+  }
+  const alertBannerSummary =
+    alertBreakdown.length > 0
+      ? `${alerts.length} operational ${alerts.length === 1 ? 'alert' : 'alerts'} · ${alertBreakdown.join(', ')}`
+      : `${alerts.length} operational ${alerts.length === 1 ? 'alert' : 'alerts'} active`
+
+  const tabs = [
+    { id: 'expenses' as const, label: 'Petty Cash & Receipts', icon: Receipt, badge: expenses.length },
+    { id: 'props' as const, label: 'Props Lifecycle', icon: Package, badge: props.length },
+    { id: 'sets' as const, label: 'Set Builds', icon: Hammer, badge: sets.length },
+    { id: 'alerts' as const, label: 'Operational Alerts', icon: AlertTriangle, badge: alerts.length },
+  ]
+
+  function handleTabChange(tabId: ArtTabId) {
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.set('tab', tabId)
+    setSearchParams(nextParams, { replace: true })
+  }
 
   async function refreshArtQueries() {
     await invalidateProjectData(queryClient, {
@@ -1325,624 +1285,130 @@ export function ExpensesView() {
         onClose={closeReceiptPreview}
       />
 
-      <div className="hidden md:block space-y-6">
+      <div className="space-y-5">
         <PageHeader
-          eyebrow={canViewBudgetAccess ? 'Budget Tracking' : 'Art Operations'}
+          eyebrow="Art & Set Design"
           title="Art Department"
-          subtitle={
-            canViewBudgetAccess
-              ? `Petty cash, props, set builds, and department spend for ${activeProject.name}.`
-              : `Track petty cash, props, and set builds for ${activeProject.name}.`
-          }
+          subtitle="Manage petty cash, props lifecycle, and set construction."
           actions={
             <>
-              <ModuleBudgetBadge
-                projectId={activeProjectId}
-                department="art"
-                currency={activeProject.currency}
-              />
-              {canManagePropsAccess && (
-                <button onClick={openCreatePropModal} className="btn-soft">
-                  + Add Prop
+              {canManagePropsAccess ? (
+                <button
+                  type="button"
+                  onClick={openCreatePropModal}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-white/[0.1] dark:text-neutral-200 dark:hover:bg-white/[0.05]"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  Add Prop
                 </button>
-              )}
-              {canManageSetsAccess && (
-                <button onClick={openCreateSetModal} className="btn-soft">
-                  + Add Set
+              ) : null}
+              {canManageSetsAccess ? (
+                <button
+                  type="button"
+                  onClick={openCreateSetModal}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-white/[0.1] dark:text-neutral-200 dark:hover:bg-white/[0.05]"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  Add Set
                 </button>
-              )}
-              {canCreateExpenses && (
-                <button onClick={openExpenseModal} className="btn-primary">
-                  + Add Art Expense
+              ) : null}
+              {canCreateExpenses ? (
+                <button
+                  type="button"
+                  onClick={openExpenseModal}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-orange-500 px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-orange-400"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                  Add Art Expense
                 </button>
-              )}
+              ) : null}
             </>
           }
         />
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {desktopStats.map(card => (
-          <KpiCard
-            key={card.label}
-            label={card.label}
-            value={card.value}
-            subLabel={card.subLabel}
-            subType={card.subType}
-          />
-        ))}
-      </section>
+        <OpenKpiStrip items={kpiItems} />
 
-      <div className="grid gap-6 xl:grid-cols-[1.55fr_1fr]">
-        <div className="space-y-6">
-          <Surface variant="table" padding="none" className="overflow-hidden">
-            <SectionHeader
-              kicker="Finance"
-              title="Petty Cash & Receipts"
-              action={canCreateExpenses ? (
-                <button onClick={openExpenseModal} className="text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-600 hover:text-orange-500 dark:text-orange-400">
-                  Add Expense
-                </button>
-              ) : undefined}
-            />
-
-            {expenses.length === 0 ? (
-              panelEmpty('No expenses logged yet', 'Start recording art department spend with receipts and OCR-ready previews.')
-            ) : (
-              <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                {expenses.map(expense => (
-                  <div key={expense.id} className="px-6 py-5">
-                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-3">
-                          <p className="text-sm font-semibold text-zinc-900 dark:text-white">{expense.description}</p>
-                          {expenseValidationBadge(expense)}
-                          {expenseApprovalBadge(expense.approvalStatus)}
-                        </div>
-                        <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                          {expenseCategoryLabel(expense.category)} | Qty {expense.quantity} | Logged by {expense.createdByName ?? 'ProdSync User'} | {formatDateTime(expense.createdAt)}
-                        </p>
-                        <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                          Approval status: {expenseApprovalText(expense.approvalStatus)}
-                          {expense.reviewedAt ? ` | ${formatDateTime(expense.reviewedAt)}` : ''}
-                          {expense.reviewedByName ? ` | ${expense.reviewedByName}` : ''}
-                        </p>
-                        {expense.approvalNote && (
-                          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{expense.approvalNote}</p>
-                        )}
-                        {(((canApproveExpenseAsArtDirector && expense.approvalStatus === 'pending_art_director')
-                          || (canApproveExpenseAsProducer && expense.approvalStatus === 'pending_producer'))
-                          && expense.approvalId) && (
-                          <div className="mt-3 flex flex-wrap gap-3">
-                            <button
-                              onClick={() => void handleExpenseApproval(expense, 'approved')}
-                              disabled={approveExpenseMutation.isPending || denyExpenseMutation.isPending}
-                              className="btn-primary px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.14em] disabled:opacity-60"
-                            >
-                              {approveExpenseMutation.isPending ? 'Approving...' : 'Approve'}
-                            </button>
-                            <button
-                              onClick={() => void handleExpenseApproval(expense, 'denied')}
-                              disabled={approveExpenseMutation.isPending || denyExpenseMutation.isPending}
-                              className="btn-ghost px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-red-500 dark:text-red-400 disabled:opacity-60"
-                            >
-                              {denyExpenseMutation.isPending ? 'Denying...' : 'Deny'}
-                            </button>
-                          </div>
-                        )}
-                        <p className="mt-3 text-lg font-semibold text-zinc-900 dark:text-white">{formatCurrency(expense.manualAmount)}</p>
-                        {expense.receiptUrl && (
-                          <button onClick={() => openUploadedReceiptPreview(expense)} className="mt-3 inline-flex text-xs font-semibold uppercase tracking-[0.12em] text-orange-600 hover:text-orange-500 dark:text-orange-400">
-                            Preview Receipt
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="w-full max-w-sm rounded-3xl border border-zinc-200 bg-zinc-50 px-4 py-4 dark:border-zinc-800 dark:bg-zinc-950">
-                        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">OCR Snapshot</p>
-                        <p className="mt-3 text-sm text-zinc-900 dark:text-white">
-                          Entered amount: {formatCurrency(expense.manualAmount)}
-                        </p>
-                        <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                          Receipt amount: {formatCurrency(expense.extractedAmount)}
-                        </p>
-                        <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                          Entered quantity: {expense.quantity}
-                        </p>
-                        {typeof expense.ocrData.extractedQuantity === 'number' && (
-                          <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                            Receipt quantity: {Number(expense.ocrData.extractedQuantity)}
-                          </p>
-                        )}
-                        {expense.status === 'anomaly' && (
-                          <p className="mt-2 text-sm font-medium text-red-500 dark:text-red-400">
-                            {String(expense.ocrData.mismatchLabel ?? expense.ocrData.anomalyMessage ?? 'Amount Not Matching')}
-                          </p>
-                        )}
-                        {canRemoveExpenses && (
-                          <div className="mt-4 flex justify-end">
-                            <button onClick={() => handleDeleteExpense(expense)} className="text-[11px] font-semibold uppercase tracking-[0.12em] text-red-500 hover:text-red-400">
-                              Remove
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Surface>
-
-          <Surface variant="table" padding="none" className="overflow-hidden">
-            <SectionHeader
-              kicker="Construction"
-              title="Set Builds"
-              action={canManageSetsAccess ? (
-                <button onClick={openCreateSetModal} className="text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-600 hover:text-orange-500 dark:text-orange-400">
-                  Add Set
-                </button>
-              ) : undefined}
-            />
-
-            {sets.length === 0 ? (
-              panelEmpty('No set construction entries', 'Create a set line to track build progress and estimated versus actual spend.')
-            ) : (
-              <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                {sets.map(set => (
-                  <div key={set.id} className="flex flex-col gap-4 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-3">
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-white">{set.setName}</p>
-                        {setStatusBadge(set.status)}
-                        {set.isOverBudget && <StatusBadge variant="over" label="Over Budget" />}
-                      </div>
-                      <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                        Progress {set.progressPercentage}% | Estimated {formatCurrency(set.estimatedCost)} | Actual {formatCurrency(set.actualCost)}
-                      </p>
-                      <p className="mt-2 text-xs uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
-                        Updated {timeAgo(set.updatedAt)}
-                      </p>
-                    </div>
-
-                    {canManageSetsAccess && (
-                      <button onClick={() => openEditSetModal(set)} className="btn-ghost px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.14em]">
-                        Update
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </Surface>
-        </div>
-
-        <div className="space-y-6">
-          <Surface variant="table" padding="none" className="overflow-hidden">
-            <SectionHeader
-              kicker="Inventory"
-              title="Props Lifecycle"
-              action={canManagePropsAccess ? (
-                <button onClick={openCreatePropModal} className="text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-600 hover:text-orange-500 dark:text-orange-400">
-                  Add Prop
-                </button>
-              ) : undefined}
-            />
-
-            {props.length === 0 ? (
-              panelEmpty('No props added yet', 'Track sourced and hired props here to keep returns and storage visible.')
-            ) : (
-              <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                {props.map(prop => (
-                  <div key={prop.id} className="px-6 py-5">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <p className="text-sm font-semibold text-zinc-900 dark:text-white">{prop.propName}</p>
-                      {propStatusBadge(prop.status)}
-                      {prop.isOverdue && <StatusBadge variant="warning" label="Overdue Return" />}
-                    </div>
-                    <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                      {prop.category} | {prop.sourcingType} {prop.vendorName ? `| ${prop.vendorName}` : ''}
-                    </p>
-                    <p className="mt-2 text-xs uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
-                      {prop.returnDueDate ? `Return due ${formatDate(prop.returnDueDate)}` : 'No return due date'} | Added {timeAgo(prop.createdAt)}
-                    </p>
-                    {(canManagePropsAccess || canRemoveProps) && (
-                      <div className="mt-4 flex gap-3">
-                        {canManagePropsAccess && (
-                          <button onClick={() => openEditPropModal(prop)} className="btn-ghost px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.14em]">
-                            Update
-                          </button>
-                        )}
-                        {canRemoveProps && (
-                          <button onClick={() => handleDeleteProp(prop)} className="text-[11px] font-semibold uppercase tracking-[0.12em] text-red-500 hover:text-red-400">
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </Surface>
-
-          {canViewBudgetAccess && budget && (
-            <Surface variant="table" padding="none" className="overflow-hidden">
-              <SectionHeader kicker="Budget" title="Budget vs Actual" />
-
-              <div className="grid gap-4 px-6 py-5 sm:grid-cols-3">
-                <div className="rounded-3xl border border-zinc-200 bg-zinc-50 px-4 py-4 dark:border-zinc-800 dark:bg-zinc-950">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">Allocated</p>
-                  <p className="mt-3 text-2xl font-bold tracking-[-0.05em] text-zinc-900 dark:text-white">
-                    {formatCurrency(budget.allocatedBudget)}
-                  </p>
-                </div>
-                <div className="rounded-3xl border border-zinc-200 bg-zinc-50 px-4 py-4 dark:border-zinc-800 dark:bg-zinc-950">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">Used</p>
-                  <p className="mt-3 text-2xl font-bold tracking-[-0.05em] text-zinc-900 dark:text-white">
-                    {formatCurrency(budget.usedBudget)}
-                  </p>
-                </div>
-                <div className={`rounded-3xl border px-4 py-4 ${budget.isExceeded ? 'border-red-200 bg-red-50/70 dark:border-red-500/20 dark:bg-red-500/10' : 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950'}`}>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">Remaining</p>
-                  <p className="mt-3 text-2xl font-bold tracking-[-0.05em] text-zinc-900 dark:text-white">
-                    {formatCurrency(budget.remainingBudget)}
-                  </p>
-                </div>
-              </div>
-            </Surface>
-          )}
-
-          <Surface variant="table" padding="none" className="overflow-hidden">
-            <SectionHeader kicker="Alerts" title="Operational Alerts" />
-
-            {alerts.length === 0 ? (
-              panelEmpty('No active art alerts', 'Budget overruns, overdue returns, receipt gaps, and set issues will surface here automatically.')
-            ) : (
-              <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                {alerts.map((alert, index) => (
-                  <div key={`${alert.timestamp}-${index}`} className="px-6 py-5">
-                    <div className="flex items-center gap-3">
-                      <StatusBadge variant={alert.type === 'critical' ? 'rejected' : 'warning'} label={alert.type} />
-                      <p className="text-sm font-semibold text-zinc-900 dark:text-white">{alert.message}</p>
-                    </div>
-                    <p className="mt-2 text-xs uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">{formatDateTime(alert.timestamp)}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Surface>
-        </div>
-      </div>
-      </div>
-
-      <div className="md:hidden mt-2 px-1 pb-44">
-        <PageHeader
-          className="px-3 mb-2"
-          eyebrow={canViewBudgetAccess ? 'Budget Tracking' : 'Art Operations'}
-          title="Art Department"
-          subtitle={canViewBudgetAccess ? 'Track expenses, props, set builds, and budget.' : 'Track expenses, props, and set builds.'}
+        <OperationalAlertBanner
+          count={alerts.length}
+          summary={alertBannerSummary}
+          onViewAlerts={() => handleTabChange('alerts')}
         />
 
-        {activeMobileTab === 'home' && (
-        <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-8 px-3 pt-6 pb-28">
-            {criticalAlerts.length > 0 && (
-              <section className="space-y-3">
-                <h2 className="text-xs font-bold text-orange-500/80 tracking-widest uppercase mb-2 px-1">Critical Alerts</h2>
-                {criticalAlerts.map((alert, index) => (
-                  <div key={`${alert.timestamp}-${index}`} className="rounded-[22px] border border-red-500/20 bg-red-500/10 p-4 shadow-[0_14px_32px_rgba(239,68,68,0.12)]">
-                    <div className="flex items-start gap-4">
-                      <span className="material-symbols-outlined mt-0.5 text-red-500" style={{ fontVariationSettings: "'FILL' 1" }}>warning</span>
-                      <div className="flex-1">
-                        <p className="text-sm font-bold text-zinc-900 dark:text-white leading-tight">{alert.message}</p>
-                        <p className="mt-1 text-xs text-red-500/80 dark:text-red-300">{formatDateTime(alert.timestamp)}</p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </section>
-            )}
-
-            <section className="space-y-4">
-              <div className="flex items-center justify-between px-1">
-                <h2 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-white">Statistics</h2>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                {mobileStats.map(card => (
-                  <div
-                    key={card.label}
-                    className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl shadow-md min-w-0 flex flex-col justify-between"
-                  >
-                    <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">{card.label}</span>
-                    <div className="font-headline font-extrabold text-zinc-900 dark:text-white mt-1 whitespace-nowrap w-full tracking-tighter" style={{ fontSize: String(card.value).length >= 13 ? '0.9rem' : String(card.value).length >= 11 ? '1.05rem' : String(card.value).length >= 9 ? '1.25rem' : String(card.value).length >= 7 ? '1.45rem' : '1.8rem' }}>{card.value}</div>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            {canViewBudgetAccess && budget && (
-              <section className="space-y-4">
-                <div className="flex justify-between items-center px-1">
-                  <h2 className="text-lg font-bold text-zinc-900 dark:text-white tracking-tight">Budget Analytics</h2>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="col-span-2 rounded-[24px] border border-zinc-200 bg-white p-5 shadow-[0_16px_34px_rgba(15,23,42,0.08)] min-w-0 dark:border-zinc-800 dark:bg-zinc-900">
-                    <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">Allocated</div>
-                    <div className="mt-2 text-2xl font-black tracking-tight text-zinc-900 dark:text-white break-all w-full">{formatCurrency(budget.allocatedBudget)}</div>
-                  </div>
-                  <div className="rounded-[24px] border border-zinc-200 bg-white p-4 shadow-[0_16px_34px_rgba(15,23,42,0.07)] min-w-0 dark:border-zinc-800 dark:bg-zinc-900">
-                    <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">Used</div>
-                    <div className="mt-2 text-xl font-black tracking-tight text-zinc-900 dark:text-white break-all w-full">{formatCurrency(budget.usedBudget)}</div>
-                  </div>
-                  <div className={`rounded-[24px] border p-4 min-w-0 shadow-[0_16px_34px_rgba(15,23,42,0.07)] ${budget.isExceeded ? 'border-red-200 bg-red-50/70 dark:border-red-500/20 dark:bg-red-500/10' : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'}`}>
-                    <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">Remaining</div>
-                    <div className="mt-2 text-xl font-black tracking-tight text-zinc-900 dark:text-white break-all w-full">{formatCurrency(budget.remainingBudget)}</div>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {(canCreateExpenses || canManagePropsAccess || canManageSetsAccess) && (
-              <div ref={floatingActionsRef} className="fixed bottom-[96px] left-3 right-3 z-30">
-                <div className="flex flex-col gap-3 bg-white/90 dark:bg-[#0e0e0e]/85 p-4 rounded-[32px] border border-zinc-200/80 dark:border-white/5 shadow-2xl backdrop-blur-2xl">
-                  {canCreateExpenses && (
-                    <button onClick={openExpenseModal} className="w-full h-[56px] rounded-[16px] bg-orange-500 text-black font-bold flex items-center justify-center gap-2 active:scale-95 duration-200 shadow-lg" style={{ fontFamily: 'Manrope, sans-serif' }}>
-                      <span className="material-symbols-outlined font-bold text-[22px]">receipt_long</span>
-                      Add Expense
-                    </button>
-                  )}
-                  {(canManagePropsAccess || canManageSetsAccess) && (
-                    <div className="grid grid-cols-2 gap-3">
-                      {canManagePropsAccess && (
-                        <button onClick={openCreatePropModal} className="h-[64px] bg-zinc-50 dark:bg-[#1c1c1e]/90 border border-zinc-200 dark:border-white/5 text-zinc-900 dark:text-white font-bold text-[10px] rounded-[16px] flex flex-col items-center justify-center gap-1.5 active:scale-95 duration-200 uppercase shadow-sm">
-                          <span className="material-symbols-outlined text-orange-500 text-[22px]">category</span>
-                          Props
-                        </button>
-                      )}
-                      {canManageSetsAccess && (
-                        <button onClick={openCreateSetModal} className="h-[64px] bg-zinc-50 dark:bg-[#1c1c1e]/90 border border-zinc-200 dark:border-white/5 text-zinc-900 dark:text-white font-bold text-[10px] rounded-[16px] flex flex-col items-center justify-center gap-1.5 active:scale-95 duration-200 uppercase shadow-sm">
-                          <span className="material-symbols-outlined text-orange-500 text-[22px]">foundation</span>
-                          Sets
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-        </div>
-        )}
-
-        {activeMobileTab === 'expenses' && (
-          <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 px-3 pb-28">
-            <section className="space-y-4">
-              <div className="flex justify-between items-center px-1">
-                <h2 className="text-lg font-bold text-zinc-900 dark:text-white tracking-tight">Petty Cash & Receipts</h2>
-                {canCreateExpenses && (
-                  <button onClick={openExpenseModal} className="text-orange-500 text-xs font-bold uppercase tracking-widest flex items-center gap-1">
-                    Add +
-                  </button>
-                )}
-              </div>
-              {expenses.length === 0 ? (
-                <div className="bg-white dark:bg-zinc-900 p-6 rounded-xl text-center border border-zinc-200 dark:border-zinc-800">
-                   <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">No expenses yet.</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {expenses.map(expense => (
-                    <div key={expense.id} className="bg-white dark:bg-zinc-900 p-4 rounded-xl flex flex-col gap-3 shadow-lg border border-zinc-200 dark:border-zinc-800">
-                      <div className="flex justify-between items-start gap-4">
-                        <div className="flex items-start gap-4 flex-1 min-w-0">
-                          <div className="w-10 h-10 bg-zinc-100 dark:bg-zinc-800 rounded-lg flex items-center justify-center flex-shrink-0">
-                             <span className="material-symbols-outlined text-zinc-500 dark:text-zinc-400">receipt_long</span>
-                          </div>
-                          <div className="flex-1 min-w-0">
-                             <h3 className="font-bold text-sm text-zinc-900 dark:text-white truncate">{expense.description}</h3>
-                             <div className="flex items-center gap-2 mt-1">
-                               <div className="scale-90 origin-left">
-                                 {expenseValidationBadge(expense)}
-                               </div>
-                               <div className="scale-90 origin-left">
-                                 {expenseApprovalBadge(expense.approvalStatus)}
-                               </div>
-                             </div>
-                             <p className="text-[10px] text-zinc-500 mt-1">{expenseApprovalText(expense.approvalStatus)}</p>
-                              {expense.approvalNote && (
-                                <p className="text-[10px] text-zinc-500 mt-1 leading-relaxed">{expense.approvalNote}</p>
-                              )}
-                              {(((canApproveExpenseAsArtDirector && expense.approvalStatus === 'pending_art_director')
-                                || (canApproveExpenseAsProducer && expense.approvalStatus === 'pending_producer'))
-                                && expense.approvalId) && (
-                                <div className="mt-2 flex gap-2">
-                                  <button
-                                    onClick={() => void handleExpenseApproval(expense, 'approved')}
-                                    disabled={approveExpenseMutation.isPending || denyExpenseMutation.isPending}
-                                    className="rounded-lg bg-orange-500 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-black disabled:opacity-60"
-                                  >
-                                    {approveExpenseMutation.isPending ? 'Approving...' : 'Approve'}
-                                  </button>
-                                  <button
-                                    onClick={() => void handleExpenseApproval(expense, 'denied')}
-                                    disabled={approveExpenseMutation.isPending || denyExpenseMutation.isPending}
-                                    className="rounded-lg border border-zinc-200 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-red-500 dark:border-zinc-700 disabled:opacity-60"
-                                  >
-                                    {denyExpenseMutation.isPending ? 'Denying...' : 'Deny'}
-                                  </button>
-                                </div>
-                              )}
-                             <p className="text-[10px] text-zinc-500 mt-1 capitalize">{expenseCategoryLabel(expense.category)} • Qty: {expense.quantity}</p>
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                           <div className="text-lg font-black text-zinc-900 dark:text-white">{formatCurrency(expense.manualAmount)}</div>
-                           <div className="text-[10px] text-zinc-500 mt-1">{formatDate(expense.createdAt)}</div>
-                        </div>
-                      </div>
-                      {(expense.status === 'anomaly' || expense.receiptUrl) && (
-                         <div className="mt-2 pt-3 border-t border-zinc-200 dark:border-zinc-800/50 flex flex-col gap-2">
-                           {expense.status === 'anomaly' && (
-                             <div className="bg-red-500/10 p-2 text-xs text-red-400 rounded border border-red-500/20 leading-relaxed font-medium">
-                               <span className="font-bold">OCR Mismatch:</span> Receipt shows {formatCurrency(expense.extractedAmount)} with quantity {typeof expense.ocrData.extractedQuantity === 'number' ? Number(expense.ocrData.extractedQuantity) : 'unknown'}
-                             </div>
-                           )}
-                           <div className="flex justify-between items-center mt-1">
-                              {expense.receiptUrl && (
-                                 <button onClick={() => openUploadedReceiptPreview(expense)} className="text-[10px] uppercase font-bold tracking-widest text-orange-500 flex items-center gap-1">
-                                    Preview Receipt <span className="material-symbols-outlined text-[14px]">open_in_new</span>
-                                 </button>
-                              )}
-                              {canRemoveExpenses && (
-                                <button onClick={() => handleDeleteExpense(expense)} className="text-[10px] font-bold tracking-widest text-red-500 uppercase flex items-center gap-1 ml-auto">
-                                   <span className="material-symbols-outlined text-[14px]">delete</span>
-                                </button>
-                              )}
-                           </div>
-                         </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-            {canCreateExpenses && (
-              <div className="pt-6">
-                <button onClick={openExpenseModal} className="flex min-h-[72px] w-full flex-col items-center justify-center gap-1 rounded-[22px] bg-gradient-to-r from-orange-500 to-orange-400 py-4 text-black shadow-[0_16px_28px_rgba(249,115,22,0.28)] transition-all active:scale-95">
-                  <span className="material-symbols-outlined mb-0.5 text-2xl">payments</span>
-                  <span className="font-label text-[11px] font-black uppercase tracking-wider">Add Expense</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeMobileTab === 'props' && (
-          <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 px-3 pb-28">
-            <section className="space-y-4">
-              <div className="flex justify-between items-center px-1">
-                <h2 className="text-lg font-bold text-zinc-900 dark:text-white tracking-tight">Props Lifecycle</h2>
-                {canManagePropsAccess && (
-                  <button onClick={openCreatePropModal} className="text-orange-500 text-xs font-bold uppercase tracking-widest flex items-center gap-1">
-                    Add +
-                  </button>
-                )}
-              </div>
-              {props.length === 0 ? (
-                <div className="bg-white dark:bg-zinc-900 p-6 rounded-xl text-center border border-zinc-200 dark:border-zinc-800">
-                   <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">No props tracked.</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {props.map(prop => (
-                    <div key={prop.id} className="bg-white dark:bg-zinc-900 p-4 rounded-xl flex flex-col gap-3 shadow-lg border border-zinc-200 dark:border-zinc-800">
-                       <div className="flex justify-between items-start">
-                         <div className="flex items-start gap-4">
-                           <div className="w-10 h-10 bg-orange-500/10 rounded-lg flex items-center justify-center flex-shrink-0">
-                             <span className="material-symbols-outlined text-orange-500">inventory_2</span>
-                           </div>
-                           <div>
-                             <h3 className="font-bold text-sm text-zinc-900 dark:text-white">{prop.propName}</h3>
-                             <div className="flex items-center gap-2 mt-1 scale-90 origin-left">
-                               {propStatusBadge(prop.status)}
-                               {prop.isOverdue && <StatusBadge variant="warning" label="Overdue" />}
-                             </div>
-                             <p className="text-[10px] text-zinc-500 mt-1 capitalize">{prop.category} • {prop.sourcingType}</p>
-                           </div>
-                         </div>
-                       </div>
-                       <div className="flex justify-between items-end mt-2 pt-3 border-t border-zinc-200 dark:border-zinc-800/50">
-                         <p className="text-[10px] text-zinc-500 min-h-3">{prop.returnDueDate ? `Due: ${formatDate(prop.returnDueDate)}` : ''}</p>
-                         {(canRemoveProps || canManagePropsAccess) && (
-                           <div className="flex gap-4 items-center">
-                              {canRemoveProps && <button onClick={() => handleDeleteProp(prop)} className="material-symbols-outlined text-[16px] text-red-500">delete</button>}
-                              {canManagePropsAccess && <button onClick={() => openEditPropModal(prop)} className="material-symbols-outlined text-[16px] text-zinc-500 dark:text-zinc-400">edit</button>}
-                           </div>
-                         )}
-                       </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-            {canManagePropsAccess && (
-              <div className="pt-6">
-                <button onClick={openCreatePropModal} className="flex min-h-[72px] w-full flex-col items-center justify-center gap-1 rounded-[22px] border border-zinc-200 bg-white py-4 text-zinc-900 shadow-[0_14px_24px_rgba(15,23,42,0.08)] transition-all active:scale-95 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white">
-                  <span className="material-symbols-outlined mb-0.5 text-2xl text-orange-500">category</span>
-                  <span className="font-label text-[11px] font-bold uppercase tracking-wider text-orange-500">Add Prop</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeMobileTab === 'sets' && (
-          <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 px-3 pb-28">
-            <section className="space-y-4">
-              <div className="flex justify-between items-center px-1">
-                <h2 className="text-lg font-bold text-zinc-900 dark:text-white tracking-tight">Set Construction</h2>
-                {canManageSetsAccess && (
-                  <button onClick={openCreateSetModal} className="text-orange-500 text-xs font-bold uppercase tracking-widest flex items-center gap-1">
-                    Add +
-                  </button>
-                )}
-              </div>
-              {sets.length === 0 ? (
-                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-8 flex flex-col items-center text-center shadow-lg">
-                  <span className="material-symbols-outlined text-zinc-400 dark:text-zinc-600 text-3xl mb-3">architecture</span>
-                  <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">No set construction entries.</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {sets.map(set => (
-                    <div key={set.id} className="bg-white dark:bg-zinc-900 p-4 rounded-xl shadow-lg border border-zinc-200 dark:border-zinc-800 flex flex-col gap-3">
-                       <div className="flex justify-between items-start">
-                         <div>
-                           <h3 className="font-bold text-sm text-zinc-900 dark:text-white">{set.setName}</h3>
-                           <p className="text-[10px] text-zinc-500 mt-1">Est: {formatCurrency(set.estimatedCost)} • Act: <span className={set.isOverBudget ? 'text-red-400 font-bold' : ''}>{formatCurrency(set.actualCost)}</span></p>
-                         </div>
-                         <div className="scale-90 origin-top-right flex flex-col items-end gap-1">
-                           {setStatusBadge(set.status)}
-                           {set.isOverBudget && <StatusBadge variant="over" label="Over Budget" />}
-                         </div>
-                       </div>
-                       <div className="flex items-center gap-3">
-                         <div className="flex-1 h-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
-                           <div className="h-full bg-orange-500 rounded-full" style={{ width: `${set.progressPercentage}%` }}></div>
-                         </div>
-                         <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400">{set.progressPercentage}%</span>
-                       </div>
-                       {canManageSetsAccess && (
-                         <div className="flex justify-end pt-2 border-t border-zinc-200 dark:border-zinc-800/50">
-                            <button onClick={() => openEditSetModal(set)} className="text-[10px] uppercase font-bold tracking-widest text-zinc-500 dark:text-zinc-400 flex items-center gap-1">
-                               Update <span className="material-symbols-outlined text-[14px]">edit</span>
-                            </button>
-                         </div>
-                       )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-            {canManageSetsAccess && (
-              <div className="pt-6">
-                <button onClick={openCreateSetModal} className="flex min-h-[72px] w-full flex-col items-center justify-center gap-1 rounded-[22px] border border-zinc-200 bg-white py-4 text-zinc-900 shadow-[0_14px_24px_rgba(15,23,42,0.08)] transition-all active:scale-95 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white">
-                  <span className="material-symbols-outlined mb-0.5 text-2xl text-orange-500">foundation</span>
-                  <span className="font-label text-[11px] font-bold uppercase tracking-wider text-orange-500">Add Set</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-        <LiquidGlassNavbar
-          ref={bottomNavRef}
-          activeTabId={activeMobileTab}
-          onTabChange={(id) => setActiveMobileTab(id as any)}
-          tabs={[
-            { id: 'home', icon: 'home', label: 'Home' },
-            { id: 'expenses', icon: 'payments', label: 'Expenses' },
-            { id: 'props', icon: 'category', label: 'Props' },
-            { id: 'sets', icon: 'foundation', label: 'Sets' },
-          ]}
+        <ModuleTabs
+          tabs={tabs}
+          activeTab={activeTab}
+          onChange={handleTabChange}
+          ariaLabel="Art department sections"
+          idPrefix="art-tab"
         />
+
+        <section
+          role="tabpanel"
+          id={`art-tab-panel-${activeTab}`}
+          aria-labelledby={`art-tab-${activeTab}`}
+          className="pt-1"
+        >
+          {activeTab === 'expenses' ? (
+            <ArtExpensesTab
+              expenses={expenses}
+              currency={currency}
+              canCreateExpenses={canCreateExpenses}
+              canRemoveExpenses={canRemoveExpenses}
+              canApproveExpenseAsArtDirector={canApproveExpenseAsArtDirector}
+              canApproveExpenseAsProducer={canApproveExpenseAsProducer}
+              isApproving={approveExpenseMutation.isPending || denyExpenseMutation.isPending}
+              onOpenExpenseModal={openExpenseModal}
+              onPreviewReceipt={openUploadedReceiptPreview}
+              onApproveExpense={handleExpenseApproval}
+              onDeleteExpense={handleDeleteExpense}
+              highlightedExpenseId={highlightedExpenseId}
+            />
+          ) : null}
+
+          {activeTab === 'props' ? (
+            <ArtPropsTab
+              key={propFilterKey}
+              props={props}
+              canManagePropsAccess={canManagePropsAccess}
+              canRemoveProps={canRemoveProps}
+              initialFilter={propFilterKey}
+              onOpenCreatePropModal={openCreatePropModal}
+              onOpenEditPropModal={openEditPropModal}
+              onDeleteProp={handleDeleteProp}
+            />
+          ) : null}
+
+          {activeTab === 'sets' ? (
+            <ArtSetsTab
+              sets={sets}
+              currency={currency}
+              canManageSetsAccess={canManageSetsAccess}
+              onOpenCreateSetModal={openCreateSetModal}
+              onOpenEditSetModal={openEditSetModal}
+            />
+          ) : null}
+
+          {activeTab === 'alerts' ? (
+            <ArtAlertsTab
+              alerts={alerts}
+              expenses={expenses}
+              props={props}
+              onInspectExpense={(expenseId) => {
+                setHighlightedExpenseId(expenseId ?? null)
+                handleTabChange('expenses')
+              }}
+              onOpenPropOrTab={(prop) => {
+                if (prop && canManagePropsAccess) {
+                  openEditPropModal(prop)
+                  return
+                }
+                setPropFilterKey('overdue')
+                handleTabChange('props')
+              }}
+              onInspectSets={() => handleTabChange('sets')}
+            />
+          ) : null}
+        </section>
       </div>
     </div>
   )
