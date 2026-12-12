@@ -5,35 +5,26 @@ import type { LucideIcon } from 'lucide-react'
 
 export const getThemeVars = (isDark: boolean): CSSProperties => ({
   '--auth-bg': isDark
-    ? 'radial-gradient(circle at top, rgba(79,70,229,0.16), transparent 28%), radial-gradient(circle at left, rgba(168,85,247,0.14), transparent 24%), radial-gradient(circle at right, rgba(255,106,61,0.16), transparent 26%), #08070b'
-    : 'linear-gradient(180deg, #f9f7f3 0%, #ffffff 35%, #f4f1ed 100%)',
-  '--auth-text': isDark ? '#ffffff' : '#161616',
-  '--auth-muted': isDark ? 'rgba(255,255,255,0.7)' : '#777780',
-  '--auth-soft': isDark ? 'rgba(255,255,255,0.48)' : '#ababaf',
-  '--stage-bg': isDark
-    ? 'linear-gradient(180deg, rgba(19,19,24,0.92) 0%, rgba(9,9,12,0.96) 100%)'
-    : 'linear-gradient(180deg, rgba(255,255,255,0.96) 0%, rgba(248,244,239,0.98) 100%)',
-  '--stage-border': isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.86)',
-  '--stage-shadow': isDark
-    ? '0 30px 64px rgba(0,0,0,0.42), inset 0 1px 1px rgba(255,255,255,0.05)'
-    : '0 26px 60px rgba(222,214,205,0.42), inset 0 1px 1px rgba(255,255,255,0.95)',
-  '--card-bg': isDark
-    ? 'linear-gradient(180deg, rgba(22,22,28,0.88) 0%, rgba(12,12,16,0.94) 100%)'
-    : 'linear-gradient(180deg, rgba(255,255,255,0.9) 0%, rgba(248,244,239,0.96) 100%)',
-  '--card-shadow': isDark
-    ? '0 18px 34px rgba(0,0,0,0.3), inset 0 1px 1px rgba(255,255,255,0.04)'
-    : '0 18px 34px rgba(220,213,205,0.28), inset 0 1px 1px rgba(255,255,255,0.92)',
-  '--inset-bg': isDark ? 'rgba(255,255,255,0.06)' : 'rgba(244,244,245,0.8)',
+    ? 'radial-gradient(circle at top, rgba(249,115,22,0.08), transparent 32%), #09090b'
+    : 'linear-gradient(180deg, #fafafa 0%, #ffffff 45%, #f4f4f5 100%)',
+  '--auth-text': isDark ? '#ffffff' : '#18181b',
+  '--auth-muted': isDark ? '#a1a1aa' : '#52525b',
+  '--auth-soft': isDark ? '#71717a' : '#71717a',
+  '--stage-bg': isDark ? '#111111' : '#ffffff',
+  '--stage-border': isDark ? 'rgba(255,255,255,0.09)' : '#e4e4e7',
+  '--stage-shadow': isDark ? '0 18px 40px rgba(0,0,0,0.4)' : '0 12px 32px rgba(15,23,42,0.06)',
+  '--card-bg': isDark ? '#18181b' : '#f4f4f5',
+  '--card-shadow': 'none',
+  '--inset-bg': isDark ? '#09090b' : '#f4f4f5',
   '--inset-shadow': isDark
-    ? 'inset 0 0 0 1px rgba(255,255,255,0.1), inset 0 2px 4px rgba(0,0,0,0.2)'
-    : 'inset 0 0 0 1px rgba(0,0,0,0.06), inset 0 2px 4px rgba(0,0,0,0.04)',
+    ? 'inset 0 0 0 1px rgba(255,255,255,0.1)'
+    : 'inset 0 0 0 1px #e4e4e7',
 } as CSSProperties)
 
 export function surfaceStyle(isDark: boolean): CSSProperties {
   return {
     background: 'var(--card-bg)',
-    border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.8)',
-    boxShadow: 'var(--card-shadow)',
+    border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #e4e4e7',
   }
 }
 
@@ -46,51 +37,48 @@ export function insetStyle(): CSSProperties {
 
 export function primaryButtonStyle(disabled = false): CSSProperties {
   return {
-    minHeight: '50px',
-    padding: '0 22px',
-    borderRadius: '999px',
+    minHeight: '38px',
+    padding: '0 18px',
+    borderRadius: '8px',
     border: 0,
-    fontSize: '0.94rem',
-    fontWeight: 700,
+    fontSize: '0.84rem',
+    fontWeight: 600,
     color: '#000000',
     background: '#f97316',
-    boxShadow: '0 16px 26px rgba(249, 115, 22, 0.22)',
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.65 : 1,
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: '10px',
-    transition: 'all 200ms ease-out',
+    gap: '8px',
+    transition: 'background-color 150ms ease, opacity 150ms ease',
   }
 }
 
 export function secondaryButtonStyle(isDark: boolean, disabled = false): CSSProperties {
   return {
-    minHeight: '48px',
-    padding: '0 20px',
-    borderRadius: '999px',
-    border: 0,
-    fontSize: '0.92rem',
-    fontWeight: 700,
-    color: isDark ? '#ffffff' : '#171717',
-    background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.74)',
-    boxShadow: isDark
-      ? '0 16px 28px rgba(0,0,0,0.24), inset 0 1px 1px rgba(255,255,255,0.05)'
-      : '0 16px 28px rgba(220,213,205,0.22), inset 0 1px 1px rgba(255,255,255,0.92)',
+    minHeight: '38px',
+    padding: '0 16px',
+    borderRadius: '8px',
+    border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #e4e4e7',
+    fontSize: '0.84rem',
+    fontWeight: 600,
+    color: isDark ? '#ffffff' : '#18181b',
+    background: isDark ? '#18181b' : '#ffffff',
     cursor: disabled ? 'not-allowed' : 'pointer',
-    opacity: disabled ? 0.72 : 1,
+    opacity: disabled ? 0.65 : 1,
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: '10px',
+    gap: '8px',
+    transition: 'background-color 150ms ease, border-color 150ms ease',
   }
 }
 
 export function StageFrame({ width, panelKey, children }: { width: string; panelKey: string; children: ReactNode }) {
   return (
     <div className="authfx-stage" style={{ '--stage-width': width } as CSSProperties}>
-      <div key={panelKey} className="authfx-panel" style={{ borderRadius: '28px', padding: '14px' }}>
+      <div key={panelKey} className="authfx-panel">
         {children}
       </div>
     </div>
@@ -99,9 +87,9 @@ export function StageFrame({ width, panelKey, children }: { width: string; panel
 
 function RequiredLabel({ children }: { children: ReactNode }) {
   return (
-    <span style={{ paddingLeft: '6px', fontSize: '0.73rem', fontWeight: 700, letterSpacing: '0.2em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>
+    <span style={{ fontSize: '0.7rem', fontWeight: 600, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>
       {children}
-      <span style={{ color: '#ff6a3d', marginLeft: '6px' }}>*</span>
+      <span style={{ color: '#f97316', marginLeft: '4px' }}>*</span>
     </span>
   )
 }
@@ -124,16 +112,16 @@ export function Field({
   required?: boolean
 }) {
   return (
-    <label style={{ display: 'grid', gap: '10px' }}>
-      {required ? <RequiredLabel>{label}</RequiredLabel> : <span style={{ paddingLeft: '6px', fontSize: '0.73rem', fontWeight: 700, letterSpacing: '0.2em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>{label}</span>}
-      <span style={{ minHeight: '58px', borderRadius: '22px', display: 'flex', alignItems: 'center', gap: '12px', padding: '0 18px', ...insetStyle() }}>
-        <Icon size={18} style={{ color: 'var(--auth-soft)', flexShrink: 0 }} />
+    <label style={{ display: 'grid', gap: '6px' }}>
+      {required ? <RequiredLabel>{label}</RequiredLabel> : <span style={{ fontSize: '0.7rem', fontWeight: 600, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>{label}</span>}
+      <span className="authfx-input-shell" style={{ height: '40px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '10px', padding: '0 12px', ...insetStyle() }}>
+        <Icon size={16} style={{ color: 'var(--auth-soft)', flexShrink: 0 }} />
         <input
           value={value}
           onChange={event => onChange(event.target.value)}
           type={type}
           placeholder={placeholder}
-          style={{ width: '100%', border: 0, outline: 0, background: 'transparent', color: 'var(--auth-text)', fontSize: '0.98rem' }}
+          style={{ width: '100%', border: 0, outline: 0, background: 'transparent', color: 'var(--auth-text)', fontSize: '0.86rem' }}
         />
       </span>
     </label>
@@ -158,24 +146,24 @@ export function PasswordField({
   required?: boolean
 }) {
   return (
-    <label style={{ display: 'grid', gap: '10px' }}>
-      {required ? <RequiredLabel>{label}</RequiredLabel> : <span style={{ paddingLeft: '6px', fontSize: '0.73rem', fontWeight: 700, letterSpacing: '0.2em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>{label}</span>}
-      <span style={{ minHeight: '58px', borderRadius: '22px', display: 'flex', alignItems: 'center', gap: '12px', padding: '0 12px 0 18px', ...insetStyle() }}>
-        <KeyRound size={18} style={{ color: 'var(--auth-soft)', flexShrink: 0 }} />
+    <label style={{ display: 'grid', gap: '6px' }}>
+      {required ? <RequiredLabel>{label}</RequiredLabel> : <span style={{ fontSize: '0.7rem', fontWeight: 600, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>{label}</span>}
+      <span className="authfx-input-shell" style={{ height: '40px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '10px', padding: '0 6px 0 12px', ...insetStyle() }}>
+        <KeyRound size={16} style={{ color: 'var(--auth-soft)', flexShrink: 0 }} />
         <input
           value={value}
           onChange={event => onChange(event.target.value)}
           type={visible ? 'text' : 'password'}
           placeholder={placeholder}
-          style={{ width: '100%', border: 0, outline: 0, background: 'transparent', color: 'var(--auth-text)', fontSize: '0.98rem' }}
+          style={{ width: '100%', border: 0, outline: 0, background: 'transparent', color: 'var(--auth-text)', fontSize: '0.86rem' }}
         />
         <button
           type="button"
           onClick={onToggleVisibility}
           aria-label={visible ? 'Hide password' : 'Show password'}
-          style={{ width: '40px', height: '40px', border: 0, borderRadius: '999px', background: 'transparent', color: 'var(--auth-soft)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+          style={{ width: '32px', height: '32px', border: 0, borderRadius: '6px', background: 'transparent', color: 'var(--auth-soft)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
         >
-          {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+          {visible ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
       </span>
     </label>
@@ -184,8 +172,8 @@ export function PasswordField({
 
 export function ChecklistItem({ passed, label }: { passed: boolean; label: string }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: passed ? '#ff6a3d' : 'var(--auth-muted)', fontSize: '0.92rem' }}>
-      {passed ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: passed ? '#f97316' : 'var(--auth-muted)', fontSize: '0.81rem' }}>
+      {passed ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
       <span>{label}</span>
     </div>
   )
@@ -193,7 +181,7 @@ export function ChecklistItem({ passed, label }: { passed: boolean; label: strin
 
 export function Notice({ tone, children }: { tone: 'error' | 'info'; children: ReactNode }) {
   return (
-    <div style={{ padding: '12px 14px', borderRadius: '18px', background: tone === 'error' ? 'rgba(239,68,68,0.1)' : 'rgba(255,106,61,0.1)', color: tone === 'error' ? '#c33f2f' : '#c54a22', fontSize: '0.92rem', lineHeight: 1.6 }}>
+    <div style={{ padding: '10px 12px', borderRadius: '8px', border: tone === 'error' ? '1px solid rgba(239,68,68,0.28)' : '1px solid rgba(249,115,22,0.28)', background: tone === 'error' ? 'rgba(239,68,68,0.1)' : 'rgba(249,115,22,0.1)', color: tone === 'error' ? '#f87171' : '#fb923c', fontSize: '0.82rem', lineHeight: 1.5 }}>
       {children}
     </div>
   )

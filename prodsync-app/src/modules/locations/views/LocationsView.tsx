@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type PointerEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { useMutation, useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
+import { FileCheck2, FolderOpen, History, Images, LayoutDashboard, MapPin, type LucideIcon } from 'lucide-react'
 import { KpiCard } from '@/components/shared/KpiCard'
+import { ModuleTabs } from '@/components/shared/ModuleTabs'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { SectionSelectorSheet } from '@/components/shared/SectionSelectorSheet'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { useAuthStore } from '@/features/auth/auth.store'
@@ -58,14 +62,15 @@ const WORKSPACE_TABS: Array<{
   label: string
   mobileLabel: string
   icon: string
+  lucideIcon: LucideIcon
   description: string
 }> = [
-  { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: 'dashboard', description: 'Readiness and key summary cards.' },
-  { id: 'scouting', label: 'Scouting Gallery', mobileLabel: 'Scouting', icon: 'photo_library', description: 'Location media and upload history.' },
-  { id: 'permissions', label: 'Permissions', mobileLabel: 'Permissions', icon: 'fact_check', description: 'Checklist-first permissions workflow.' },
-  { id: 'amenities', label: 'Nearby Amenities', mobileLabel: 'Amenities', icon: 'local_hospital', description: 'Mapbox-powered nearby essentials.' },
-  { id: 'documents', label: 'Documents', mobileLabel: 'Documents', icon: 'folder_open', description: 'Location documents and version history.' },
-  { id: 'timeline', label: 'Timeline', mobileLabel: 'Timeline', icon: 'timeline', description: 'Audit-safe activity feed and comments.' },
+  { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: 'dashboard', lucideIcon: LayoutDashboard, description: 'Readiness and key summary cards.' },
+  { id: 'scouting', label: 'Scouting Gallery', mobileLabel: 'Scouting', icon: 'photo_library', lucideIcon: Images, description: 'Location media and upload history.' },
+  { id: 'permissions', label: 'Permissions', mobileLabel: 'Permissions', icon: 'fact_check', lucideIcon: FileCheck2, description: 'Checklist-first permissions workflow.' },
+  { id: 'amenities', label: 'Nearby Amenities', mobileLabel: 'Amenities', icon: 'local_hospital', lucideIcon: MapPin, description: 'Nearby production essentials.' },
+  { id: 'documents', label: 'Documents', mobileLabel: 'Documents', icon: 'folder_open', lucideIcon: FolderOpen, description: 'Location documents and versions.' },
+  { id: 'timeline', label: 'Timeline', mobileLabel: 'Timeline', icon: 'timeline', lucideIcon: History, description: 'Activity feed and comments.' },
 ]
 
 const LOCATION_TYPES: LocationType[] = ['government', 'private', 'studio', 'outdoor', 'indoor']
@@ -215,28 +220,27 @@ function ModalShell({
         className="absolute inset-0 bg-[color:rgba(9,9,11,0.7)] backdrop-blur-md"
         onClick={onClose}
       />
-      <Surface variant="raised" padding="none" className={`relative z-10 w-full overflow-hidden rounded-t-[32px] sm:rounded-[32px] flex flex-col max-h-[90vh] ${maxWidth}`}>
-        <div className="border-b border-zinc-200 px-5 py-4 dark:border-zinc-800 sm:px-6 shrink-0">
+      <Surface variant="raised" padding="none" className={`relative z-10 w-full overflow-hidden rounded-t-2xl sm:rounded-xl flex flex-col max-h-[90vh] ${maxWidth}`}>
+        <div className="border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800 shrink-0">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-[color:var(--app-muted)]">ProdSync</p>
-              <h2 className="mt-1 text-xl font-semibold tracking-[-0.03em] text-zinc-900 dark:text-white">{title}</h2>
-              {description && <p className="mt-2 max-w-2xl text-sm leading-6 text-[color:var(--app-muted)]">{description}</p>}
+              <h2 className="text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-white">{title}</h2>
+              {description && <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-[color:var(--app-muted)]">{description}</p>}
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="btn-ghost flex h-11 w-11 shrink-0 items-center justify-center p-0"
+              className="btn-ghost flex h-8 w-8 shrink-0 items-center justify-center p-0"
             >
               <span className="material-symbols-outlined text-[18px]">close</span>
             </button>
           </div>
         </div>
-        <div className="overflow-y-auto p-4 sm:p-6 shrink">
+        <div className="overflow-y-auto p-4 sm:p-5 shrink settings-scrollbar">
           {children}
         </div>
         {footer && (
-          <div className="border-t border-zinc-200 px-5 py-4 dark:border-zinc-800 sm:px-6 shrink-0">
+          <div className="border-t border-zinc-200 px-5 py-3.5 dark:border-zinc-800 shrink-0">
             {footer}
           </div>
         )}
@@ -263,14 +267,10 @@ function ActionButton({
   loading?: boolean
 }) {
   const toneClasses = {
-    primary:
-      'bg-orange-500 text-black hover:bg-orange-600 hover:-translate-y-[1px] hover:shadow-md hover:shadow-orange-500/20 focus-visible:ring-orange-500/40 active:scale-[0.99]',
-    approve:
-      'border border-emerald-500/40 bg-emerald-500/[0.08] text-emerald-700 hover:border-emerald-500/60 hover:bg-emerald-500/15 hover:text-emerald-800 hover:-translate-y-[1px] hover:shadow-sm dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200 focus-visible:ring-emerald-500/40 active:scale-[0.99]',
-    danger:
-      'border border-red-200 bg-red-50 text-red-600 hover:border-red-300 hover:bg-red-100 hover:-translate-y-[1px] dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300 dark:hover:border-red-500/30 dark:hover:bg-red-500/15 focus-visible:ring-red-500/40 active:scale-[0.99]',
-    default:
-      'border border-zinc-200 bg-white text-zinc-900 hover:border-zinc-300 hover:bg-zinc-100 hover:-translate-y-[1px] hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-white dark:hover:border-zinc-700 dark:hover:bg-zinc-800 focus-visible:ring-orange-500/40 active:scale-[0.99]',
+    primary: 'btn-primary',
+    approve: 'btn-approve',
+    danger: 'btn-danger',
+    default: 'btn-soft',
   }
 
   return (
@@ -278,9 +278,7 @@ function ActionButton({
       type={type}
       onClick={onClick}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.18em] transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 ${
-        toneClasses[tone]
-      } ${(disabled || loading) ? 'cursor-not-allowed opacity-60 transform-none shadow-none' : ''}`}
+      className={`${toneClasses[tone]} ${(disabled || loading) ? 'cursor-not-allowed opacity-60' : ''}`}
     >
       {loading ? (
         <span aria-hidden="true" className="inline-flex items-center gap-1">
@@ -308,8 +306,8 @@ function Field({
   required?: boolean
 }) {
   return (
-    <label className="space-y-2">
-      <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[color:var(--app-muted)]">
+    <label className="grid gap-1.5">
+      <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
         {label}
         {required && <span className="ml-1 text-red-500 dark:text-red-400">*</span>}
       </span>
@@ -333,7 +331,7 @@ function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       {...props}
-      className={`w-full rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-4 py-3 text-sm text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`}
+      className={`h-9 w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 text-[13.5px] text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`}
     />
   )
 }
@@ -342,7 +340,7 @@ function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
     <textarea
       {...props}
-      className={`min-h-[108px] w-full rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-4 py-3 text-sm text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`}
+      className={`min-h-[84px] w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 py-2 text-[13.5px] text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`}
     />
   )
 }
@@ -351,7 +349,7 @@ function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       {...props}
-      className={`w-full rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-4 py-3 text-sm text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`}
+      className={`h-9 w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 text-[13.5px] text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`}
     />
   )
 }
@@ -2129,15 +2127,15 @@ export function LocationsView() {
                     return params
                   })
                 }}
-                className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500 transition hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 transition hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
               >
                 <span className="material-symbols-outlined text-[16px]">arrow_back</span>
                 Back to locations
               </button>
-              <h2 className="mt-3 text-3xl font-semibold tracking-[-0.05em] text-zinc-900 dark:text-white">{selectedLocation.name}</h2>
-              <p className="mt-2 text-sm leading-6 text-zinc-500 dark:text-zinc-400">{selectedLocation.address}</p>
+              <h2 className="mt-2 text-lg font-semibold tracking-tight text-zinc-900 dark:text-white">{selectedLocation.name}</h2>
+              <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">{selectedLocation.address}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <StatusBadge variant={locationStatusVariant(selectedLocation.status)} label={labelize(selectedLocation.status)} />
               <StatusBadge variant={riskVariant(selectedLocation.riskLevel)} label={`${labelize(selectedLocation.riskLevel)} Risk`} />
               <ActionButton
@@ -2165,32 +2163,27 @@ export function LocationsView() {
             </div>
           </div>
 
-          <div className="mt-5 hidden gap-2 md:flex md:flex-wrap">
-            {WORKSPACE_TABS.map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleWorkspaceTabSwitch(selectedLocation.id, tab.id)}
-                disabled={switchingTab !== null}
-                className={`inline-flex items-center gap-2 rounded-full px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.18em] transition ${
-                  selectedTab === tab.id
-                    ? 'bg-orange-50 text-orange-600 shadow-[0_10px_24px_rgba(249,115,22,0.14)] dark:bg-orange-500/12 dark:text-orange-400'
-                    : 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-muted)] hover:bg-[color:var(--app-surface)]'
-                }`}
-              >
-                {switchingTab === tab.id ? <LoadingDots /> : <span className="material-symbols-outlined text-[16px]">{tab.icon}</span>}
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-
-          {switchingTab && (
-            <p className="mt-4 inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[color:var(--app-muted)]">
-              <LoadingDots />
-              Switching section...
-            </p>
-          )}
+          <ModuleTabs
+            className="mt-4 hidden md:flex"
+            ariaLabel="Location workspace sections"
+            idPrefix="location-tab"
+            tabs={WORKSPACE_TABS.map(tab => ({
+              id: tab.id,
+              label: tab.label,
+              icon: tab.lucideIcon,
+              disabled: switchingTab !== null,
+            }))}
+            activeTab={selectedTab}
+            onChange={tabId => handleWorkspaceTabSwitch(selectedLocation.id, tabId)}
+            rightSlot={
+              switchingTab ? (
+                <span className="inline-flex items-center gap-2 text-xs text-[color:var(--app-muted)]">
+                  <LoadingDots />
+                  Switching...
+                </span>
+              ) : undefined
+            }
+          />
         </Surface>
 
         {selectedTab === 'overview' && renderOverviewPanel()}
@@ -2421,32 +2414,17 @@ export function LocationsView() {
   }
 
   return (
-    <div className="min-h-screen bg-[color:var(--app-bg)] pb-10">
-      <div className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
-        <div className="flex flex-col md:flex-row items-start justify-between gap-4">
-          <div className="hidden md:block">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.26em] text-[color:var(--app-muted)]">LOCATION</p>
-            <h1 className="mt-2 text-4xl font-semibold tracking-[-0.06em] text-[color:var(--app-text)]">LOCATION</h1>
-            <p className="mt-3 max-w-3xl text-sm leading-6 text-[color:var(--app-muted)]">
-              Enter the module and immediately see your location list. Open a workspace only when you need to manage scouting, permissions, amenities, documents, and timeline activity for one location.
-            </p>
-          </div>
-          {!selectedLocationId && (
-            <div className="md:hidden w-full relative z-10 pt-2">
-              <div className="overflow-hidden rounded-[28px] border border-zinc-200/80 bg-white/88 px-4 py-4 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/8 dark:bg-zinc-900/82 dark:shadow-[0_20px_44px_rgba(0,0,0,0.32)]">
-                <span className="page-kicker text-orange-500">LOCATION</span>
-                <h1 className="page-title page-title-compact mt-1 text-zinc-900 dark:text-white">LOCATION</h1>
-                <p className="page-subtitle mt-2 text-zinc-500 dark:text-zinc-400">
-                  Enter the module and immediately see your location list. Open a workspace only when you need to manage scouting, permissions, amenities, documents, and timeline activity for one location.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <div className={`fixed bottom-6 right-6 z-50 md:static md:z-auto md:flex md:flex-wrap md:items-center md:gap-3 ${selectedLocationId ? 'hidden md:flex' : ''}`}>
+    <div className="page-shell page-shell-narrow pb-16">
+      <PageHeader
+        eyebrow="Locations"
+        title="Production Locations"
+        subtitle="Manage recce sites, shooting permits, and location readiness."
+        actions={
+          !selectedLocationId ? (
             <ActionButton
               label="New Location"
               icon="add_location"
+              tone="primary"
               onClick={() => {
                 setEditingLocation(null)
                 setCreateMode('menu')
@@ -2454,17 +2432,15 @@ export function LocationsView() {
                 setLocationDraft(createDefaultLocationDraft(activeProjectId))
               }}
             />
-          </div>
-        </div>
+          ) : undefined
+        }
+      />
 
-        {!selectedLocationId && (
-          <>
-            {renderLocationList()}
-          </>
-        )}
+      <TaperedDivider />
 
-        {selectedLocationId && renderWorkspace()}
-      </div>
+      {!selectedLocationId && renderLocationList()}
+
+      {selectedLocationId && renderWorkspace()}
 
       <ModalShell
         open={createModalOpen}

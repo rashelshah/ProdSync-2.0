@@ -4,6 +4,7 @@ import { ActionFeedbackToast, type ActionFeedbackState } from '@/components/shar
 import { ModuleBudgetBadge } from '@/components/project/ModuleBudgetBadge'
 import { DataTable } from '@/components/shared/DataTable'
 import { KpiCard } from '@/components/shared/KpiCard'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
@@ -109,24 +110,24 @@ function ModalShell({
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4 py-8 backdrop-blur-sm">
-      <Surface variant="table" padding="lg" className="flex max-h-[85vh] w-full max-w-xl flex-col border border-zinc-200 shadow-2xl dark:border-zinc-800">
-        <div className="shrink-0">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-sm">
+      <Surface variant="table" padding="none" className="flex max-h-[88vh] w-full max-w-lg flex-col rounded-xl border border-zinc-200 p-5 shadow-xl dark:border-zinc-800">
+        <div className="shrink-0 border-b border-zinc-200/80 pb-3 dark:border-zinc-800">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="section-kicker">{kicker}</p>
-              <h2 className="section-title">{title}</h2>
-              <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{description}</p>
+              <h2 className="section-title mt-0.5">{title}</h2>
+              <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">{description}</p>
             </div>
-            <button onClick={onClose} disabled={isSubmitting} className="btn-ghost px-3 py-2 text-[10px]">
+            <button onClick={onClose} disabled={isSubmitting} className="btn-ghost h-8 px-2.5 text-xs">
               Close
             </button>
           </div>
         </div>
 
-        <div className="mt-6 flex-1 overflow-y-auto pr-2 custom-scrollbar">{children}</div>
+        <div className="mt-4 flex-1 overflow-y-auto pr-1 settings-scrollbar">{children}</div>
 
-        <div className="mt-6 flex shrink-0 justify-end gap-3">
+        <div className="mt-4 flex shrink-0 justify-end gap-2.5 border-t border-zinc-200/80 pt-3 dark:border-zinc-800">
           <button onClick={onClose} disabled={isSubmitting} className="btn-ghost">
             Cancel
           </button>
@@ -551,34 +552,32 @@ export function WardrobeView() {
       <ActionFeedbackToast feedback={feedback} onDismiss={() => setFeedback(null)} />
 
       <div className="max-md:hidden space-y-6">
-        <header className="page-header">
-        <div>
-          <span className="page-kicker">Continuity Control</span>
-          <h1 className="page-title page-title-compact">Wardrobe & Makeup</h1>
-          <p className="page-subtitle">Live continuity, laundry, inventory, and high-value accessory tracking for {activeProject.name}.</p>
-        </div>
-        <div className="flex flex-col items-end gap-3">
-          <ModuleBudgetBadge
-            projectId={activeProjectId}
-            department="wardrobe"
-            currency={activeProject.currency}
-          />
-          <div className="flex items-center gap-3">
-            {canManage && (
-              <button onClick={() => setLaundryModalOpen(true)} className="btn-soft">Send to Laundry</button>
-            )}
-            {canManage && (
-              <button onClick={() => setAccessoryModalOpen(true)} className="btn-soft">Add Accessory</button>
-            )}
-            {canManage && (
-              <button onClick={() => setInventoryModalOpen(true)} className="btn-soft">Add Costume</button>
-            )}
-            {canManage && (
-              <button onClick={() => setContinuityModalOpen(true)} className="btn-primary">Upload Continuity</button>
-            )}
-          </div>
-        </div>
-      </header>
+        <PageHeader
+          eyebrow="Continuity Control"
+          title="Wardrobe & Makeup"
+          subtitle={`Continuity, laundry batches, inventory, and accessory tracking for ${activeProject.name}.`}
+          actions={
+            <>
+              <ModuleBudgetBadge
+                projectId={activeProjectId}
+                department="wardrobe"
+                currency={activeProject.currency}
+              />
+              {canManage && (
+                <button onClick={() => setLaundryModalOpen(true)} className="btn-soft">Laundry</button>
+              )}
+              {canManage && (
+                <button onClick={() => setAccessoryModalOpen(true)} className="btn-soft">Accessory</button>
+              )}
+              {canManage && (
+                <button onClick={() => setInventoryModalOpen(true)} className="btn-soft">Costume</button>
+              )}
+              {canManage && (
+                <button onClick={() => setContinuityModalOpen(true)} className="btn-primary">Upload Continuity</button>
+              )}
+            </>
+          }
+        />
 
       <div className="grid items-start gap-4 sm:grid-cols-3">
         <div className="grid items-start gap-4 sm:grid-cols-3 sm:col-span-3">
@@ -832,33 +831,30 @@ export function WardrobeView() {
       </div>
 
       <div className="md:hidden mt-2 px-1 pb-[100px]">
-        <header className="px-3 mb-6">
-          <div className="overflow-hidden rounded-[28px] border border-zinc-200/80 bg-white/88 px-4 py-4 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/8 dark:bg-zinc-900/82 dark:shadow-[0_20px_44px_rgba(0,0,0,0.32)]">
-            <span className="page-kicker text-orange-500">Costume Department</span>
-            <h1 className="page-title page-title-compact mt-2 mb-1 text-zinc-900 dark:text-white leading-tight">Wardrobe & Makeup</h1>
-            <p className="page-subtitle mt-2 text-zinc-500 dark:text-zinc-400">
-              Manage inventory, continuity, and laundry
-            </p>
-          </div>
-        </header>
+        <PageHeader
+          className="px-3 mb-5"
+          eyebrow="Costume Department"
+          title="Wardrobe & Makeup"
+          subtitle="Manage inventory, continuity, and laundry."
+        />
 
         {activeMobileTab === 'dashboard' && (
-          <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-8 px-3 pb-[240px]">
+          <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-6 px-3 pb-[240px]">
              <section className="grid grid-cols-2 gap-3 px-1 pb-2">
-                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl shadow-md min-w-0">
-                  <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">In Use</span>
-                  <div className="text-4xl font-headline font-extrabold text-zinc-900 dark:text-white mt-1 break-all w-full">{inUseCount}</div>
+                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl min-w-0 flex flex-col justify-between">
+                  <span className="text-zinc-500 text-[11px] font-medium uppercase tracking-wider truncate">In Use</span>
+                  <div className="text-2xl font-semibold tabular-nums text-zinc-900 dark:text-white mt-1 truncate">{inUseCount}</div>
                 </div>
-                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl shadow-md min-w-0">
-                  <span className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">Ready</span>
-                  <div className="text-4xl font-headline font-extrabold text-emerald-400 mt-1 break-all w-full">{readyCount}</div>
+                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded-xl min-w-0 flex flex-col justify-between">
+                  <span className="text-zinc-500 text-[11px] font-medium uppercase tracking-wider truncate">Ready</span>
+                  <div className="text-2xl font-semibold tabular-nums text-emerald-500 mt-1 truncate">{readyCount}</div>
                 </div>
-                <div className="col-span-2 bg-surface-container border border-red-500/20 bg-red-500/5 p-4 rounded-xl relative overflow-hidden shadow-md min-w-0">
-                   <div className="absolute top-0 right-0 p-2 opacity-20">
-                     <span className="material-symbols-outlined text-red-500 text-3xl">warning</span>
+                <div className="col-span-2 border border-red-500/25 bg-red-500/[0.06] p-4 rounded-xl min-w-0 flex items-center justify-between">
+                   <div>
+                     <span className="text-red-500 text-[11px] font-medium uppercase tracking-wider">Alerts</span>
+                     <div className="text-2xl font-semibold tabular-nums text-red-500 mt-0.5">{alerts.length.toString().padStart(2, '0')}</div>
                    </div>
-                   <span className="text-red-500 text-[10px] font-bold uppercase tracking-widest">Alerts</span>
-                   <div className="text-4xl font-headline font-extrabold text-red-500 mt-1 break-all w-full">{alerts.length.toString().padStart(2, '0')}</div>
+                   <span className="material-symbols-outlined text-red-500 text-2xl">warning</span>
                 </div>
              </section>
 

@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
+import { Eye, X } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
+import { usePreviewModeStore } from '@/features/auth/previewMode.store'
+import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { useProjectWorkflow } from '@/features/workflow/projectWorkflow'
 import { AssistantWidget } from '@/components/assistant/AssistantWidget'
 
-const SIDEBAR_EXPANDED_WIDTH = 268
-const SIDEBAR_MOBILE_EXPANDED_WIDTH = 280
-const SIDEBAR_COLLAPSED_WIDTH = 92
+const SIDEBAR_EXPANDED_WIDTH = 248
+const SIDEBAR_MOBILE_EXPANDED_WIDTH = 272
+const SIDEBAR_COLLAPSED_WIDTH = 76
 
 export function AppLayout({ children }: { children?: ReactNode }) {
   const location = useLocation()
+  const { activeProjectId } = useResolvedProjectContext()
+  const { previewMember, exitPreview } = usePreviewModeStore()
   const { currentNavItem, isCurrentRouteHiddenByPhase, phase } = useProjectWorkflow()
+  const isPreviewBannerVisible = Boolean(previewMember && previewMember.projectId === activeProjectId)
   const phaseNotice = useMemo(() => {
     const state = location.state as { phaseNotice?: string } | null
     return state?.phaseNotice ?? null
@@ -73,10 +79,28 @@ export function AppLayout({ children }: { children?: ReactNode }) {
           onToggleMobileSidebar={() => setIsMobileSidebarOpen(current => !current)}
         />
 
-        <main className="relative pt-24 max-md:pt-4">
+        <main className="relative pt-14 max-md:pb-24">
+          {isPreviewBannerVisible && previewMember && (
+            <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-orange-500/30 bg-orange-500/12 px-5 py-2 text-xs text-orange-200 backdrop-blur-md lg:px-7">
+              <div className="flex items-center gap-2 font-medium text-orange-600 dark:text-orange-300">
+                <Eye className="h-3.5 w-3.5 shrink-0 text-orange-500" />
+                <span>
+                  Previewing workspace as <strong className="font-semibold text-zinc-900 dark:text-white">{previewMember.name}</strong> · Read-only simulation
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={exitPreview}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-orange-500/40 bg-orange-500 px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-600"
+              >
+                <X className="h-3 w-3" />
+                Exit Preview
+              </button>
+            </div>
+          )}
           {(phaseNotice || isCurrentRouteHiddenByPhase) && (
-            <div className="mx-4 mb-4 rounded-[22px] border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-700 dark:border-orange-500/20 dark:bg-orange-500/10 dark:text-orange-300 md:mx-6">
-              {phaseNotice ?? `${currentNavItem?.label ?? 'This area'} is not part of the primary ${phase.replace(/_/g, ' ')} workflow right now. You can keep working here and navigation will update around you.`}
+            <div className="mx-5 mt-4 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2.5 text-[13px] text-orange-700 dark:border-orange-500/20 dark:bg-orange-500/10 dark:text-orange-300 lg:mx-7">
+              {phaseNotice ?? `${currentNavItem?.label ?? 'This area'} is not part of the primary ${phase.replace(/_/g, ' ')} workflow right now.`}
             </div>
           )}
           {children ?? <Outlet />}

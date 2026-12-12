@@ -1,6 +1,9 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
+import { History, SlidersHorizontal, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { ModuleTabs } from '@/components/shared/ModuleTabs'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { Surface } from '@/components/shared/Surface'
 import { useProject } from '@/context/ProjectContext'
@@ -11,7 +14,6 @@ import { canManageProjectWorkflowClient } from '@/features/workflow/projectWorkf
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
 import { ExistingProjectBudgetImport } from '@/modules/projects/components/ExistingProjectBudgetImport'
 import { projectsService } from '@/services/projects.service'
-import { cn } from '@/utils'
 import type { BudgetAllocationDepartment, ProjectDepartment, ProjectPhase } from '@/types'
 import { BudgetAllocationTab } from '../components/BudgetAllocationTab'
 import { GeneralTab } from '../components/GeneralTab'
@@ -43,11 +45,17 @@ export function SettingsView() {
     isErrorProjectContext,
   } = useProject()
 
-  const tabButtonRefs = useRef<Partial<Record<SettingsTabId, HTMLButtonElement | null>>>({})
-
   const rawTab = searchParams.get('tab')
   const canSeeBudget = canViewBudget(user)
-  const tabs = SETTINGS_TABS.filter(tab => tab.id !== 'budget' || canSeeBudget)
+  const tabIcons: Record<SettingsTabId, LucideIcon> = {
+    general: SlidersHorizontal,
+    budget: Wallet,
+    team: Users,
+    phase: History,
+  }
+  const tabs = SETTINGS_TABS
+    .filter(tab => tab.id !== 'budget' || canSeeBudget)
+    .map(tab => ({ ...tab, icon: tabIcons[tab.id] }))
   const activeTab: SettingsTabId = isValidSettingsTab(rawTab) && tabs.some(tab => tab.id === rawTab) ? rawTab : 'general'
 
   function handleTabChange(nextTab: SettingsTabId) {
@@ -63,26 +71,6 @@ export function SettingsView() {
       },
       { replace: true },
     )
-  }
-
-  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
-    let targetIndex: number | null = null
-
-    if (event.key === 'ArrowRight') {
-      targetIndex = (currentIndex + 1) % tabs.length
-    } else if (event.key === 'ArrowLeft') {
-      targetIndex = (currentIndex - 1 + tabs.length) % tabs.length
-    } else if (event.key === 'Home') {
-      targetIndex = 0
-    } else if (event.key === 'End') {
-      targetIndex = tabs.length - 1
-    }
-
-    if (targetIndex === null) return
-    event.preventDefault()
-    const targetTab = tabs[targetIndex]
-    handleTabChange(targetTab.id)
-    tabButtonRefs.current[targetTab.id]?.focus()
   }
 
   const canEditProject =
@@ -402,66 +390,27 @@ export function SettingsView() {
   const progressPercent = projectProgress?.progress ?? activeProject.progressPercent ?? 0
 
   return (
-    <div className="page-shell page-shell-narrow min-h-[calc(100dvh-6rem)] gap-6 max-md:min-h-[calc(100dvh-1rem)] max-md:px-4 max-md:pb-28 max-md:pt-16">
-      {/* Page Header */}
-      <header className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
-        <div className="min-w-0">
-          <span className="page-kicker">PROJECT SETTINGS</span>
-          <h1 className="page-title page-title-compact">Settings</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-500 dark:text-zinc-400">
-            Manage project details{canSeeBudget ? ', budgets,' : ''} and crew access.
-          </p>
-        </div>
+    <div className="page-shell page-shell-narrow min-h-[calc(100dvh-6rem)] max-md:min-h-[calc(100dvh-1rem)] max-md:pb-28">
+      <PageHeader
+        eyebrow="Project Settings"
+        title="Settings"
+        subtitle={`Manage project details${canSeeBudget ? ', budgets,' : ''} and crew access.`}
+        actions={
+          <ExistingProjectBudgetImport
+            project={activeProject}
+            onImported={handleImportedBudget}
+            className="btn-soft"
+          />
+        }
+      />
 
-        <ExistingProjectBudgetImport
-          project={activeProject}
-          onImported={handleImportedBudget}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-800 transition-colors hover:border-zinc-300 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
-        />
-      </header>
-
-      {/* Horizontal Tab Bar */}
-      <div className="border-b border-zinc-200 dark:border-zinc-800">
-        <div
-          role="tablist"
-          aria-label="Project settings sections"
-          className="no-scrollbar flex items-center gap-6 overflow-x-auto"
-        >
-          {tabs.map((tab, index) => {
-            const isSelected = activeTab === tab.id
-            return (
-              <button
-                key={tab.id}
-                ref={element => {
-                  tabButtonRefs.current[tab.id] = element
-                }}
-                id={`settings-tab-${tab.id}`}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                aria-controls={`settings-panel-${tab.id}`}
-                tabIndex={isSelected ? 0 : -1}
-                onClick={() => handleTabChange(tab.id)}
-                onKeyDown={event => handleTabKeyDown(event, index)}
-                className={cn(
-                  'relative shrink-0 whitespace-nowrap rounded-t-md px-1 py-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500/40',
-                  isSelected
-                    ? 'font-semibold text-orange-600 dark:text-orange-500'
-                    : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200',
-                )}
-              >
-                {tab.label}
-                {isSelected && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-orange-500"
-                  />
-                )}
-              </button>
-            )
-          })}
-        </div>
-      </div>
+      <ModuleTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={handleTabChange}
+        ariaLabel="Project settings sections"
+        idPrefix="settings"
+      />
 
       {/* Active Tab Content */}
       <div

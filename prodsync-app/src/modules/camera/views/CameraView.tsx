@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ActionFeedbackToast } from '@/components/shared/ActionFeedbackToast'
 import { ModuleBudgetBadge } from '@/components/project/ModuleBudgetBadge'
 import { KpiCard } from '@/components/shared/KpiCard'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
@@ -157,22 +158,22 @@ function ModalShell({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4 py-8 backdrop-blur-sm pt-safe">
-      <Surface variant="table" padding="lg" className="w-full max-w-xl border border-zinc-200 shadow-2xl dark:border-zinc-800 flex flex-col max-h-[85vh] sm:max-h-[85vh]">
-        <div className="flex items-start justify-between gap-4 shrink-0">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-sm pt-safe">
+      <Surface variant="table" padding="none" className="w-full max-w-lg rounded-xl border border-zinc-200 p-5 shadow-xl dark:border-zinc-800 flex flex-col max-h-[88vh]">
+        <div className="flex items-start justify-between gap-4 border-b border-zinc-200/80 pb-3 dark:border-zinc-800 shrink-0">
           <div>
             <p className="section-kicker">{kicker}</p>
-            <h2 className="section-title">{title}</h2>
-            <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{description}</p>
+            <h2 className="section-title mt-0.5">{title}</h2>
+            <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">{description}</p>
           </div>
-          <button onClick={onClose} disabled={isSubmitting} className="btn-ghost px-3 py-2 text-[10px]">
+          <button onClick={onClose} disabled={isSubmitting} className="btn-ghost h-8 px-2.5 text-xs">
             Close
           </button>
         </div>
 
-        <div className="mt-6 flex-1 overflow-y-auto pr-2 break-words custom-scrollbar">{children}</div>
+        <div className="mt-4 flex-1 overflow-y-auto pr-1 break-words settings-scrollbar">{children}</div>
 
-        <div className="mt-6 flex justify-end gap-3 shrink-0">
+        <div className="mt-4 flex justify-end gap-2.5 border-t border-zinc-200/80 pt-3 dark:border-zinc-800 shrink-0">
           <button onClick={onClose} disabled={isSubmitting} className="btn-ghost">
             Cancel
           </button>
@@ -1141,45 +1142,40 @@ export function CameraView() {
       />
 
       <div className="hidden md:block space-y-6">
-        <header className="page-header">
-        <div>
-          <span className="page-kicker">Asset Operations</span>
-          <h1 className="page-title page-title-compact">Camera & Assets</h1>
-          <p className="page-subtitle">
-            Live wishlist planning, approval flow, movement logs, and damage reporting for {activeProject.name}.
-          </p>
-        </div>
-
-        <div className="flex flex-col items-end gap-3">
-          <ModuleBudgetBadge
-            projectId={activeProjectId}
-            department="camera"
-            currency={activeProject.currency}
-          />
-          <div className="flex items-center gap-3">
-            {canManageWishlist && (
-              <button onClick={openWishlistModal} className="btn-soft">
-                Add Wishlist Item
-              </button>
-            )}
-            {canCreateCameraRequests && (
-              <button onClick={openRequestModal} className="btn-soft">
-                Request Gear
-              </button>
-            )}
-            {canCreateMovementLogs && (
-              <button onClick={openScanModal} className="btn-soft">
-                Scan QR
-              </button>
-            )}
-            {canCreateDamageReports && (
-              <button onClick={openDamageModal} className="btn-primary">
-                Report Issue
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+        <PageHeader
+          eyebrow="Asset Operations"
+          title="Camera & Assets"
+          subtitle={`Wishlist planning, gear requests, movement logs, and damage reporting for ${activeProject.name}.`}
+          actions={
+            <>
+              <ModuleBudgetBadge
+                projectId={activeProjectId}
+                department="camera"
+                currency={activeProject.currency}
+              />
+              {canManageWishlist && (
+                <button onClick={openWishlistModal} className="btn-soft">
+                  Add Wishlist
+                </button>
+              )}
+              {canCreateCameraRequests && (
+                <button onClick={openRequestModal} className="btn-soft">
+                  Request Gear
+                </button>
+              )}
+              {canCreateMovementLogs && (
+                <button onClick={openScanModal} className="btn-soft">
+                  Scan QR
+                </button>
+              )}
+              {canCreateDamageReports && (
+                <button onClick={openDamageModal} className="btn-primary">
+                  Report Issue
+                </button>
+              )}
+            </>
+          }
+        />
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <KpiCard label="Wishlist Items" value={String(wishlist.length)} subLabel="Pre-production plan" />
@@ -1409,13 +1405,12 @@ export function CameraView() {
       </div>
 
       <div className="md:hidden mt-2 px-1 pb-44">
-        <header className="px-3">
-          <div className="overflow-hidden rounded-[28px] border border-zinc-200/80 bg-white/88 px-4 py-4 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/8 dark:bg-zinc-900/82 dark:shadow-[0_20px_44px_rgba(0,0,0,0.32)]">
-            <span className="page-kicker text-orange-500">Asset Operations</span>
-            <h1 className="page-title page-title-compact mt-1 text-zinc-900 dark:text-white">Camera & Assets</h1>
-            <p className="page-subtitle mt-2 text-zinc-500 dark:text-zinc-400">Manage gear, requests, and movement logs</p>
-          </div>
-        </header>
+        <PageHeader
+          className="px-3 mb-2"
+          eyebrow="Asset Operations"
+          title="Camera & Assets"
+          subtitle="Manage gear, requests, and movement logs."
+        />
 
         {activeMobileTab === 'home' && (
         <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-8 px-3 pt-6">

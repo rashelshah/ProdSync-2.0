@@ -184,24 +184,24 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-6">
-      <div role="dialog" aria-modal="true" aria-label="Import Excel or CSV budget" className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
+      <div role="dialog" aria-modal="true" aria-label="Import Excel or CSV budget" className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
+        <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-orange-500/15 text-orange-500">
-              <FileSpreadsheet className="h-5 w-5" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-500/15 text-orange-500">
+              <FileSpreadsheet className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-zinc-900 dark:text-white">{target ? `Import budget into "${target.projectName}"` : 'Import Excel / CSV Budget Sheet'}</h2>
+              <h2 className="text-[15px] font-semibold text-zinc-900 dark:text-white">{target ? `Import budget into "${target.projectName}"` : 'Import Excel / CSV Budget Sheet'}</h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Upload any .xlsx or .csv production workings sheet — maps Crew, Cast, Expenses &amp; the 7 budget-allocation departments for you to review.
+                Upload an .xlsx or .csv budget sheet to map Crew, Cast, Expenses, and department allocations.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-900 dark:hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-900 dark:hover:text-white"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />

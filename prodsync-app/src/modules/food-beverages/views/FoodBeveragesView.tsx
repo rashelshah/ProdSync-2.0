@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
+import { BarChart3, CalendarClock, History, LayoutDashboard, Receipt, Utensils, type LucideIcon } from 'lucide-react'
 import { KpiCard } from '@/components/shared/KpiCard'
+import { ModuleTabs } from '@/components/shared/ModuleTabs'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
@@ -27,14 +30,15 @@ const TAB_CONFIG: Array<{
   label: string
   mobileLabel: string
   icon: string
+  lucideIcon: LucideIcon
   description: string
 }> = [
-  { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: 'dashboard', description: 'Daily forecast, waste, and cost snapshot.' },
-  { id: 'forecasting', label: 'Forecasting', mobileLabel: 'Forecast', icon: 'schedule', description: 'Next-day meal counts and vendor details.' },
-  { id: 'meal-logs', label: 'Meal Logs', mobileLabel: 'Meals', icon: 'restaurant', description: 'Actual consumption with linked forecast data.' },
-  { id: 'invoices', label: 'Invoices', mobileLabel: 'Invoices', icon: 'receipt_long', description: 'Generated invoices, approvals, and PDF attachments.' },
-  { id: 'analytics', label: 'Analytics', mobileLabel: 'Analytics', icon: 'analytics', description: 'Forecast coverage, waste, and cost trends.' },
-  { id: 'timeline', label: 'Timeline', mobileLabel: 'Timeline', icon: 'timeline', description: 'Action history and variance alerts.' },
+  { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: 'dashboard', lucideIcon: LayoutDashboard, description: 'Daily forecast, waste, and cost snapshot.' },
+  { id: 'forecasting', label: 'Forecasting', mobileLabel: 'Forecast', icon: 'schedule', lucideIcon: CalendarClock, description: 'Next-day meal counts and vendor details.' },
+  { id: 'meal-logs', label: 'Meal Logs', mobileLabel: 'Meals', icon: 'restaurant', lucideIcon: Utensils, description: 'Actual consumption with linked forecast data.' },
+  { id: 'invoices', label: 'Invoices', mobileLabel: 'Invoices', icon: 'receipt_long', lucideIcon: Receipt, description: 'Generated invoices, approvals, and PDFs.' },
+  { id: 'analytics', label: 'Analytics', mobileLabel: 'Analytics', icon: 'analytics', lucideIcon: BarChart3, description: 'Forecast coverage, waste, and cost trends.' },
+  { id: 'timeline', label: 'Timeline', mobileLabel: 'Timeline', icon: 'timeline', lucideIcon: History, description: 'Action history and variance alerts.' },
 ]
 
 const DEPARTMENT_OPTIONS = ['camera', 'art', 'transport', 'direction', 'production', 'wardrobe', 'actors', 'post']
@@ -105,8 +109,8 @@ function Field({
   required?: boolean
 }) {
   return (
-    <label className="space-y-2">
-      <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[color:var(--app-muted)]">
+    <label className="grid gap-1.5">
+      <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
         {label}
         {required && <span className="ml-1 text-red-500 dark:text-red-400">*</span>}
       </span>
@@ -127,15 +131,15 @@ function LoadingDots() {
 }
 
 function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={`w-full rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-4 py-3 text-sm text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`} />
+  return <input {...props} className={`h-9 w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 text-[13.5px] text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`} />
 }
 
 function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={`w-full rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-4 py-3 text-sm text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`} />
+  return <select {...props} className={`h-9 w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 text-[13.5px] text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`} />
 }
 
 function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={`w-full rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-4 py-3 text-sm text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`} />
+  return <textarea {...props} className={`min-h-[84px] w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 py-2 text-[13.5px] text-[color:var(--app-text)] outline-none transition focus:border-orange-500 ${props.className ?? ''}`} />
 }
 
 function ActionButton({
@@ -544,74 +548,49 @@ export function FoodBeveragesView() {
   }
 
   return (
-    <div className="min-h-screen bg-[color:var(--app-bg)] pb-56 md:pb-10">
-      <div className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between hidden md:flex">
-          <div className="max-w-3xl">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.26em] text-[color:var(--app-muted)]">Food &amp; Beverages</p>
-            <h1 className="mt-2 text-4xl font-semibold tracking-[-0.06em] text-[color:var(--app-text)]">Catering control, forecasting, and cost accountability.</h1>
-            <p className="mt-3 text-sm leading-6 text-[color:var(--app-muted)]">
-              Keep the catering team honest, prevent waste, and give production a clear forecast before the next meal is cooked for {activeProject?.name ?? 'this project'}.
-            </p>
-          </div>
-        </div>
+    <div className="page-shell page-shell-narrow pb-56 md:pb-10">
+      <PageHeader
+        eyebrow="Food & Beverages"
+        title="Catering & Meal Control"
+        subtitle={`Manage meal forecasts, consumption logs, and vendor invoices for ${activeProject?.name ?? 'this project'}.`}
+        actions={
+          <button
+            type="button"
+            onClick={() => setSectionSheetOpen(true)}
+            disabled={isRequestPending}
+            className="btn-soft md:hidden"
+          >
+            <span className="material-symbols-outlined text-[16px]">
+              {TAB_CONFIG.find(tab => tab.id === selectedTab)?.icon ?? 'dashboard'}
+            </span>
+            {TAB_CONFIG.find(tab => tab.id === selectedTab)?.mobileLabel ?? 'Overview'}
+          </button>
+        }
+      />
 
-        <div className="md:hidden w-full relative z-10 pt-2 pb-2">
-          <div className="overflow-hidden rounded-[28px] border border-zinc-200/80 bg-white/88 px-4 py-4 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/8 dark:bg-zinc-900/82 dark:shadow-[0_20px_44px_rgba(0,0,0,0.32)]">
-            <span className="page-kicker text-orange-500">Food & Beverages</span>
-            <h1 className="page-title page-title-compact mt-1 text-zinc-900 dark:text-white">Catering & Costs</h1>
-            <p className="page-subtitle mt-2 text-zinc-500 dark:text-zinc-400">Manage daily forecasts, actuals, and vendor invoices.</p>
-          </div>
-        </div>
+      <ModuleTabs
+        className="hidden md:flex"
+        ariaLabel="Food and beverages sections"
+        idPrefix="food-tab"
+        tabs={visibleTabConfig.map(tab => ({
+          id: tab.id,
+          label: tab.label,
+          icon: tab.lucideIcon,
+          disabled: switchingTab !== null || isRequestPending,
+        }))}
+        activeTab={selectedTab}
+        onChange={tabId => handleTabSwitch(tabId)}
+        rightSlot={
+          loadingTabs ? (
+            <span className="inline-flex items-center gap-2 text-xs text-[color:var(--app-muted)]">
+              <LoadingDots />
+              Loading...
+            </span>
+          ) : undefined
+        }
+      />
 
-        <Surface variant="table" padding="md" className="mt-6 hidden md:block">
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">Workspace Sections</p>
-                <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">Switch tabs without sticky navigation or horizontal scroll.</p>
-              </div>
-                <button
-                  type="button"
-                  onClick={() => setSectionSheetOpen(true)}
-                  disabled={isRequestPending}
-                  className="inline-flex items-center gap-2 rounded-full border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[color:var(--app-text)] transition hover:border-orange-200 hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-60 md:hidden"
-                >
-                <span className="material-symbols-outlined text-[16px]">{TAB_CONFIG.find(tab => tab.id === selectedTab)?.icon ?? 'dashboard'}</span>
-                {TAB_CONFIG.find(tab => tab.id === selectedTab)?.mobileLabel ?? 'Overview'}
-                <span className="material-symbols-outlined text-[16px]">keyboard_arrow_down</span>
-              </button>
-            </div>
-
-            <div className="flex flex-wrap gap-2 md:flex">
-              {visibleTabConfig.map(tab => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => handleTabSwitch(tab.id)}
-                  className={`inline-flex items-center gap-2 rounded-full px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.18em] transition ${
-                    selectedTab === tab.id
-                      ? 'bg-orange-50 text-orange-600 shadow-[0_10px_24px_rgba(249,115,22,0.14)] dark:bg-orange-500/12 dark:text-orange-400'
-                      : 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-muted)] hover:bg-[color:var(--app-surface)]'
-                  }`}
-                  disabled={switchingTab !== null || isRequestPending}
-                >
-                  {switchingTab === tab.id ? <LoadingDots /> : <span className="material-symbols-outlined text-[16px]">{tab.icon}</span>}
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {loadingTabs && (
-              <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">
-                <LoadingDots />
-                Loading section...
-              </div>
-            )}
-          </div>
-        </Surface>
-
-        {selectedTab === 'overview' && canManage && (
+      {selectedTab === 'overview' && canManage && (
           <div className="mt-6 space-y-6">
             <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
               <KpiCard label="Today's Forecast" value={String(overviewQ.data?.todaysForecast ?? 0)} subLabel="Meals scheduled" />
@@ -1380,7 +1359,7 @@ export function FoodBeveragesView() {
                     Loading invoice PDF...
                   </div>
                 ) : (
-                  <div className="min-h-0 flex-1 overflow-hidden rounded-[28px] border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)]">
+                  <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)]">
                     <iframe
                       ref={invoicePreviewFrameRef}
                       title={`Invoice preview ${invoicePreview.invoiceNumber}`}
@@ -1393,12 +1372,11 @@ export function FoodBeveragesView() {
             </div>
           </div>
         )}
-      </div>
 
       {/* Mobile Sticky Actions */}
       <div ref={floatingActionsRef} className="fixed bottom-[88px] left-1/2 w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 z-40 md:hidden transition-transform duration-300">
         {(selectedTab === 'forecasting' || (selectedTab === 'meal-logs' && canManage) || (selectedTab === 'invoices' && canManage)) && (
-          <div className="bg-[#111111] border border-[#222222] rounded-[32px] p-2.5 shadow-[0_20px_40px_rgba(0,0,0,0.5)]">
+          <div className="bg-[#111111] border border-[#222222] rounded-2xl p-2 shadow-xl">
             {selectedTab === 'forecasting' && (
               <button
                 disabled={forecastOverflow > 0 || createForecastMutation.isPending}

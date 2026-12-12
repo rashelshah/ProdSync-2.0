@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
 import { useProjectUser } from '@/features/projects/useProjectUser'
@@ -39,23 +41,23 @@ const WORKSPACE_TABS: Array<{
 
 function SectionHeader({ title, subtitle }: { title: string; subtitle: string }) {
   return (
-    <div className="mb-5">
-      <h2 className="text-xl font-semibold text-zinc-900 dark:text-white">{title}</h2>
-      <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">{subtitle}</p>
+    <div className="mb-4">
+      <h2 className="section-title">{title}</h2>
+      <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">{subtitle}</p>
     </div>
   )
 }
 
 function PanelStat({ label, value }: { label: string; value: string }) {
   return (
-    <Surface variant="muted" className="min-h-[100px] md:min-h-[120px] flex flex-col justify-center" padding="sm">
-      <p className="text-[9px] md:text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400 line-clamp-1">{label}</p>
-      <p className="mt-2 md:mt-4 text-2xl md:text-3xl font-semibold text-zinc-900 dark:text-white truncate">{value}</p>
+    <Surface variant="raised" className="min-w-0 flex flex-col justify-between gap-2" padding="sm">
+      <p title={label} className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">{label}</p>
+      <p className="truncate text-xl font-semibold tracking-tight text-zinc-900 tabular-nums dark:text-white sm:text-2xl">{value}</p>
     </Surface>
   )
 }
 
-const fieldClassName = 'rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-900 outline-none transition focus:border-orange-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white'
+const fieldClassName = 'h-9 rounded-lg border border-zinc-200 bg-white px-3 text-[13.5px] text-zinc-900 outline-none transition focus:border-orange-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white'
 
 const callSheetPresets: Record<ActorCallSheetType, Array<{ label: string; timeIn: string; timeOut: string }>> = {
   standard: [
@@ -425,23 +427,13 @@ export function ActorsView() {
         </Surface>
       ) : null}
 
-      <header className="page-header hidden md:block">
-        <div>
-          <span className="page-kicker">Department Workspace</span>
-          <h1 className="page-title mt-1">Actor & Juniors</h1>
-          <p className="page-subtitle mt-2">
-            Manage junior artist supply, actor call sheets, batta versus remuneration, and look continuity for {activeProject?.name ?? 'this project'}.
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Cast & Crowd"
+        title="Actor & Juniors"
+        subtitle={`Manage junior artist supply, actor call sheets, batta, and look continuity for ${activeProject?.name ?? 'this project'}.`}
+      />
 
-      <div className="md:hidden w-full relative z-10 pt-2 pb-2">
-        <div className="overflow-hidden rounded-[28px] border border-zinc-200/80 bg-white/88 px-4 py-4 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/8 dark:bg-zinc-900/82 dark:shadow-[0_20px_44px_rgba(0,0,0,0.32)]">
-          <span className="page-kicker text-orange-500">Actor & Juniors</span>
-          <h1 className="page-title page-title-compact mt-1 text-zinc-900 dark:text-white">Cast & Crew</h1>
-          <p className="page-subtitle mt-2 text-zinc-500 dark:text-zinc-400">Manage junior artist supply, actor call sheets, batta, and look continuity.</p>
-        </div>
-      </div>
+      <TaperedDivider />
 
       <section className={cn("grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4", selectedTab !== 'overview' && 'hidden md:grid')}>
         <PanelStat label="Junior Spend" value={formatCurrency(totals.juniorCost, activeProject?.currency ?? 'INR')} />
