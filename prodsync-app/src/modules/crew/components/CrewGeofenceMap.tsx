@@ -1,146 +1,141 @@
-/**
- * CrewGeofenceMap — OpenStreetMap only (Leaflet / react-leaflet)
- *
- * This component MUST NOT import mapbox-gl or use any Mapbox token.
- * The Transport module owns Mapbox; Geofencing is strictly OSM.
- */
-import { useMemo } from 'react'
-import { MapContainer, TileLayer, Marker, Circle, useMapEvents } from 'react-leaflet'
+import { useEffect, useMemo, useRef } from 'react'
+import { MapContainer, TileLayer, Marker, Circle, useMapEvents, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { CrewLocationPoint } from '@/types'
+import { cn } from '@/utils'
 
-// Fix leaflet default icon path broken by bundlers
-delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIconUrl
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-})
-
-// Custom orange marker icon matching the project's design system
-const orangeMarkerIcon = L.divIcon({
-  className: '',
-  html: `<div style="width:22px;height:22px;border-radius:9999px;background:#f97316;border:3px solid #fff;box-shadow:0 4px 16px rgba(249,115,22,0.38);"></div>`,
-  iconSize: [22, 22],
-  iconAnchor: [11, 11],
-})
-
-interface CrewGeofenceMapProps {
-  center: CrewLocationPoint | null
+export interface CrewGeofenceMapProps {
+  center: { lat: number; lng: number }
   radiusMeters: number
   editable?: boolean
-  onCenterChange?: (next: CrewLocationPoint) => void
+  onCenterChange?: (center: { lat: number; lng: number }) => void
+  className?: string
+  heightClassName?: string
 }
 
-/** Inner component — renders drag-handler only in edit mode */
-function DraggableMarker({
-  center,
-  radiusMeters,
+const orangePinIcon = L.divIcon({
+  className: 'crew-custom-marker',
+  html: `<div style="width:26px;height:26px;border-radius:9999px;background:#f97316;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;">
+    <div style="width:7px;height:7px;border-radius:9999px;background:#09090b;"></div>
+  </div>`,
+  iconSize: [26, 26],
+  iconAnchor: [13, 13],
+})
+
+function MapEventsHandler({
   editable,
   onCenterChange,
 }: {
-  center: CrewLocationPoint
-  radiusMeters: number
   editable: boolean
-  onCenterChange?: (next: CrewLocationPoint) => void
+  onCenterChange?: (next: { lat: number; lng: number }) => void
 }) {
-  // Re-center viewport when center changes
-  const map = useMapEvents({})
-
-  useMemo(() => {
-    map.setView([center.lat, center.lng], map.getZoom(), { animate: true })
-  }, [center.lat, center.lng, map])
-
-  return (
-    <>
-      <Marker
-        position={[center.lat, center.lng]}
-        icon={orangeMarkerIcon}
-        draggable={editable}
-        eventHandlers={
-          editable && onCenterChange
-            ? {
-                  dragend: (event: L.LeafletEvent) => {
-                    const marker = event.target as L.Marker;
-                    const { lat, lng } = marker.getLatLng()
-                    onCenterChange({ lat, lng, accuracy: null, timestamp: new Date().toISOString() })
-                  },
-              }
-            : {}
-        }
-      />
-      <Circle
-        center={[center.lat, center.lng]}
-        radius={radiusMeters}
-        pathOptions={{
-          color: '#ea580c',
-          fillColor: '#f97316',
-          fillOpacity: editable ? 0.16 : 0.1,
-          weight: 2,
-        }}
-      />
-    </>
-  )
+  useMapEvents({
+    click(event) {
+      if (!editable || !onCenterChange) return
+      onCenterChange({
+        lat: Number(event.latlng.lat.toFixed(6)),
+        lng: Number(event.latlng.lng.toFixed(6)),
+      })
+    },
+  })
+  return null
 }
 
-export function CrewGeofenceMap({ center, radiusMeters, editable = false, onCenterChange }: CrewGeofenceMapProps) {
-  const isValidCenter =
-    center !== null &&
-    Number.isFinite(center.lat) &&
-    Number.isFinite(center.lng) &&
-    Math.abs(center.lat) <= 90 &&
-    Math.abs(center.lng) <= 180
+function MapViewportController({
+  center,
+  radiusMeters,
+}: {
+  center: { lat: number; lng: number }
+  radiusMeters: number
+}) {
+  const map = useMap()
+  const prevKeyRef = useRef('')
+
+  useEffect(() => {
+    const key = `${center.lat.toFixed(5)}:${center.lng.toFixed(5)}:${radiusMeters}`
+    if (prevKeyRef.current === key) return
+    prevKeyRef.current = key
+
+    const zoom =
+      radiusMeters <= 120
+        ? 17
+        : radiusMeters <= 300
+          ? 16
+          : radiusMeters <= 600
+            ? 15
+            : 14
+    map.setView([center.lat, center.lng], zoom, { animate: true })
+  }, [center.lat, center.lng, map, radiusMeters])
+
+  return null
+}
+
+export function CrewGeofenceMap({
+  center,
+  radiusMeters,
+  editable = false,
+  onCenterChange,
+  className,
+  heightClassName = 'h-[290px] sm:h-[340px]',
+}: CrewGeofenceMapProps) {
+  const position = useMemo<[number, number]>(() => [center.lat, center.lng], [center.lat, center.lng])
 
   return (
-    <div className="overflow-hidden rounded-[26px] border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">OpenStreetMap Geofence</p>
-          <p className="mt-1 text-sm text-zinc-900 dark:text-white">
-            {editable ? 'Drag the marker to update the center point.' : 'Read-only map with zoom enabled.'}
-          </p>
-        </div>
-        <span
-          className={`rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] ${
-            editable
-              ? 'bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-200'
-              : 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-          }`}
-        >
-          {editable ? 'Edit Mode' : 'View Only'}
-        </span>
-      </div>
-
-      {isValidCenter ? (
-        <MapContainer
-          key={`${center!.lat.toFixed(5)}:${center!.lng.toFixed(5)}:${radiusMeters}:${String(editable)}`}
-          center={[center!.lat, center!.lng]}
-          zoom={15}
-          scrollWheelZoom={true}
-          style={{ height: 320, width: '100%' }}
-          dragging={true}
-          touchZoom={true}
-          doubleClickZoom={true}
-          zoomControl={true}
-        >
-          <TileLayer
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            maxZoom={19}
-          />
-          <DraggableMarker
-            center={center!}
-            radiusMeters={radiusMeters}
-            editable={editable}
-            onCenterChange={onCenterChange}
-          />
-        </MapContainer>
-      ) : (
-        <div className="flex h-[320px] items-center justify-center text-sm text-zinc-500 dark:text-zinc-400">
-          Set or fetch a location to preview the geofence.
-        </div>
+    <div
+      className={cn(
+        'crew-geofence-map relative w-full overflow-hidden rounded-lg border border-zinc-200 dark:border-white/[0.08]',
+        heightClassName,
+        className,
       )}
+    >
+      <MapContainer
+        center={position}
+        zoom={16}
+        scrollWheelZoom={false}
+        className="h-full w-full"
+      >
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        />
+        <MapViewportController center={center} radiusMeters={radiusMeters} />
+        <MapEventsHandler editable={editable} onCenterChange={onCenterChange} />
+
+        <Marker
+          position={position}
+          icon={orangePinIcon}
+          draggable={editable}
+          eventHandlers={{
+            dragend(event: L.LeafletEvent) {
+              if (!editable || !onCenterChange) return
+              const marker = event.target as L.Marker
+              const next = marker.getLatLng()
+              onCenterChange({
+                lat: Number(next.lat.toFixed(6)),
+                lng: Number(next.lng.toFixed(6)),
+              })
+            },
+          }}
+        />
+
+        <Circle
+          center={position}
+          radius={radiusMeters}
+          pathOptions={{
+            color: '#f97316',
+            weight: 2,
+            opacity: 0.9,
+            fillColor: '#f97316',
+            fillOpacity: 0.14,
+          }}
+        />
+      </MapContainer>
+
+      {editable ? (
+        <div className="pointer-events-none absolute left-3 top-3 z-[400] rounded-md border border-orange-500/40 bg-black/80 px-2.5 py-1 text-[11px] font-medium text-orange-300 backdrop-blur-sm">
+          Click map or drag pin to reposition base
+        </div>
+      ) : null}
     </div>
   )
 }
