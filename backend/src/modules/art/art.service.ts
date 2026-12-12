@@ -839,7 +839,13 @@ async function findSetConstructionSnapshot(projectId: string, setId: string) {
 }
 
 async function loadBudgetSeed(projectId: string) {
-  const [{ data: metric }, { data: project }] = await Promise.all([
+  const [{ data: allocation }, { data: metric }, { data: project }] = await Promise.all([
+    adminClient
+      .from('budget_allocations')
+      .select('allocated_amount')
+      .eq('project_id', projectId)
+      .eq('department', 'art')
+      .maybeSingle(),
     adminClient
       .from('financial_metrics')
       .select('budget_amount')
@@ -854,6 +860,11 @@ async function loadBudgetSeed(projectId: string) {
       .eq('id', projectId)
       .maybeSingle(),
   ])
+
+  const allocatedAmount = asNumber(allocation?.allocated_amount)
+  if (allocatedAmount !== null && allocatedAmount > 0) {
+    return allocatedAmount
+  }
 
   return asNumber(metric?.budget_amount) ?? asNumber(project?.budget) ?? 0
 }
