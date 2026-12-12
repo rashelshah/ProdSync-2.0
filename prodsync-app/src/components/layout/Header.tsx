@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { BotAvatar } from 'bot-avatars'
+import { useAssistantWidgetStore } from '@/features/assistant/assistantWidget.store'
 import { useProjectAlerts } from '@/features/alerts/useProjectAlerts'
 import { useActiveProjectRole } from '@/features/projects/useActiveProjectRole'
 import { useAuthStore } from '@/features/auth/auth.store'
@@ -26,6 +28,10 @@ export function Header({
   const projectRole = useActiveProjectRole()
   const { theme, toggleTheme } = useTheme()
   const logout = useAuthStore(s => s.logout)
+  const mascotDocked = useAssistantWidgetStore(s => s.mascotDocked)
+  const chatOpen = useAssistantWidgetStore(s => s.chatOpen)
+  const assistantBusy = useAssistantWidgetStore(s => s.assistantBusy)
+  const setChatOpen = useAssistantWidgetStore(s => s.setChatOpen)
   const [showAlerts, setShowAlerts] = useState(false)
   const [showProfileMenu, setShowProfileMenu] = useState(false)
 
@@ -69,6 +75,23 @@ export function Header({
           >
             <span className="material-symbols-outlined text-[18px]">{theme === 'light' ? 'dark_mode' : 'light_mode'}</span>
           </button>
+
+          {mascotDocked && (
+            <button
+              type="button"
+              onClick={() => setChatOpen(!chatOpen)}
+              className={cn(
+                'max-md:hidden flex h-9 w-9 items-center justify-center rounded-lg border transition-colors pointer-events-auto',
+                chatOpen
+                  ? 'border-orange-500/60 bg-orange-500/10'
+                  : 'border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700 dark:hover:bg-zinc-800',
+              )}
+              aria-label="Open ProdSync assistant"
+              title="Open ProdSync assistant"
+            >
+              <BotAvatar type="cat" state={assistantBusy ? 'working' : 'default'} size={24} paused={!chatOpen} aria-hidden="true" />
+            </button>
+          )}
 
           <div className="relative pointer-events-auto">
             <button

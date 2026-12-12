@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { BotAvatar } from 'bot-avatars'
-import { FileSpreadsheet, Paperclip, RotateCcw, Send, X } from 'lucide-react'
+import { FileSpreadsheet, Maximize2, Minus, Paperclip, RotateCcw, Send, X } from 'lucide-react'
 import { apiFetch, readApiJson } from '@/lib/api'
+import { useAssistantWidgetStore } from '@/features/assistant/assistantWidget.store'
+import { useIsModalOpen } from '@/hooks/useScrollLock'
 import { useProject } from '@/context/ProjectContext'
 import { invalidateProjectData } from '@/context/project-sync'
 import { useAuthStore } from '@/features/auth/auth.store'
@@ -59,7 +61,12 @@ export function AssistantWidget() {
   const planningProjectId = pathname.match(/^\/projects\/([^/]+)\/planning/)?.[1]
   const projectId = planningProjectId ?? (pathname === '/projects' ? null : activeProject?.id ?? null)
 
-  const [open, setOpen] = useState(false)
+  const mascotDocked = useAssistantWidgetStore(state => state.mascotDocked)
+  const setMascotDocked = useAssistantWidgetStore(state => state.setMascotDocked)
+  const open = useAssistantWidgetStore(state => state.chatOpen)
+  const setOpen = useAssistantWidgetStore(state => state.setChatOpen)
+  const setAssistantBusy = useAssistantWidgetStore(state => state.setAssistantBusy)
+  const isModalOpen = useIsModalOpen()
   const [bubbles, setBubbles] = useState<Bubble[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -89,6 +96,10 @@ export function AssistantWidget() {
       })
     return () => { cancelled = true }
   }, [user?.id])
+
+  useEffect(() => {
+    setAssistantBusy(Boolean(busy))
+  }, [busy, setAssistantBusy])
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
@@ -197,7 +208,7 @@ export function AssistantWidget() {
       <section
           aria-label="ProdSync assistant"
           inert={!open}
-          className={`fixed bottom-6 right-6 z-[70] flex h-[min(600px,calc(100dvh-3rem))] w-[400px] origin-bottom-right flex-col overflow-hidden rounded-[24px] border border-zinc-200 bg-white shadow-2xl transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-900 max-md:right-3 max-md:w-[calc(100vw-1.5rem)] ${open ? 'scale-100 opacity-100' : 'pointer-events-none scale-90 opacity-0'}`}
+          className={`fixed bottom-6 right-6 z-[70] flex h-[min(600px,calc(100dvh-3rem))] w-[400px] origin-bottom-right flex-col overflow-hidden rounded-[24px] border border-zinc-200 bg-white shadow-2xl transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-900 max-md:right-3 max-md:w-[calc(100vw-1.5rem)] ${open && !isModalOpen ? 'scale-100 opacity-100' : open ? 'pointer-events-none scale-100 opacity-100' : 'pointer-events-none scale-90 opacity-0'}`}
         >
           <header className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
             <div className="flex items-center gap-3">
@@ -208,6 +219,17 @@ export function AssistantWidget() {
               </div>
             </div>
             <div className="flex items-center gap-1">
+              {mascotDocked && (
+                <button
+                  type="button"
+                  onClick={() => setMascotDocked(false)}
+                  className="rounded-full p-2 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  aria-label="Restore floating mascot"
+                  title="Restore corner mascot"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </button>
+              )}
               <button type="button" onClick={() => void clearHistory()} disabled={Boolean(busy)} className="rounded-full p-2 text-zinc-500 hover:bg-zinc-100 disabled:opacity-40 dark:hover:bg-zinc-800" aria-label="Clear chat history" title="Clear chat history">
                 <RotateCcw className="h-4 w-4" />
               </button>
@@ -290,15 +312,51 @@ export function AssistantWidget() {
           </form>
         </section>
 
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        inert={open}
-        className={`fixed bottom-6 right-6 z-[70] flex cursor-pointer items-center justify-center bg-transparent p-0 transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none max-md:right-3 ${open ? 'pointer-events-none scale-50 opacity-0' : 'scale-100 opacity-100 hover:scale-105'}`}
-        aria-label="Open ProdSync assistant"
+      <div
+        inert={open || mascotDocked}
+        className={cn(
+          'group fixed bottom-5 right-5 z-40 origin-bottom-right transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none max-md:right-3',
+          open || mascotDocked
+            ? 'pointer-events-none scale-50 opacity-0'
+            : isModalOpen
+              ? 'pointer-events-none scale-100 opacity-100'
+              : 'scale-100 opacity-100',
+        )}
       >
-        <BotAvatar type="cat" state={busy ? 'working' : 'default'} size={96} paused={open} aria-hidden="true" />
-      </button>
+        <button
+          type="button"
+          onClick={() => setMascotDocked(true)}
+          aria-label="Minimize assistant"
+          title="Minimize assistant to toolbar"
+          className="absolute -right-1 -top-1 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-zinc-200/80 bg-white/90 text-zinc-600 opacity-0 shadow-sm backdrop-blur-md transition-all hover:border-orange-500/50 hover:text-orange-500 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 dark:border-white/[0.15] dark:bg-zinc-900/90 dark:text-neutral-300 dark:hover:border-orange-500/50 dark:hover:text-orange-400"
+        >
+          <Minus className="h-3 w-3" strokeWidth={2.25} aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="flex cursor-pointer items-center justify-center bg-transparent p-0 transition-transform duration-200 hover:scale-105"
+          aria-label="Open ProdSync assistant"
+        >
+          <BotAvatar type="cat" state={busy ? 'working' : 'default'} size={96} paused={open || mascotDocked || isModalOpen} aria-hidden="true" />
+        </button>
+      </div>
+
+      {mascotDocked && !open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Open ProdSync assistant"
+          title="Open ProdSync assistant"
+          className={cn(
+            'md:hidden fixed right-0 bottom-6 z-40 flex items-center gap-1 rounded-l-full border border-r-0 border-zinc-200/80 bg-white/90 py-1.5 pl-2 pr-1.5 shadow-md backdrop-blur-md transition-colors hover:border-orange-500/40 dark:border-white/[0.12] dark:bg-zinc-900/90',
+            isModalOpen && 'pointer-events-none',
+          )}
+        >
+          <BotAvatar type="cat" state={busy ? 'working' : 'default'} size={24} paused={isModalOpen} aria-hidden="true" />
+        </button>
+      )}
     </>
   )
 }

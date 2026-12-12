@@ -1,65 +1,68 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import {
+  AlertTriangle,
+  CalendarDays,
+  Plus,
+  UserCheck,
+  Users,
+  Wallet,
+} from 'lucide-react'
+import { type AutocompleteSuggestion } from '@/components/shared/ActorAutocomplete'
+import { ConfirmAppModal } from '@/components/shared/AppModal'
+import {
+  OpenKpiStrip,
+  OperationalAlertBanner,
+  type OpenKpiItem,
+} from '@/components/shared/DepartmentCanvas'
+import { ModuleTabs } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { Surface } from '@/components/shared/Surface'
-import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
+import {
+  canAccessActorsWorkspace,
+  canManageActorsOperations,
+} from '@/features/auth/role-capabilities'
 import { useProjectUser } from '@/features/projects/useProjectUser'
-import { canAccessActorsWorkspace, canManageActorsOperations } from '@/features/auth/role-capabilities'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
+import {
+  AddActorPaymentModal,
+  CreateCallSheetDrawer,
+  LogJuniorSupplyModal,
+  UploadLookTestModal,
+  type LookTestFormState,
+} from '@/modules/actors/components/ActorsModals'
+import {
+  ActorsAlertsTab,
+  ActorsCallSheetsTab,
+  ActorsJuniorsTab,
+  ActorsLookTestsTab,
+  ActorsPaymentsTab,
+  type ActorsTabId,
+} from '@/modules/actors/components/ActorsWorkspaceTabs'
 import { useActorsData } from '@/modules/actors/hooks/useActorsData'
 import type {
-  ActorCallSheetAssignment,
   ActorCallSheetAssignmentType,
   ActorCallSheetType,
+  ActorLook,
+  ActorPayment,
   ActorPaymentStatus,
   CreateActorCallSheetInput,
   CreateActorPaymentInput,
   CreateJuniorArtistLogInput,
+  JuniorArtistLog,
 } from '@/modules/actors/types'
-import { LiquidGlassNavbar } from '@/components/shared/LiquidGlassNavbar'
 import { actorsService } from '@/services/actors.service'
 import { projectsService } from '@/services/projects.service'
-import { cn, formatCurrency, formatDate } from '@/utils'
+import { formatCurrency } from '@/utils'
 
-type WorkspaceTab = 'overview' | 'juniors' | 'call-sheets' | 'payments' | 'looks'
-
-const WORKSPACE_TABS: Array<{
-  id: WorkspaceTab
-  label: string
-  mobileLabel: string
-  icon: string
-}> = [
-  { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: 'dashboard' },
-  { id: 'juniors', label: 'Junior Artists', mobileLabel: 'Juniors', icon: 'groups' },
-  { id: 'call-sheets', label: 'Call Sheets', mobileLabel: 'Call Sheets', icon: 'event_note' },
-  { id: 'payments', label: 'Payments', mobileLabel: 'Payments', icon: 'payments' },
-  { id: 'looks', label: 'Look Tests', mobileLabel: 'Looks', icon: 'image' },
-]
-
-function SectionHeader({ title, subtitle }: { title: string; subtitle: string }) {
-  return (
-    <div className="mb-4">
-      <h2 className="section-title">{title}</h2>
-      <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">{subtitle}</p>
-    </div>
-  )
-}
-
-function PanelStat({ label, value }: { label: string; value: string }) {
-  return (
-    <Surface variant="raised" className="min-w-0 flex flex-col justify-between gap-2" padding="sm">
-      <p title={label} className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">{label}</p>
-      <p className="truncate text-xl font-semibold tracking-tight text-zinc-900 tabular-nums dark:text-white sm:text-2xl">{value}</p>
-    </Surface>
-  )
-}
-
-const fieldClassName = 'h-9 rounded-lg border border-zinc-200 bg-white px-3 text-[13.5px] text-zinc-900 outline-none transition focus:border-orange-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white'
-
-const callSheetPresets: Record<ActorCallSheetType, Array<{ label: string; timeIn: string; timeOut: string }>> = {
+const callSheetPresets: Record<
+  ActorCallSheetType,
+  Array<{ label: string; timeIn: string; timeOut: string }>
+> = {
   standard: [
     { label: '9:00 AM - 6:00 PM', timeIn: '09:00', timeOut: '18:00' },
     { label: '2:00 PM - 10:00 PM', timeIn: '14:00', timeOut: '22:00' },
@@ -87,27 +90,17 @@ function hasValidTimeRange(timeIn: string, timeOut: string) {
   return Boolean(timeIn && timeOut && timeIn !== timeOut)
 }
 
-function describeAssignment(assignment: ActorCallSheetAssignment) {
-  if (assignment.assignmentType === 'crew') {
-    return [assignment.crewName, assignment.department, assignment.designation].filter(Boolean).join(' • ')
-  }
-
-  return [assignment.actorName, assignment.characterName].filter(Boolean).join(' • ')
-}
-
 function resolveActorsActionError(error: unknown, fallback: string) {
   const message = resolveErrorMessage(error, fallback)
   const normalized = message.toLowerCase()
 
   if (
-    normalized.includes('database setup is incomplete')
-    || normalized.includes('database migration')
-    || (
-      typeof error === 'object'
-      && error !== null
-      && 'status' in error
-      && (error as { status?: unknown }).status === 503
-    )
+    normalized.includes('database setup is incomplete') ||
+    normalized.includes('database migration') ||
+    (typeof error === 'object' &&
+      error !== null &&
+      'status' in error &&
+      (error as { status?: unknown }).status === 503)
   ) {
     return 'Actor & Juniors is not ready for saving yet. Apply the latest database migration, then try again.'
   }
@@ -118,9 +111,10 @@ function resolveActorsActionError(error: unknown, fallback: string) {
 function resolveActorsLoadError(error: unknown) {
   const message = resolveErrorMessage(error, 'Actor & Juniors data could not be loaded.')
   const normalized = message.toLowerCase()
-  const status = typeof error === 'object' && error !== null && 'status' in error
-    ? (error as { status?: unknown }).status
-    : null
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error
+      ? (error as { status?: unknown }).status
+      : null
 
   if (status === 404 || normalized.includes('route not found')) {
     return 'Actor & Juniors is not available on the deployed backend yet. Redeploy the backend service with the latest actors module, then refresh this page.'
@@ -130,20 +124,54 @@ function resolveActorsLoadError(error: unknown) {
 }
 
 export function ActorsView() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawTab = searchParams.get('tab')
+  const activeTab: ActorsTabId =
+    rawTab === 'call-sheets' ||
+    rawTab === 'juniors' ||
+    rawTab === 'payments' ||
+    rawTab === 'looks' ||
+    rawTab === 'alerts'
+      ? rawTab
+      : 'call-sheets'
+
   const queryClient = useQueryClient()
   const user = useProjectUser()
   const { activeProjectId, activeProject, isLoadingProjectContext } = useResolvedProjectContext()
+
   const planningQ = useQuery({
     queryKey: ['project-planning', activeProjectId],
     queryFn: () => projectsService.getProjectPlanning(activeProjectId!),
-    // Planning holds cost estimates, so only roles that can edit it may read it.
     enabled: Boolean(activeProjectId && user?.modules.includes('settings')),
     staleTime: 30_000,
   })
+
   const canManageActors = canManageActorsOperations(user)
-  const [selectedTab, setSelectedTab] = useState<WorkspaceTab>('overview')
   const [lookActorFilter, setLookActorFilter] = useState('')
   const [lookCharacterFilter, setLookCharacterFilter] = useState('')
+  const [paymentsInitialFilter, setPaymentsInitialFilter] = useState<
+    'all' | 'pending' | 'paid' | 'batta' | 'remuneration'
+  >('all')
+
+  const [callSheetDrawerOpen, setCallSheetDrawerOpen] = useState(false)
+  const [juniorModalOpen, setJuniorModalOpen] = useState(false)
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false)
+  const [lookModalOpen, setLookModalOpen] = useState(false)
+
+  const [deleteJuniorTarget, setDeleteJuniorTarget] = useState<JuniorArtistLog | null>(null)
+  const [deleteLookTarget, setDeleteLookTarget] = useState<ActorLook | null>(null)
+  const [togglingPaymentId, setTogglingPaymentId] = useState<string | null>(null)
+
+  const [modalError, setModalError] = useState<string | null>(null)
+  const [juniorFieldErrors, setJuniorFieldErrors] = useState<
+    Partial<Record<'shootDate' | 'agentName' | 'numberOfArtists' | 'ratePerArtist', string>>
+  >({})
+  const [paymentFieldErrors, setPaymentFieldErrors] = useState<
+    Partial<Record<'actorName' | 'amount' | 'paymentDate', string>>
+  >({})
+  const [lookFieldErrors, setLookFieldErrors] = useState<
+    Partial<Record<'actorName' | 'image', string>>
+  >({})
 
   const [juniorForm, setJuniorForm] = useState<CreateJuniorArtistLogInput>({
     projectId: activeProjectId ?? '',
@@ -166,8 +194,12 @@ export function ActorsView() {
     notes: '',
   })
   const [callSheetPresetIndex, setCallSheetPresetIndex] = useState(0)
-  const [callSheetAssignmentType, setCallSheetAssignmentType] = useState<ActorCallSheetAssignmentType>('actor')
-  const [actorAssignmentDraft, setActorAssignmentDraft] = useState({ actorName: '', characterName: '' })
+  const [callSheetAssignmentType, setCallSheetAssignmentType] =
+    useState<ActorCallSheetAssignmentType>('actor')
+  const [actorAssignmentDraft, setActorAssignmentDraft] = useState({
+    actorName: '',
+    characterName: '',
+  })
   const [crewAssignmentDraft, setCrewAssignmentDraft] = useState({ crewMemberId: '' })
   const [paymentForm, setPaymentForm] = useState<CreateActorPaymentInput>({
     projectId: activeProjectId ?? '',
@@ -177,31 +209,117 @@ export function ActorsView() {
     paymentDate: '',
     status: 'pending',
   })
-  const [lookForm, setLookForm] = useState({
+  const [lookForm, setLookForm] = useState<LookTestFormState>({
     actorName: '',
     characterName: '',
     notes: '',
-    image: null as File | null,
+    image: null,
   })
 
-  const { juniorLogs, callSheetGroups, projectLocations, crewMembers, payments, looks, alerts, error, isLoading, isError, refetch } = useActorsData(
-    activeProjectId,
-    {
-      actor: lookActorFilter.trim() || undefined,
-      character: lookCharacterFilter.trim() || undefined,
-    },
+  const {
+    juniorLogs,
+    callSheets,
+    callSheetGroups,
+    projectLocations,
+    crewMembers,
+    payments,
+    looks,
+    alerts,
+    error,
+    isLoading,
+    isError,
+    refetch,
+  } = useActorsData(activeProjectId, {
+    actor: lookActorFilter.trim() || undefined,
+    character: lookCharacterFilter.trim() || undefined,
+  })
+
+  const estimatedCast = Number(
+    planningQ.data?.sections.find((section) => section.sectionType === 'cast_planning')?.payload
+      ?.estimatedCast ?? 0,
   )
+
+  const { actorSuggestions, characterSuggestions, knownActors } = useMemo(() => {
+    const actorMap = new Map<string, { display: string; character?: string }>()
+    const charMap = new Map<string, { display: string; actor?: string }>()
+
+    const registerActor = (name?: string | null, char?: string | null) => {
+      const trimmed = name?.trim()
+      if (!trimmed) return
+      const key = trimmed.toLowerCase()
+      const existing = actorMap.get(key)
+      if (!existing) {
+        actorMap.set(key, { display: trimmed, character: char?.trim() || undefined })
+      } else if (!existing.character && char?.trim()) {
+        existing.character = char.trim()
+      }
+
+      const trimmedChar = char?.trim()
+      if (trimmedChar && !charMap.has(trimmedChar.toLowerCase())) {
+        charMap.set(trimmedChar.toLowerCase(), { display: trimmedChar, actor: trimmed })
+      }
+    }
+
+    for (const sheet of callSheets) {
+      registerActor(sheet.actorName, sheet.characterName)
+      for (const a of sheet.assignments ?? []) {
+        if (a.assignmentType === 'actor') {
+          registerActor(a.actorName, a.characterName)
+        }
+      }
+    }
+    for (const p of payments) {
+      registerActor(p.actorName, null)
+    }
+    for (const look of looks) {
+      registerActor(look.actorName, look.characterName)
+    }
+
+    const actors: AutocompleteSuggestion[] = Array.from(actorMap.values()).map((entry) => ({
+      name: entry.display,
+      secondary: entry.character,
+    }))
+    const characters: AutocompleteSuggestion[] = Array.from(charMap.values()).map((entry) => ({
+      name: entry.display,
+      secondary: entry.actor,
+    }))
+    return {
+      actorSuggestions: actors,
+      characterSuggestions: characters,
+      knownActors: actors.map((a) => a.name),
+    }
+  }, [callSheets, looks, payments])
 
   const totals = useMemo(() => {
     const juniorCost = juniorLogs.reduce((sum, item) => sum + item.totalCost, 0)
-    const pendingBatta = payments.filter(item => item.paymentType === 'batta' && item.status === 'pending').length
+    const totalArtists = juniorLogs.reduce((sum, item) => sum + Number(item.numberOfArtists || 0), 0)
+    const pendingBattaItems = payments.filter(
+      (item) => item.paymentType === 'batta' && item.status === 'pending',
+    )
+    const pendingBattaAmount = pendingBattaItems.reduce((sum, item) => sum + Number(item.amount || 0), 0)
+    const scheduledAssignees = callSheetGroups.reduce(
+      (sum, group) =>
+        sum +
+        group.entries.reduce((eSum, entry) => eSum + Math.max(entry.assignments?.length ?? 0, 1), 0),
+      0,
+    )
+
+    const lookAlertCount = alerts.filter((a) => a.message.toLowerCase().includes('look')).length
+    const lookSet = new Set(looks.map((l) => l.actorName.trim().toLowerCase()))
+    const unlookedActors = knownActors.filter((name) => !lookSet.has(name.toLowerCase())).length
+    const missingLookCount = Math.max(lookAlertCount, lookAlertCount > 0 ? lookAlertCount : unlookedActors)
+
     return {
       juniorCost,
-      pendingBatta,
+      totalArtists,
+      pendingBatta: pendingBattaItems.length,
+      pendingBattaAmount,
       lookCount: looks.length,
+      missingLookCount,
       callSheetDays: callSheetGroups.length,
+      scheduledAssignees,
     }
-  }, [callSheetGroups.length, juniorLogs, looks.length, payments])
+  }, [alerts, callSheetGroups, juniorLogs, knownActors, looks, payments])
 
   async function refreshProject() {
     await invalidateProjectData(queryClient, {
@@ -211,12 +329,13 @@ export function ActorsView() {
   }
 
   const activeCallSheetPresets = callSheetPresets[callSheetForm.callType]
-  const selectedCrewMember = crewMembers.find(member => member.id === crewAssignmentDraft.crewMemberId) ?? null
+  const selectedCrewMember =
+    crewMembers.find((member) => member.id === crewAssignmentDraft.crewMemberId) ?? null
 
   function updateCallSheetType(callType: ActorCallSheetType) {
     const preset = callSheetPresets[callType][0]
     setCallSheetPresetIndex(0)
-    setCallSheetForm(current => ({
+    setCallSheetForm((current) => ({
       ...current,
       projectId: activeProjectId ?? current.projectId,
       callType,
@@ -230,7 +349,7 @@ export function ActorsView() {
     const preset = activeCallSheetPresets[index]
     if (!preset) return
     setCallSheetPresetIndex(index)
-    setCallSheetForm(current => ({
+    setCallSheetForm((current) => ({
       ...current,
       projectId: activeProjectId ?? current.projectId,
       timeIn: preset.timeIn,
@@ -240,14 +359,15 @@ export function ActorsView() {
   }
 
   function addCallSheetAssignment() {
+    setModalError(null)
     if (callSheetAssignmentType === 'actor') {
       const actorName = actorAssignmentDraft.actorName.trim()
       if (!actorName) {
-        showError('Missing actor assignment.')
+        setModalError('Enter an actor name before clicking Add Assignee.')
         return
       }
 
-      setCallSheetForm(current => ({
+      setCallSheetForm((current) => ({
         ...current,
         projectId: activeProjectId ?? current.projectId,
         assignmentType: 'actor',
@@ -265,11 +385,11 @@ export function ActorsView() {
     }
 
     if (!selectedCrewMember) {
-      showError('Missing crew assignment.')
+      setModalError('Select a crew member before clicking Add Assignee.')
       return
     }
 
-    setCallSheetForm(current => ({
+    setCallSheetForm((current) => ({
       ...current,
       projectId: activeProjectId ?? current.projectId,
       assignmentType: 'crew',
@@ -288,7 +408,7 @@ export function ActorsView() {
   }
 
   function removeCallSheetAssignment(index: number) {
-    setCallSheetForm(current => ({
+    setCallSheetForm((current) => ({
       ...current,
       assignments: current.assignments.filter((_, currentIndex) => currentIndex !== index),
     }))
@@ -298,26 +418,41 @@ export function ActorsView() {
     mutationFn: actorsService.createJuniorLog,
     onSuccess: async () => {
       showSuccess('Junior artist log added.')
-      setJuniorForm(current => ({ ...current, shootDate: '', agentName: '', numberOfArtists: 0, ratePerArtist: 0 }))
+      setModalError(null)
+      setJuniorModalOpen(false)
+      setJuniorForm((current) => ({
+        ...current,
+        shootDate: '',
+        agentName: '',
+        numberOfArtists: 0,
+        ratePerArtist: 0,
+      }))
       await refreshProject()
     },
-    onError: error => showError(resolveActorsActionError(error, 'Could not save junior artist log.')),
+    onError: (error) => {
+      setModalError(resolveActorsActionError(error, 'Could not save junior artist log.'))
+    },
   })
 
   const deleteJuniorMutation = useMutation({
-    mutationFn: ({ projectId, id }: { projectId: string; id: string }) => actorsService.deleteJuniorLog(projectId, id),
+    mutationFn: ({ projectId, id }: { projectId: string; id: string }) =>
+      actorsService.deleteJuniorLog(projectId, id),
     onSuccess: async () => {
       showSuccess('Junior artist log removed.')
+      setDeleteJuniorTarget(null)
       await refreshProject()
     },
-    onError: error => showError(resolveActorsActionError(error, 'Could not remove junior artist log.')),
+    onError: (error) =>
+      showError(resolveActorsActionError(error, 'Could not remove junior artist log.')),
   })
 
   const createCallSheetMutation = useMutation({
     mutationFn: actorsService.createCallSheet,
     onSuccess: async () => {
       showSuccess('Call sheet created.')
-      setCallSheetForm(current => ({
+      setModalError(null)
+      setCallSheetDrawerOpen(false)
+      setCallSheetForm((current) => ({
         ...current,
         shootDate: '',
         locationId: '',
@@ -336,55 +471,248 @@ export function ActorsView() {
       setCrewAssignmentDraft({ crewMemberId: '' })
       await refreshProject()
     },
-    onError: error => showError(resolveActorsActionError(error, 'Could not create call sheet.')),
+    onError: (error) => {
+      setModalError(resolveActorsActionError(error, 'Could not create call sheet.'))
+    },
   })
 
   const createPaymentMutation = useMutation({
     mutationFn: actorsService.createPayment,
     onSuccess: async () => {
       showSuccess('Actor payment saved.')
-      setPaymentForm(current => ({ ...current, actorName: '', amount: 0, paymentDate: '', paymentType: 'batta', status: 'pending' }))
+      setModalError(null)
+      setPaymentModalOpen(false)
+      setPaymentForm((current) => ({
+        ...current,
+        actorName: '',
+        amount: 0,
+        paymentDate: '',
+        paymentType: 'batta',
+        status: 'pending',
+      }))
       await refreshProject()
     },
-    onError: error => showError(resolveActorsActionError(error, 'Could not save actor payment.')),
+    onError: (error) => {
+      setModalError(resolveActorsActionError(error, 'Could not save actor payment.'))
+    },
   })
 
   const updatePaymentMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: ActorPaymentStatus }) => actorsService.updatePaymentStatus(id, {
-      projectId: activeProjectId!,
-      status,
-    }),
-    onSuccess: async () => {
-      showSuccess('Payment status updated.')
+    mutationFn: ({ id, status }: { id: string; status: ActorPaymentStatus }) =>
+      actorsService.updatePaymentStatus(id, {
+        projectId: activeProjectId!,
+        status,
+      }),
+    onMutate: async ({ id, status }) => {
+      setTogglingPaymentId(id)
+      await queryClient.cancelQueries({ queryKey: ['actors-payments', activeProjectId] })
+      const previous = queryClient.getQueryData<ActorPayment[]>([
+        'actors-payments',
+        activeProjectId,
+      ])
+      if (previous) {
+        queryClient.setQueryData<ActorPayment[]>(
+          ['actors-payments', activeProjectId],
+          previous.map((item) => (item.id === id ? { ...item, status } : item)),
+        )
+      }
+      return { previous }
+    },
+    onSuccess: async (_data, variables) => {
+      setTogglingPaymentId(null)
+      showSuccess(
+        variables.status === 'paid' ? 'Marked as paid.' : 'Moved back to pending.',
+      )
       await refreshProject()
     },
-    onError: error => showError(resolveActorsActionError(error, 'Could not update payment status.')),
+    onError: (error, _variables, context) => {
+      setTogglingPaymentId(null)
+      if (context?.previous) {
+        queryClient.setQueryData(['actors-payments', activeProjectId], context.previous)
+      }
+      showError(resolveActorsActionError(error, 'Could not update payment status.'))
+    },
   })
 
   const createLookMutation = useMutation({
-    mutationFn: () => actorsService.createLook({
-      projectId: activeProjectId!,
-      actorName: lookForm.actorName,
-      characterName: lookForm.characterName || undefined,
-      notes: lookForm.notes || undefined,
-      image: lookForm.image!,
-    }),
+    mutationFn: () =>
+      actorsService.createLook({
+        projectId: activeProjectId!,
+        actorName: lookForm.actorName.trim(),
+        characterName: lookForm.characterName.trim() || undefined,
+        notes: lookForm.notes.trim() || undefined,
+        image: lookForm.image!,
+      }),
     onSuccess: async () => {
       showSuccess('Look test uploaded.')
+      setModalError(null)
+      setLookModalOpen(false)
       setLookForm({ actorName: '', characterName: '', notes: '', image: null })
       await refreshProject()
     },
-    onError: error => showError(resolveActorsActionError(error, 'Could not upload look test.')),
+    onError: (error) => {
+      setModalError(resolveActorsActionError(error, 'Could not upload look test.'))
+    },
   })
 
   const deleteLookMutation = useMutation({
-    mutationFn: ({ projectId, id }: { projectId: string; id: string }) => actorsService.deleteLook(projectId, id),
+    mutationFn: ({ projectId, id }: { projectId: string; id: string }) =>
+      actorsService.deleteLook(projectId, id),
     onSuccess: async () => {
       showSuccess('Look test removed.')
+      setDeleteLookTarget(null)
       await refreshProject()
     },
-    onError: error => showError(resolveActorsActionError(error, 'Could not remove look test.')),
+    onError: (error) =>
+      showError(resolveActorsActionError(error, 'Could not remove look test.')),
   })
+
+  function handleTabChange(tabId: ActorsTabId) {
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.set('tab', tabId)
+    setSearchParams(nextParams, { replace: true })
+  }
+
+  function openCallSheetDrawer() {
+    setModalError(null)
+    setCallSheetDrawerOpen(true)
+  }
+
+  function openJuniorModal() {
+    setModalError(null)
+    setJuniorFieldErrors({})
+    setJuniorModalOpen(true)
+  }
+
+  function openPaymentModal() {
+    setModalError(null)
+    setPaymentFieldErrors({})
+    setPaymentModalOpen(true)
+  }
+
+  function openLookModal(prefillActor?: string) {
+    setModalError(null)
+    setLookFieldErrors({})
+    if (prefillActor) {
+      setLookForm((prev) => ({ ...prev, actorName: prefillActor }))
+    }
+    setLookModalOpen(true)
+  }
+
+  function handleSubmitCallSheet() {
+    if (!activeProjectId || createCallSheetMutation.isPending) return
+    if (!canManageActors) {
+      setModalError('You do not have permission to create call sheets.')
+      return
+    }
+    if (!callSheetForm.shootDate) {
+      setModalError('Shoot date is required.')
+      return
+    }
+    if (
+      !isDateWithinProject(
+        callSheetForm.shootDate,
+        activeProject?.startDate,
+        activeProject?.endDate,
+      )
+    ) {
+      setModalError('Call sheet date must fall within the project start and end dates.')
+      return
+    }
+    if (!callSheetForm.locationId) {
+      setModalError('Select a project location.')
+      return
+    }
+    if (!hasValidTimeRange(callSheetForm.timeIn, callSheetForm.timeOut)) {
+      setModalError('Select a valid start and wrap time range.')
+      return
+    }
+    if (callSheetForm.assignments.length === 0) {
+      setModalError('Add at least one actor or crew assignee.')
+      return
+    }
+    setModalError(null)
+    createCallSheetMutation.mutate({
+      ...callSheetForm,
+      projectId: activeProjectId,
+      callTime: callSheetForm.timeIn,
+    })
+  }
+
+  function handleSubmitJunior() {
+    if (!activeProjectId || createJuniorMutation.isPending) return
+    if (!canManageActors) {
+      setModalError('You do not have permission to create junior artist logs.')
+      return
+    }
+
+    const errors: Partial<
+      Record<'shootDate' | 'agentName' | 'numberOfArtists' | 'ratePerArtist', string>
+    > = {}
+    if (!juniorForm.shootDate) errors.shootDate = 'Shoot date is required.'
+    if (!juniorForm.agentName.trim()) errors.agentName = 'Agent name is required.'
+    if (juniorForm.numberOfArtists <= 0) {
+      errors.numberOfArtists = 'Enter a count greater than 0.'
+    }
+    if (juniorForm.ratePerArtist <= 0) errors.ratePerArtist = 'Enter a rate greater than 0.'
+
+    if (Object.keys(errors).length > 0) {
+      setJuniorFieldErrors(errors)
+      return
+    }
+
+    setModalError(null)
+    createJuniorMutation.mutate({
+      ...juniorForm,
+      agentName: juniorForm.agentName.trim(),
+      projectId: activeProjectId,
+    })
+  }
+
+  function handleSubmitPayment() {
+    if (!activeProjectId || createPaymentMutation.isPending) return
+    if (!canManageActors) {
+      setModalError('You do not have permission to create actor payments.')
+      return
+    }
+
+    const errors: Partial<Record<'actorName' | 'amount' | 'paymentDate', string>> = {}
+    if (!paymentForm.actorName.trim()) errors.actorName = 'Actor name is required.'
+    if (paymentForm.amount <= 0) errors.amount = 'Enter an amount greater than 0.'
+    if (!paymentForm.paymentDate) errors.paymentDate = 'Payment date is required.'
+
+    if (Object.keys(errors).length > 0) {
+      setPaymentFieldErrors(errors)
+      return
+    }
+
+    setModalError(null)
+    createPaymentMutation.mutate({
+      ...paymentForm,
+      actorName: paymentForm.actorName.trim(),
+      projectId: activeProjectId,
+    })
+  }
+
+  function handleSubmitLook() {
+    if (!activeProjectId || createLookMutation.isPending) return
+    if (!canManageActors) {
+      setModalError('You do not have permission to upload look tests.')
+      return
+    }
+
+    const errors: Partial<Record<'actorName' | 'image', string>> = {}
+    if (!lookForm.actorName.trim()) errors.actorName = 'Actor name is required.'
+    if (!lookForm.image) errors.image = 'Please upload a look test photo.'
+
+    if (Object.keys(errors).length > 0) {
+      setLookFieldErrors(errors)
+      return
+    }
+
+    setModalError(null)
+    createLookMutation.mutate()
+  }
 
   if (!user) {
     return null
@@ -396,17 +724,29 @@ export function ActorsView() {
 
   if (!activeProjectId) {
     return (
-      <Surface variant="muted" className="mx-auto mt-8 max-w-3xl" padding="lg">
-        <EmptyState icon="workspaces" title="Select a project first" description="Actor & Juniors data is scoped to the active project." />
-      </Surface>
+      <div className="page-shell">
+        <Surface variant="muted" className="mx-auto mt-8 max-w-3xl" padding="lg">
+          <EmptyState
+            icon="workspaces"
+            title="Select a project first"
+            description="Actor & Juniors data is scoped to the active project."
+          />
+        </Surface>
+      </div>
     )
   }
 
   if (!canAccessActorsWorkspace(user)) {
     return (
-      <Surface variant="muted" className="mx-auto mt-8 max-w-3xl" padding="lg">
-        <EmptyState icon="lock" title="Actor workspace access required" description="Your current role does not include Actor & Juniors access for this project." />
-      </Surface>
+      <div className="page-shell">
+        <Surface variant="muted" className="mx-auto mt-8 max-w-3xl" padding="lg">
+          <EmptyState
+            icon="lock"
+            title="Actor workspace access required"
+            description="Your current role does not include Actor & Juniors access for this project."
+          />
+        </Surface>
+      </div>
     )
   }
 
@@ -418,523 +758,320 @@ export function ActorsView() {
     return <ErrorState message={resolveActorsLoadError(error)} retry={() => void refetch()} />
   }
 
+  const currency = activeProject?.currency ?? 'INR'
+  const kpiItems: OpenKpiItem[] = [
+    {
+      id: 'actors-junior-spend',
+      label: 'Junior Spend',
+      value: formatCurrency(totals.juniorCost, currency),
+      subtext: `${totals.totalArtists} ${totals.totalArtists === 1 ? 'artist' : 'artists'} logged${estimatedCast > 0 ? ` · ${estimatedCast} planned` : ''}`,
+      tone: 'default',
+    },
+    {
+      id: 'actors-pending-batta',
+      label: 'Pending Batta',
+      value: `${totals.pendingBatta} pending`,
+      subtext: `${formatCurrency(totals.pendingBattaAmount, currency)} awaiting payout`,
+      tone: totals.pendingBatta > 0 ? 'warning' : 'default',
+    },
+    {
+      id: 'actors-call-sheets',
+      label: 'Call Sheet Days',
+      value: `${totals.callSheetDays} shoot ${totals.callSheetDays === 1 ? 'day' : 'days'}`,
+      subtext: `${totals.scheduledAssignees} ${totals.scheduledAssignees === 1 ? 'assignee' : 'assignees'} scheduled`,
+      tone: 'default',
+    },
+    {
+      id: 'actors-look-tests',
+      label: 'Look Tests',
+      value: `${totals.lookCount} uploaded`,
+      subtext:
+        totals.missingLookCount > 0
+          ? `${totals.missingLookCount} missing look ${totals.missingLookCount === 1 ? 'test' : 'tests'}`
+          : 'Look continuity covered',
+      tone: totals.missingLookCount > 0 ? 'warning' : 'default',
+    },
+  ]
+
+  const criticalAlertsCount = alerts.filter((a) => a.type === 'critical').length
+  const warningAlertsCount = alerts.length - criticalAlertsCount
+  const alertBreakdown: string[] = []
+  if (criticalAlertsCount > 0) {
+    alertBreakdown.push(`${criticalAlertsCount} critical`)
+  }
+  if (warningAlertsCount > 0) {
+    alertBreakdown.push(`${warningAlertsCount} ${warningAlertsCount === 1 ? 'warning' : 'warnings'}`)
+  }
+  const alertBannerSummary =
+    alertBreakdown.length > 0
+      ? `${alerts.length} ${alerts.length === 1 ? 'alert' : 'alerts'} · ${alertBreakdown.join(', ')}`
+      : `${alerts.length} active ${alerts.length === 1 ? 'alert' : 'alerts'}`
+
+  const tabs = [
+    {
+      id: 'call-sheets' as const,
+      label: 'Call Sheets',
+      icon: CalendarDays,
+      badge: callSheetGroups.length,
+    },
+    {
+      id: 'juniors' as const,
+      label: 'Junior Artists',
+      icon: Users,
+      badge: juniorLogs.length,
+    },
+    {
+      id: 'payments' as const,
+      label: 'Batta & Payments',
+      icon: Wallet,
+      badge: payments.length,
+    },
+    {
+      id: 'looks' as const,
+      label: 'Look Tests',
+      icon: UserCheck,
+      badge: looks.length,
+    },
+    {
+      id: 'alerts' as const,
+      label: 'Alerts',
+      icon: AlertTriangle,
+      badge: alerts.length,
+    },
+  ]
+
   return (
-    <div className="page-shell max-md:pt-16 max-md:pb-64">
-      {planningQ.data?.sections.find(section => section.sectionType === 'cast_planning')?.payload?.estimatedCast ? (
-        <Surface variant="warning" padding="md">
-          <p className="text-sm font-semibold text-zinc-900 dark:text-white">Planning estimated {Number(planningQ.data.sections.find(section => section.sectionType === 'cast_planning')?.payload?.estimatedCast ?? 0)} cast and artist entries.</p>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">Use this as a reference while adding actual actors, junior artists, payments, and call sheets.</p>
-        </Surface>
-      ) : null}
+    <div className="page-shell space-y-5">
+      <CreateCallSheetDrawer
+        open={callSheetDrawerOpen}
+        form={callSheetForm}
+        projectLocations={projectLocations}
+        crewMembers={crewMembers}
+        activePresets={activeCallSheetPresets}
+        presetIndex={callSheetPresetIndex}
+        assignmentType={callSheetAssignmentType}
+        actorDraft={actorAssignmentDraft}
+        crewDraftId={crewAssignmentDraft.crewMemberId}
+        actorSuggestions={actorSuggestions}
+        characterSuggestions={characterSuggestions}
+        startDate={activeProject?.startDate}
+        endDate={activeProject?.endDate}
+        isSubmitting={createCallSheetMutation.isPending}
+        errorMessage={modalError}
+        onClose={() => {
+          setCallSheetDrawerOpen(false)
+          setModalError(null)
+        }}
+        onFormChange={setCallSheetForm}
+        onCallTypeChange={updateCallSheetType}
+        onPresetChange={updateCallSheetPreset}
+        onAssignmentTypeChange={setCallSheetAssignmentType}
+        onActorDraftChange={setActorAssignmentDraft}
+        onCrewDraftChange={(id) => setCrewAssignmentDraft({ crewMemberId: id })}
+        onAddAssignment={addCallSheetAssignment}
+        onRemoveAssignment={removeCallSheetAssignment}
+        onSubmit={handleSubmitCallSheet}
+      />
+
+      <LogJuniorSupplyModal
+        open={juniorModalOpen}
+        form={juniorForm}
+        currency={currency}
+        isSubmitting={createJuniorMutation.isPending}
+        errorMessage={modalError}
+        fieldErrors={juniorFieldErrors}
+        onClearFieldError={(field) =>
+          setJuniorFieldErrors((prev) => ({ ...prev, [field]: undefined }))
+        }
+        onChange={setJuniorForm}
+        onClose={() => {
+          setJuniorModalOpen(false)
+          setModalError(null)
+        }}
+        onSubmit={handleSubmitJunior}
+      />
+
+      <AddActorPaymentModal
+        open={paymentModalOpen}
+        form={paymentForm}
+        actorSuggestions={actorSuggestions}
+        isSubmitting={createPaymentMutation.isPending}
+        errorMessage={modalError}
+        fieldErrors={paymentFieldErrors}
+        onClearFieldError={(field) =>
+          setPaymentFieldErrors((prev) => ({ ...prev, [field]: undefined }))
+        }
+        onChange={setPaymentForm}
+        onClose={() => {
+          setPaymentModalOpen(false)
+          setModalError(null)
+        }}
+        onSubmit={handleSubmitPayment}
+      />
+
+      <UploadLookTestModal
+        open={lookModalOpen}
+        form={lookForm}
+        actorSuggestions={actorSuggestions}
+        characterSuggestions={characterSuggestions}
+        isSubmitting={createLookMutation.isPending}
+        errorMessage={modalError}
+        fieldErrors={lookFieldErrors}
+        onClearFieldError={(field) =>
+          setLookFieldErrors((prev) => ({ ...prev, [field]: undefined }))
+        }
+        onChange={setLookForm}
+        onClose={() => {
+          setLookModalOpen(false)
+          setModalError(null)
+        }}
+        onSubmit={handleSubmitLook}
+      />
+
+      <ConfirmAppModal
+        open={Boolean(deleteJuniorTarget)}
+        title="Remove Junior Supply Log"
+        message={`Remove "${deleteJuniorTarget?.agentName ?? ''}" (${deleteJuniorTarget?.numberOfArtists ?? 0} artists) from junior artist records?`}
+        confirmLabel="Remove Entry"
+        tone="danger"
+        isSubmitting={deleteJuniorMutation.isPending}
+        onClose={() => setDeleteJuniorTarget(null)}
+        onConfirm={() => {
+          if (!deleteJuniorTarget) return
+          deleteJuniorMutation.mutate({ projectId: activeProjectId, id: deleteJuniorTarget.id })
+        }}
+      />
+
+      <ConfirmAppModal
+        open={Boolean(deleteLookTarget)}
+        title="Remove Look Test"
+        message={`Remove the look test reference for "${deleteLookTarget?.actorName ?? ''}"?`}
+        confirmLabel="Remove Look"
+        tone="danger"
+        isSubmitting={deleteLookMutation.isPending}
+        onClose={() => setDeleteLookTarget(null)}
+        onConfirm={() => {
+          if (!deleteLookTarget) return
+          deleteLookMutation.mutate({ projectId: activeProjectId, id: deleteLookTarget.id })
+        }}
+      />
 
       <PageHeader
         eyebrow="Cast & Crowd"
         title="Actor & Juniors"
-        subtitle={`Manage junior artist supply, actor call sheets, batta, and look continuity for ${activeProject?.name ?? 'this project'}.`}
+        subtitle="Manage call sheets, junior artist supply, batta payouts, and look tests."
+        actions={
+          canManageActors ? (
+            <>
+              <button
+                type="button"
+                onClick={openJuniorModal}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-white/[0.1] dark:text-neutral-200 dark:hover:bg-white/[0.05]"
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                Log Juniors
+              </button>
+              <button
+                type="button"
+                onClick={openCallSheetDrawer}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-orange-500 px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-orange-400"
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                Create Call Sheet
+              </button>
+            </>
+          ) : undefined
+        }
       />
 
-      <TaperedDivider />
+      <OpenKpiStrip items={kpiItems} />
 
-      <section className={cn("grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4", selectedTab !== 'overview' && 'hidden md:grid')}>
-        <PanelStat label="Junior Spend" value={formatCurrency(totals.juniorCost, activeProject?.currency ?? 'INR')} />
-        <PanelStat label="Pending Batta" value={String(totals.pendingBatta)} />
-        <PanelStat label="Look Tests" value={String(totals.lookCount)} />
-        <PanelStat label="Call Sheet Days" value={String(totals.callSheetDays)} />
+      <OperationalAlertBanner
+        count={alerts.length}
+        summary={alertBannerSummary}
+        tone={criticalAlertsCount > 0 ? 'critical' : 'warning'}
+        actionLabel="Review Alerts"
+        onViewAlerts={() => handleTabChange('alerts')}
+      />
+
+      <ModuleTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={handleTabChange}
+        ariaLabel="Actor & Juniors sections"
+        idPrefix="actors-tab"
+      />
+
+      <section
+        role="tabpanel"
+        id={`actors-tab-panel-${activeTab}`}
+        aria-labelledby={`actors-tab-${activeTab}`}
+        className="pt-1"
+      >
+        {activeTab === 'call-sheets' ? (
+          <ActorsCallSheetsTab
+            projectName={activeProject?.name ?? 'ProdSync Project'}
+            groups={callSheetGroups}
+            projectStartDate={activeProject?.startDate}
+            projectEndDate={activeProject?.endDate}
+            canManageActors={canManageActors}
+            onCreateCallSheet={openCallSheetDrawer}
+          />
+        ) : null}
+
+        {activeTab === 'juniors' ? (
+          <ActorsJuniorsTab
+            logs={juniorLogs}
+            currency={currency}
+            canManageActors={canManageActors}
+            isDeleting={deleteJuniorMutation.isPending}
+            onLogJuniorSupply={openJuniorModal}
+            onDeleteLog={setDeleteJuniorTarget}
+          />
+        ) : null}
+
+        {activeTab === 'payments' ? (
+          <ActorsPaymentsTab
+            key={paymentsInitialFilter}
+            payments={payments}
+            currency={currency}
+            canManageActors={canManageActors}
+            togglingPaymentId={togglingPaymentId}
+            initialFilter={paymentsInitialFilter}
+            onAddPayment={openPaymentModal}
+            onToggleStatus={(payment, nextStatus) =>
+              updatePaymentMutation.mutate({ id: payment.id, status: nextStatus })
+            }
+          />
+        ) : null}
+
+        {activeTab === 'looks' ? (
+          <ActorsLookTestsTab
+            looks={looks}
+            actorFilter={lookActorFilter}
+            characterFilter={lookCharacterFilter}
+            onActorFilterChange={setLookActorFilter}
+            onCharacterFilterChange={setLookCharacterFilter}
+            canManageActors={canManageActors}
+            onUploadLookTest={() => openLookModal()}
+            onDeleteLook={setDeleteLookTarget}
+          />
+        ) : null}
+
+        {activeTab === 'alerts' ? (
+          <ActorsAlertsTab
+            alerts={alerts}
+            knownActors={knownActors}
+            canManageActors={canManageActors}
+            onUploadLookForActor={(actorName) => openLookModal(actorName)}
+            onInspectCallSheets={() => handleTabChange('call-sheets')}
+            onInspectPendingBatta={() => {
+              setPaymentsInitialFilter('pending')
+              handleTabChange('payments')
+            }}
+          />
+        ) : null}
       </section>
-
-      <div className={cn(selectedTab === 'overview' ? 'block' : 'hidden md:block')}>
-        <Surface variant="raised" className="mt-6" padding="lg">
-          <SectionHeader title="Alerts" subtitle="Dynamic issues based on upcoming shoots, pending batta, and missing look continuity." />
-          {alerts.length === 0 ? (
-            <EmptyState icon="notifications" title="No actor alerts" description="Everything currently required for Actor & Juniors is in place." />
-          ) : (
-            <div className="space-y-3">
-              {alerts.map((alert, index) => (
-                <div
-                  key={`${alert.timestamp}-${index}`}
-                  className={`rounded-[22px] border px-4 py-4 ${
-                    alert.type === 'critical'
-                      ? 'border-red-200 bg-red-50/70 dark:border-red-500/20 dark:bg-red-500/10'
-                      : 'border-orange-200 bg-orange-50/70 dark:border-orange-500/20 dark:bg-orange-500/10'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-4">
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-white">{alert.message}</p>
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-zinc-500 dark:text-zinc-400">{alert.type}</span>
-                  </div>
-                  <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(alert.timestamp)}</p>
-                </div>
-              ))}
-            </div>
-          )}
-        </Surface>
-      </div>
-
-      <div className="mt-6 grid gap-6 xl:grid-cols-2">
-        <div className={cn(selectedTab === 'juniors' ? 'block' : 'hidden md:block')}>
-          <Surface variant="raised" padding="lg" className="h-auto md:h-full">
-          <SectionHeader title="Junior Artist Bulk Management" subtitle="Track daily junior artist supply and auto-calculate total cost per agent." />
-          <div className="grid gap-3 md:grid-cols-2">
-            <input type="date" value={juniorForm.shootDate} onChange={event => setJuniorForm(current => ({ ...current, projectId: activeProjectId, shootDate: event.target.value }))} className={fieldClassName} />
-            <input type="text" value={juniorForm.agentName} onChange={event => setJuniorForm(current => ({ ...current, projectId: activeProjectId, agentName: event.target.value }))} placeholder="Agent name" className={fieldClassName} />
-            <input
-              type="number"
-              min="1"
-              value={juniorForm.numberOfArtists > 0 ? juniorForm.numberOfArtists : ''}
-              onChange={event => setJuniorForm(current => ({
-                ...current,
-                projectId: activeProjectId,
-                numberOfArtists: event.target.value ? Number(event.target.value) : 0,
-              }))}
-              placeholder="Number of junior artists"
-              className={fieldClassName}
-            />
-            <input
-              type="number"
-              min="1"
-              step="0.01"
-              value={juniorForm.ratePerArtist > 0 ? juniorForm.ratePerArtist : ''}
-              onChange={event => setJuniorForm(current => ({
-                ...current,
-                projectId: activeProjectId,
-                ratePerArtist: event.target.value ? Number(event.target.value) : 0,
-              }))}
-              placeholder="Rate per artist (example: 900)"
-              className={fieldClassName}
-            />
-          </div>
-          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-xs text-zinc-500 dark:text-zinc-400">
-            <p>Enter how many junior artists the agent supplied for that shoot day.</p>
-            <p>Enter the payment amount for one artist for that day.</p>
-          </div>
-          <div className="mt-4 flex flex-col md:flex-row items-center justify-between gap-4 md:static md:w-auto md:bg-transparent md:dark:bg-transparent md:p-0 fixed bottom-[110px] left-1/2 md:left-auto -translate-x-1/2 md:translate-x-0 w-[calc(100vw-3rem)] max-w-sm md:max-w-none z-30 md:z-auto bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md md:backdrop-blur-none p-4 rounded-3xl md:rounded-none shadow-[0_12px_40px_rgba(0,0,0,0.12)] border border-zinc-200/60 dark:border-white/10 md:shadow-none md:border-none">
-            <p className="text-sm font-semibold md:font-normal text-zinc-900 dark:text-white md:text-zinc-500 md:dark:text-zinc-400 w-full text-center md:text-left">
-              Total cost: {formatCurrency((juniorForm.numberOfArtists || 0) * (juniorForm.ratePerArtist || 0), activeProject?.currency ?? 'INR')}
-            </p>
-            <button
-              onClick={() => {
-                if (!canManageActors) {
-                  showError('You do not have permission to create junior artist logs.')
-                  return
-                }
-                if (!juniorForm.shootDate || !juniorForm.agentName.trim()) {
-                  showError('Shoot date and agent name are required.')
-                  return
-                }
-                if (juniorForm.numberOfArtists <= 0) {
-                  showError('Enter how many junior artists were supplied for the day.')
-                  return
-                }
-                if (juniorForm.ratePerArtist <= 0) {
-                  showError('Enter the daily rate for one junior artist.')
-                  return
-                }
-                createJuniorMutation.mutate({ ...juniorForm, projectId: activeProjectId })
-              }}
-              disabled={createJuniorMutation.isPending || !canManageActors}
-              className="btn-primary w-full md:w-auto"
-            >
-              Add Entry
-            </button>
-          </div>
-          <div className="mt-6 space-y-3">
-            {juniorLogs.length === 0 ? (
-              <EmptyState icon="groups" title="No junior artist logs yet" description="Daily agent supply entries will appear here once they are created." />
-            ) : (
-              juniorLogs.map(log => (
-                <div key={log.id} className="rounded-[24px] border border-zinc-200 bg-zinc-50 px-4 py-4 dark:border-zinc-800 dark:bg-zinc-950">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-sm font-semibold text-zinc-900 dark:text-white">{log.agentName}</p>
-                      <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-                        {formatDate(log.shootDate)} • {log.numberOfArtists} artists • {formatCurrency(log.ratePerArtist, activeProject?.currency ?? 'INR')} each
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-sm font-semibold text-zinc-900 dark:text-white">{formatCurrency(log.totalCost, activeProject?.currency ?? 'INR')}</p>
-                      <button onClick={() => deleteJuniorMutation.mutate({ projectId: activeProjectId, id: log.id })} disabled={deleteJuniorMutation.isPending || !canManageActors} className="mt-2 text-xs font-semibold uppercase tracking-[0.18em] text-red-500 transition hover:text-red-600 dark:text-red-400 dark:hover:text-red-300">
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </Surface>
-        </div>
-
-        <div className={cn(selectedTab === 'call-sheets' ? 'block' : 'hidden md:block')}>
-          <Surface variant="raised" padding="lg" className="h-auto md:h-full">
-            <SectionHeader title="Call Sheet Generation" subtitle="Create production-aware actor and crew call sheets grouped by shoot date." />
-          <div className="grid gap-3 md:grid-cols-2">
-            <input
-              type="date"
-              value={callSheetForm.shootDate}
-              min={activeProject?.startDate || undefined}
-              max={activeProject?.endDate || undefined}
-              onChange={event => setCallSheetForm(current => ({ ...current, projectId: activeProjectId, shootDate: event.target.value }))}
-              className={fieldClassName}
-            />
-            <select
-              value={callSheetForm.locationId}
-              onChange={event => {
-                const location = projectLocations.find(item => item.id === event.target.value)
-                setCallSheetForm(current => ({
-                  ...current,
-                  projectId: activeProjectId,
-                  locationId: location?.id ?? '',
-                  location: location?.name ?? '',
-                }))
-              }}
-              className={fieldClassName}
-            >
-              <option value="">Select project location</option>
-              {projectLocations.map(location => (
-                <option key={location.id} value={location.id}>{location.name}</option>
-              ))}
-            </select>
-            <select value={callSheetForm.callType} onChange={event => updateCallSheetType(event.target.value as ActorCallSheetType)} className={fieldClassName}>
-              <option value="standard">Standard</option>
-              <option value="one_and_half">1.5 Call Sheet</option>
-              <option value="double">Double Call Sheet</option>
-              <option value="custom">Custom</option>
-            </select>
-            {callSheetForm.callType === 'custom' ? (
-              <>
-                <input type="time" value={callSheetForm.timeIn} onChange={event => setCallSheetForm(current => ({ ...current, projectId: activeProjectId, timeIn: event.target.value, callTime: event.target.value }))} className={fieldClassName} />
-                <input type="time" value={callSheetForm.timeOut} onChange={event => setCallSheetForm(current => ({ ...current, projectId: activeProjectId, timeOut: event.target.value }))} className={fieldClassName} />
-              </>
-            ) : (
-              <select value={callSheetPresetIndex} onChange={event => updateCallSheetPreset(Number(event.target.value))} className={fieldClassName}>
-                {activeCallSheetPresets.map((preset, index) => (
-                  <option key={preset.label} value={index}>{preset.label}</option>
-                ))}
-              </select>
-            )}
-            <select value={callSheetAssignmentType} onChange={event => setCallSheetAssignmentType(event.target.value as ActorCallSheetAssignmentType)} className={fieldClassName}>
-              <option value="actor">Actor</option>
-              <option value="crew">Crew</option>
-            </select>
-            {callSheetAssignmentType === 'actor' ? (
-              <>
-                <input type="text" value={actorAssignmentDraft.actorName} onChange={event => setActorAssignmentDraft(current => ({ ...current, actorName: event.target.value }))} placeholder="Actor name" className={fieldClassName} />
-                <input type="text" value={actorAssignmentDraft.characterName} onChange={event => setActorAssignmentDraft(current => ({ ...current, characterName: event.target.value }))} placeholder="Character name" className={fieldClassName} />
-              </>
-            ) : (
-              <>
-                <select value={crewAssignmentDraft.crewMemberId} onChange={event => setCrewAssignmentDraft({ crewMemberId: event.target.value })} className={fieldClassName}>
-                  <option value="">Select crew member</option>
-                  {crewMembers.map(member => (
-                    <option key={member.id} value={member.id}>{member.name} - {member.department} - {member.designation}</option>
-                  ))}
-                </select>
-                <input type="text" value={selectedCrewMember ? `${selectedCrewMember.department} - ${selectedCrewMember.designation}` : ''} readOnly placeholder="Department - designation" className={fieldClassName} />
-              </>
-            )}
-            <input type="text" value={callSheetForm.notes ?? ''} onChange={event => setCallSheetForm(current => ({ ...current, projectId: activeProjectId, notes: event.target.value }))} placeholder="Notes" className={fieldClassName} />
-          </div>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
-              {callSheetForm.assignments.length === 0 ? (
-                <span className="text-sm text-zinc-500 dark:text-zinc-400">No assignees added.</span>
-              ) : (
-                callSheetForm.assignments.map((assignment, index) => (
-                  <button
-                    key={`${assignment.assignmentType}-${index}-${describeAssignment(assignment)}`}
-                    type="button"
-                    onClick={() => removeCallSheetAssignment(index)}
-                    className="rounded-full border border-zinc-200 px-3 py-1 text-xs font-semibold text-zinc-600 transition hover:border-red-300 hover:text-red-500 dark:border-zinc-800 dark:text-zinc-300"
-                  >
-                    {describeAssignment(assignment)} x
-                  </button>
-                ))
-              )}
-            </div>
-            <button type="button" onClick={addCallSheetAssignment} disabled={!canManageActors} className="btn-primary">
-              Add Assignee
-            </button>
-          </div>
-          <div className="mt-4 flex flex-col md:flex-row items-center justify-end gap-4 md:static md:w-auto md:bg-transparent md:dark:bg-transparent md:p-0 fixed bottom-[110px] left-1/2 md:left-auto -translate-x-1/2 md:translate-x-0 w-[calc(100vw-3rem)] max-w-sm md:max-w-none z-30 md:z-auto bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md md:backdrop-blur-none p-4 rounded-3xl md:rounded-none shadow-[0_12px_40px_rgba(0,0,0,0.12)] border border-zinc-200/60 dark:border-white/10 md:shadow-none md:border-none">
-            <button
-              onClick={() => {
-                if (!canManageActors) {
-                  showError('You do not have permission to create call sheets.')
-                  return
-                }
-                if (!callSheetForm.shootDate) {
-                  showError('Call sheet date must be within project timeline.')
-                  return
-                }
-                if (!isDateWithinProject(callSheetForm.shootDate, activeProject?.startDate, activeProject?.endDate)) {
-                  showError('Call sheet date must be within project timeline.')
-                  return
-                }
-                if (!callSheetForm.locationId) {
-                  showError('Missing location.')
-                  return
-                }
-                if (!hasValidTimeRange(callSheetForm.timeIn, callSheetForm.timeOut)) {
-                  showError('Invalid time range.')
-                  return
-                }
-                if (callSheetForm.assignments.length === 0) {
-                  showError('Missing assignee.')
-                  return
-                }
-                createCallSheetMutation.mutate({
-                  ...callSheetForm,
-                  projectId: activeProjectId,
-                  callTime: callSheetForm.timeIn,
-                })
-              }}
-              disabled={createCallSheetMutation.isPending || projectLocations.length === 0 || !canManageActors}
-              className="btn-primary w-full md:w-auto"
-            >
-              Create Call Sheet
-            </button>
-          </div>
-          <div className="mt-6 space-y-4">
-            {callSheetGroups.length === 0 ? (
-              <EmptyState icon="event_note" title="No call sheets yet" description="Daily actor call sheets will appear here once they are created." />
-            ) : (
-              callSheetGroups.map(group => (
-                <div key={group.shootDate} className="rounded-[24px] border border-zinc-200 bg-zinc-50 px-4 py-4 dark:border-zinc-800 dark:bg-zinc-950">
-                  <div className="mb-3 flex items-center justify-between gap-4">
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-white">{formatDate(group.shootDate)}</p>
-                    <span className="text-xs uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">{group.entries.reduce((sum, entry) => sum + Math.max(entry.assignments?.length ?? 0, 1), 0)} assignees</span>
-                  </div>
-                  <div className="space-y-3">
-                    {group.entries.map(entry => (
-                      <div key={entry.id} className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-white">
-                          {(entry.assignments?.length ? entry.assignments.map(describeAssignment).join(', ') : entry.actorName) || 'Unassigned'}
-                        </p>
-                        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">{entry.location} • {entry.timeIn ?? entry.callTime} - {entry.timeOut ?? entry.callTime}</p>
-                        {entry.notes && <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{entry.notes}</p>}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </Surface>
-        </div>
-      </div>
-
-      <div className="mt-6 grid gap-6 xl:grid-cols-2">
-        <div className={cn(selectedTab === 'payments' ? 'block' : 'hidden md:block')}>
-          <Surface variant="raised" padding="lg" className="h-auto md:h-full">
-            <SectionHeader title="Batta & Payment Tracking" subtitle="Track batta separately from remuneration and update payout status inline." />
-          <div className="grid gap-3 md:grid-cols-2">
-            <input type="text" value={paymentForm.actorName} onChange={event => setPaymentForm(current => ({ ...current, projectId: activeProjectId, actorName: event.target.value }))} placeholder="Actor name" className={fieldClassName} />
-            <select value={paymentForm.paymentType} onChange={event => setPaymentForm(current => ({ ...current, projectId: activeProjectId, paymentType: event.target.value as CreateActorPaymentInput['paymentType'] }))} className={fieldClassName}>
-              <option value="batta">Batta (daily allowance)</option>
-              <option value="remuneration">Remuneration (contract payment)</option>
-            </select>
-            <input
-              type="number"
-              min="1"
-              step="0.01"
-              value={paymentForm.amount > 0 ? paymentForm.amount : ''}
-              onChange={event => setPaymentForm(current => ({
-                ...current,
-                projectId: activeProjectId,
-                amount: event.target.value ? Number(event.target.value) : 0,
-              }))}
-              placeholder="Payment amount (example: 5000)"
-              className={fieldClassName}
-            />
-            <input
-              type="date"
-              value={paymentForm.paymentDate}
-              onChange={event => setPaymentForm(current => ({ ...current, projectId: activeProjectId, paymentDate: event.target.value }))}
-              className={fieldClassName}
-              title="Choose the payment date"
-              aria-label="Payment date"
-            />
-          </div>
-          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-xs text-zinc-500 dark:text-zinc-400">
-            <p>Enter the total batta or remuneration amount to be paid.</p>
-            <p>Select the date when this payment is due or was paid.</p>
-          </div>
-          <div className="mt-4 flex flex-col md:flex-row items-center justify-end gap-4 md:static md:w-auto md:bg-transparent md:dark:bg-transparent md:p-0 fixed bottom-[110px] left-1/2 md:left-auto -translate-x-1/2 md:translate-x-0 w-[calc(100vw-3rem)] max-w-sm md:max-w-none z-30 md:z-auto bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md md:backdrop-blur-none p-4 rounded-3xl md:rounded-none shadow-[0_12px_40px_rgba(0,0,0,0.12)] border border-zinc-200/60 dark:border-white/10 md:shadow-none md:border-none">
-            <button
-              onClick={() => {
-                if (!canManageActors) {
-                  showError('You do not have permission to create actor payments.')
-                  return
-                }
-                if (!paymentForm.actorName.trim() || !paymentForm.paymentDate) {
-                  showError('Actor name and payment date are required.')
-                  return
-                }
-                if (paymentForm.amount <= 0) {
-                  showError('Enter the payment amount before saving.')
-                  return
-                }
-                createPaymentMutation.mutate({ ...paymentForm, projectId: activeProjectId })
-              }}
-              disabled={createPaymentMutation.isPending || !canManageActors}
-              className="btn-primary w-full md:w-auto"
-            >
-              Add Payment
-            </button>
-          </div>
-          <div className="mt-6 overflow-x-auto">
-            {payments.length === 0 ? (
-              <EmptyState icon="payments" title="No actor payments yet" description="Batta and remuneration entries will appear here once they are created." />
-            ) : (
-              <>
-              <table className="hidden md:table min-w-full text-left text-sm">
-                <thead>
-                  <tr className="text-zinc-500 dark:text-zinc-400">
-                    <th className="pb-3 font-medium">Actor</th>
-                    <th className="pb-3 font-medium">Type</th>
-                    <th className="pb-3 font-medium">Amount</th>
-                    <th className="pb-3 font-medium">Date</th>
-                    <th className="pb-3 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {payments.map(payment => (
-                    <tr key={payment.id} className="border-t border-zinc-200 dark:border-zinc-800">
-                      <td className="py-3 text-zinc-900 dark:text-white">{payment.actorName}</td>
-                      <td className="py-3 capitalize text-zinc-500 dark:text-zinc-400">{payment.paymentType}</td>
-                      <td className="py-3 text-zinc-900 dark:text-white">{formatCurrency(payment.amount, activeProject?.currency ?? 'INR')}</td>
-                      <td className="py-3 text-zinc-500 dark:text-zinc-400">{formatDate(payment.paymentDate)}</td>
-                      <td className="py-3">
-                        <button
-                          onClick={() => updatePaymentMutation.mutate({ id: payment.id, status: payment.status === 'paid' ? 'pending' : 'paid' })}
-                          disabled={updatePaymentMutation.isPending || !canManageActors}
-                          className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] ${
-                            payment.status === 'paid'
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/12 dark:text-emerald-300'
-                              : 'bg-orange-100 text-orange-700 dark:bg-orange-500/12 dark:text-orange-300'
-                          }`}
-                        >
-                          {payment.status}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="md:hidden space-y-4">
-                {payments.map(payment => (
-                  <div key={`mobile-${payment.id}`} className="rounded-[24px] border border-zinc-200 bg-zinc-50 px-4 py-4 dark:border-zinc-800 dark:bg-zinc-950">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-white">{payment.actorName}</p>
-                        <p className="mt-1 text-sm capitalize text-zinc-500 dark:text-zinc-400">
-                          {payment.paymentType} • {formatDate(payment.paymentDate)}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-white">{formatCurrency(payment.amount, activeProject?.currency ?? 'INR')}</p>
-                        <button
-                          onClick={() => updatePaymentMutation.mutate({ id: payment.id, status: payment.status === 'paid' ? 'pending' : 'paid' })}
-                          disabled={updatePaymentMutation.isPending || !canManageActors}
-                          className={`mt-2 rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] ${
-                            payment.status === 'paid'
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/12 dark:text-emerald-300'
-                              : 'bg-orange-100 text-orange-700 dark:bg-orange-500/12 dark:text-orange-300'
-                          }`}
-                        >
-                          {payment.status}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              </>
-            )}
-          </div>
-        </Surface>
-        </div>
-
-        <div className={cn(selectedTab === 'looks' ? 'block' : 'hidden md:block')}>
-          <Surface variant="raised" padding="lg" className="h-auto md:h-full">
-            <SectionHeader title="Costume / Look Test Tracking" subtitle="Upload look references for continuity and filter them by actor or character." />
-          <div className="grid gap-3 md:grid-cols-2">
-            <input type="text" value={lookForm.actorName} onChange={event => setLookForm(current => ({ ...current, actorName: event.target.value }))} placeholder="Actor name" className={fieldClassName} />
-            <input type="text" value={lookForm.characterName} onChange={event => setLookForm(current => ({ ...current, characterName: event.target.value }))} placeholder="Character name" className={fieldClassName} />
-            <input type="text" value={lookForm.notes} onChange={event => setLookForm(current => ({ ...current, notes: event.target.value }))} placeholder="Notes" className={fieldClassName} />
-            <input type="file" accept="image/*" onChange={event => setLookForm(current => ({ ...current, image: event.target.files?.[0] ?? null }))} className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-900 outline-none transition file:mr-3 file:rounded-full file:border-0 file:bg-orange-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-orange-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white dark:file:bg-orange-500/10 dark:file:text-orange-300" />
-          </div>
-          <div className="mt-4 flex flex-col md:flex-row items-center justify-end gap-4 md:static md:w-auto md:bg-transparent md:dark:bg-transparent md:p-0 fixed bottom-[110px] left-1/2 md:left-auto -translate-x-1/2 md:translate-x-0 w-[calc(100vw-3rem)] max-w-sm md:max-w-none z-30 md:z-auto bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md md:backdrop-blur-none p-4 rounded-3xl md:rounded-none shadow-[0_12px_40px_rgba(0,0,0,0.12)] border border-zinc-200/60 dark:border-white/10 md:shadow-none md:border-none">
-            <button
-              onClick={() => {
-                if (!canManageActors) {
-                  showError('You do not have permission to upload look tests.')
-                  return
-                }
-                if (!lookForm.actorName.trim() || !lookForm.image) {
-                  showError('Actor name and image are required.')
-                  return
-                }
-                createLookMutation.mutate()
-              }}
-              disabled={createLookMutation.isPending || !canManageActors}
-              className="btn-primary w-full md:w-auto"
-            >
-              Upload Look Test
-            </button>
-          </div>
-          <div className="mt-6 grid gap-3 md:grid-cols-2">
-            <input type="text" value={lookActorFilter} onChange={event => setLookActorFilter(event.target.value)} placeholder="Filter by actor" className={fieldClassName} />
-            <input type="text" value={lookCharacterFilter} onChange={event => setLookCharacterFilter(event.target.value)} placeholder="Filter by character" className={fieldClassName} />
-          </div>
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
-            {looks.length === 0 ? (
-              <div className="md:col-span-2">
-                <EmptyState icon="image" title="No look tests found" description="Uploaded actor look references will appear here. Use the filters above to narrow continuity searches." />
-              </div>
-            ) : (
-              looks.map(look => (
-                <div key={look.id} className="overflow-hidden rounded-[24px] border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950">
-                  {look.imageUrl ? (
-                    <img src={look.imageUrl} alt={look.actorName} className="h-56 w-full object-cover" />
-                  ) : (
-                    <div className="flex h-56 items-center justify-center bg-zinc-100 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">No image</div>
-                  )}
-                  <div className="px-4 py-4">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-white">{look.actorName}</p>
-                        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">{look.characterName || 'Character not set'} • {formatDate(look.createdAt)}</p>
-                        {look.notes && <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{look.notes}</p>}
-                      </div>
-                      <button onClick={() => deleteLookMutation.mutate({ projectId: activeProjectId, id: look.id })} disabled={deleteLookMutation.isPending || !canManageActors} className="text-xs font-semibold uppercase tracking-[0.18em] text-red-500 transition hover:text-red-600 dark:text-red-400 dark:hover:text-red-300">
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </Surface>
-        </div>
-      </div>
-
-      {/* Mobile Bottom Navigation */}
-      <div className="md:hidden">
-        <LiquidGlassNavbar
-          activeTabId={selectedTab}
-          onTabChange={(id) => setSelectedTab(id as WorkspaceTab)}
-          tabs={WORKSPACE_TABS.map(tab => ({
-            id: tab.id,
-            icon: tab.icon,
-            label: tab.mobileLabel,
-          }))}
-        />
-      </div>
-      
-      {/* Pad bottom for mobile navbar/CTAs */}
     </div>
   )
 }

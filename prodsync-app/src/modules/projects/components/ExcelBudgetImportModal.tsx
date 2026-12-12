@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AlertTriangle, FileSpreadsheet, Upload, X } from 'lucide-react'
+import { useScrollLock } from '@/hooks/useScrollLock'
 import { showError, showSuccess } from '@/lib/toast'
 import { projectsService } from '@/services/projects.service'
 import {
@@ -45,6 +47,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
   const [isImporting, setIsImporting] = useState(false)
   const [filterBucket, setFilterBucket] = useState<'all' | ImportBucket>('all')
   const [confirming, setConfirming] = useState(false)
+  useScrollLock(open)
 
   const bundle = useMemo(() => (preview ? buildProdSyncImportBundle(preview) : null), [preview])
   const lineCountBySheet = useMemo(
@@ -80,7 +83,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  if (!open) return null
+  if (!open || typeof document === 'undefined') return null
 
   function handleClose() {
     if (isImporting) return
@@ -182,8 +185,15 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
 
   const visibleLines = (preview?.lines ?? []).filter(l => filterBucket === 'all' || l.bucket === filterBucket)
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-6">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex h-[100dvh] w-screen items-center justify-center bg-black/65 p-3 backdrop-blur-md sm:p-6"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !isImporting) {
+          handleClose()
+        }
+      }}
+    >
       <div role="dialog" aria-modal="true" aria-label="Import Excel or CSV budget" className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
@@ -534,6 +544,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
