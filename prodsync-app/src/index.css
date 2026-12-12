@@ -1719,6 +1719,7 @@
    ============================== */
 .leaflet-container {
   z-index: 1 !important;
+  font-family: "Inter", sans-serif;
 }
 
 .leaflet-pane,
@@ -1729,6 +1730,35 @@
 
 .leaflet-control-container {
   z-index: 1 !important;
+}
+
+.dark .crew-geofence-map .leaflet-container {
+  background: #0b0b0e;
+}
+
+.dark .crew-geofence-map .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%) saturate(35%);
+}
+
+.dark .crew-geofence-map .leaflet-control-attribution {
+  background: rgba(9, 9, 11, 0.78) !important;
+  color: rgba(255, 255, 255, 0.55) !important;
+  border-top-left-radius: 6px;
+}
+
+.dark .crew-geofence-map .leaflet-control-attribution a {
+  color: rgba(249, 115, 22, 0.85) !important;
+}
+
+.dark .crew-geofence-map .leaflet-control-zoom a {
+  background-color: #141418 !important;
+  color: #e4e4e7 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.dark .crew-geofence-map .leaflet-control-zoom a:hover {
+  background-color: #27272a !important;
+  color: #ffffff !important;
 }
 
 /* ==============================
