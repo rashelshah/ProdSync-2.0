@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Surface } from '@/components/shared/Surface'
+import { useScrollLock } from '@/hooks/useScrollLock'
 import { cn } from '@/utils'
 
 export interface SectionSelectorOption {
@@ -30,14 +32,15 @@ export function SectionSelectorSheet({
   onClose,
   footer,
 }: SectionSelectorSheetProps) {
-  if (!open) return null
+  useScrollLock(open)
+  if (!open || typeof document === 'undefined') return null
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center px-3 py-4 sm:px-4 md:hidden">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex h-[100dvh] w-screen items-end justify-center px-3 py-4 sm:px-4 md:hidden">
       <button
         type="button"
         aria-label="Close section selector"
-        className="absolute inset-0 bg-zinc-950/70 backdrop-blur-md"
+        className="absolute inset-0 bg-black/65 backdrop-blur-md"
         onClick={onClose}
       />
       <Surface
@@ -98,6 +101,7 @@ export function SectionSelectorSheet({
           </div>
         )}
       </Surface>
-    </div>
+    </div>,
+    document.body,
   )
 }

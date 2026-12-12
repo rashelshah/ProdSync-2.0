@@ -4,6 +4,7 @@ import { Check, Copy, Loader2, UserMinus, X } from 'lucide-react'
 import { Surface } from '@/components/shared/Surface'
 import { cn } from '@/utils'
 import type { ProjectRequestedRole, ProjectTeamMember } from '@/types'
+import { useScrollLock } from '@/hooks/useScrollLock'
 import { BoundedScrollArea } from './SettingsControls'
 
 const ROLE_PERMISSION_SUMMARIES: Record<ProjectRequestedRole, string> = {
@@ -116,10 +117,11 @@ export function MemberManageModal({
   const isRoleChanged = role !== member.role
   const isSavingRole = busy && pendingAction === 'role'
   const isRemoving = busy && pendingAction === 'remove'
+  useScrollLock(true)
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-end justify-center px-3 py-4 sm:items-center sm:px-4"
+      className="fixed inset-0 z-[100] flex h-[100dvh] w-screen items-end justify-center px-3 py-4 sm:items-center sm:px-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Manage ${member.name}`}
@@ -127,7 +129,7 @@ export function MemberManageModal({
       <button
         type="button"
         aria-label="Close"
-        className="absolute inset-0 bg-zinc-950/75 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/65 backdrop-blur-md"
         onClick={() => !busy && onClose()}
       />
 

@@ -79,7 +79,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
           onToggleMobileSidebar={() => setIsMobileSidebarOpen(current => !current)}
         />
 
-        <main className="relative pt-14 max-md:pb-24">
+        <main data-scroll-container="main" className="relative pt-14 pb-24">
           {isPreviewBannerVisible && previewMember && (
             <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-orange-500/30 bg-orange-500/12 px-5 py-2 text-xs text-orange-200 backdrop-blur-md lg:px-7">
               <div className="flex items-center gap-2 font-medium text-orange-600 dark:text-orange-300">

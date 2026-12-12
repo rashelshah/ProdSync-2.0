@@ -1,0 +1,819 @@
+import { Loader2 } from 'lucide-react'
+import { ActorAutocomplete, type AutocompleteSuggestion } from '@/components/shared/ActorAutocomplete'
+import { AppModal, FormField } from '@/components/shared/AppModal'
+import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
+import {
+  FORM_BTN_PRIMARY,
+  FORM_BTN_SECONDARY,
+  FORM_INPUT_CLASS,
+  FORM_SELECT_CLASS,
+  FORM_TEXTAREA_CLASS,
+} from '@/components/shared/formClasses'
+import type {
+  WardrobeAccessoryCategory,
+  WardrobeAccessoryItem,
+  WardrobeAccessoryStatus,
+  WardrobeInventoryItem,
+  WardrobeInventoryStatus,
+  WardrobeLaundryBatch,
+  WardrobeLaundryStatus,
+} from '@/modules/wardrobe/types'
+
+export interface ContinuityFormState {
+  sceneNumber: string
+  characterName: string
+  actorName: string
+  notes: string
+  image: File | null
+}
+
+export interface InventoryFormState {
+  costumeName: string
+  characterName: string
+  actorName: string
+  status: WardrobeInventoryStatus
+  lastUsedScene: string
+}
+
+export interface LaundryFormState {
+  items: string
+  vendorName: string
+  sentDate: string
+  expectedReturnDate: string
+  status: WardrobeLaundryStatus
+}
+
+export interface AccessoryFormState {
+  itemName: string
+  category: WardrobeAccessoryCategory
+  assignedCharacter: string
+  status: WardrobeAccessoryStatus
+}
+
+function ModalErrorBanner({ message }: { message: string | null }) {
+  if (!message) return null
+  return (
+    <div className="border-l-2 border-red-500 bg-red-500/10 px-3 py-2 text-[12.5px] font-medium text-red-500 dark:text-red-400">
+      {message}
+    </div>
+  )
+}
+
+export function UploadContinuityModal({
+  open,
+  form,
+  onChange,
+  onSubmit,
+  onClose,
+  isSubmitting,
+  errorMessage,
+  actorSuggestions,
+  characterSuggestions,
+  fieldErrors,
+  onClearFieldError,
+}: {
+  open: boolean
+  form: ContinuityFormState
+  onChange: (updater: (prev: ContinuityFormState) => ContinuityFormState) => void
+  onSubmit: () => void
+  onClose: () => void
+  isSubmitting: boolean
+  errorMessage: string | null
+  actorSuggestions: AutocompleteSuggestion[]
+  characterSuggestions: AutocompleteSuggestion[]
+  fieldErrors: Partial<Record<'sceneNumber' | 'characterName' | 'image', string>>
+  onClearFieldError: (field: 'sceneNumber' | 'characterName' | 'image') => void
+}) {
+  return (
+    <AppModal
+      open={open}
+      onClose={onClose}
+      kicker="Continuity"
+      title="Upload Continuity Log"
+      subtitle="Attach a reference still with scene and character tags."
+      isSubmitting={isSubmitting}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className={FORM_BTN_SECONDARY}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={isSubmitting}
+            className={FORM_BTN_PRIMARY}
+          >
+            {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+            <span>{isSubmitting ? 'Uploading...' : 'Upload Log'}</span>
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <ModalErrorBanner message={errorMessage} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label="Scene Number" required error={fieldErrors.sceneNumber}>
+            <input
+              type="text"
+              value={form.sceneNumber}
+              disabled={isSubmitting}
+              placeholder="e.g. 42A"
+              onChange={(e) => {
+                onClearFieldError('sceneNumber')
+                onChange((prev) => ({ ...prev, sceneNumber: e.target.value }))
+              }}
+              className={FORM_INPUT_CLASS}
+            />
+          </FormField>
+
+          <FormField label="Character Name" required error={fieldErrors.characterName}>
+            <ActorAutocomplete
+              value={form.characterName}
+              disabled={isSubmitting}
+              placeholder="e.g. Detective John"
+              suggestions={characterSuggestions}
+              onChange={(val) => {
+                onClearFieldError('characterName')
+                onChange((prev) => ({ ...prev, characterName: val }))
+              }}
+              onSelectSuggestion={(item) => {
+                onClearFieldError('characterName')
+                onChange((prev) => ({
+                  ...prev,
+                  characterName: item.name,
+                  actorName: prev.actorName || item.secondary || '',
+                }))
+              }}
+            />
+          </FormField>
+        </div>
+
+        <FormField label="Actor Name" hint="Optional">
+          <ActorAutocomplete
+            value={form.actorName}
+            disabled={isSubmitting}
+            placeholder="Select or enter actor name"
+            suggestions={actorSuggestions}
+            onChange={(val) => onChange((prev) => ({ ...prev, actorName: val }))}
+            onSelectSuggestion={(item) => {
+              onChange((prev) => ({
+                ...prev,
+                actorName: item.name,
+                characterName: prev.characterName || item.secondary || '',
+              }))
+            }}
+          />
+        </FormField>
+
+        <FormField label="Continuity Photo" required error={fieldErrors.image}>
+          <FileUploadDropzone
+            file={form.image}
+            disabled={isSubmitting}
+            onValidationError={() => onClearFieldError('image')}
+            onChange={(file) => {
+              onClearFieldError('image')
+              onChange((prev) => ({ ...prev, image: file }))
+            }}
+          />
+        </FormField>
+
+        <FormField label="Notes" hint="Optional">
+          <textarea
+            value={form.notes}
+            disabled={isSubmitting}
+            placeholder="Hair, makeup, or costume breakdown notes for this shot..."
+            onChange={(e) => onChange((prev) => ({ ...prev, notes: e.target.value }))}
+            className={FORM_TEXTAREA_CLASS}
+          />
+        </FormField>
+      </div>
+    </AppModal>
+  )
+}
+
+export function AddCostumeModal({
+  open,
+  form,
+  onChange,
+  onSubmit,
+  onClose,
+  isSubmitting,
+  errorMessage,
+  actorSuggestions,
+  characterSuggestions,
+  fieldErrors,
+  onClearFieldError,
+}: {
+  open: boolean
+  form: InventoryFormState
+  onChange: (updater: (prev: InventoryFormState) => InventoryFormState) => void
+  onSubmit: () => void
+  onClose: () => void
+  isSubmitting: boolean
+  errorMessage: string | null
+  actorSuggestions: AutocompleteSuggestion[]
+  characterSuggestions: AutocompleteSuggestion[]
+  fieldErrors: Partial<Record<'costumeName', string>>
+  onClearFieldError: (field: 'costumeName') => void
+}) {
+  return (
+    <AppModal
+      open={open}
+      onClose={onClose}
+      kicker="Costume Inventory"
+      title="Add Costume"
+      subtitle="Register a costume piece with scene readiness status."
+      isSubmitting={isSubmitting}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className={FORM_BTN_SECONDARY}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={isSubmitting}
+            className={FORM_BTN_PRIMARY}
+          >
+            {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+            <span>{isSubmitting ? 'Saving...' : 'Add Costume'}</span>
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <ModalErrorBanner message={errorMessage} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label="Costume Name" required error={fieldErrors.costumeName}>
+            <input
+              type="text"
+              value={form.costumeName}
+              disabled={isSubmitting}
+              placeholder="e.g. Velvet blazer"
+              onChange={(e) => {
+                onClearFieldError('costumeName')
+                onChange((prev) => ({ ...prev, costumeName: e.target.value }))
+              }}
+              className={FORM_INPUT_CLASS}
+            />
+          </FormField>
+
+          <FormField label="Status" required>
+            <select
+              value={form.status}
+              disabled={isSubmitting}
+              onChange={(e) =>
+                onChange((prev) => ({ ...prev, status: e.target.value as WardrobeInventoryStatus }))
+              }
+              className={FORM_SELECT_CLASS}
+            >
+              <option value="in_storage">In Storage (Ready)</option>
+              <option value="on_set">On Set (In Use)</option>
+              <option value="in_laundry">In Laundry</option>
+              <option value="missing">Missing</option>
+            </select>
+          </FormField>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label="Character Name" hint="Optional">
+            <ActorAutocomplete
+              value={form.characterName}
+              disabled={isSubmitting}
+              placeholder="Character name"
+              suggestions={characterSuggestions}
+              onChange={(val) => onChange((prev) => ({ ...prev, characterName: val }))}
+              onSelectSuggestion={(item) =>
+                onChange((prev) => ({
+                  ...prev,
+                  characterName: item.name,
+                  actorName: prev.actorName || item.secondary || '',
+                }))
+              }
+            />
+          </FormField>
+
+          <FormField label="Actor Name" hint="Optional">
+            <ActorAutocomplete
+              value={form.actorName}
+              disabled={isSubmitting}
+              placeholder="Actor name"
+              suggestions={actorSuggestions}
+              onChange={(val) => onChange((prev) => ({ ...prev, actorName: val }))}
+            />
+          </FormField>
+        </div>
+
+        <FormField label="Last Used Scene" hint="Tracks scene readiness">
+          <input
+            type="text"
+            value={form.lastUsedScene}
+            disabled={isSubmitting}
+            placeholder="e.g. Scene 12"
+            onChange={(e) => onChange((prev) => ({ ...prev, lastUsedScene: e.target.value }))}
+            className={FORM_INPUT_CLASS}
+          />
+        </FormField>
+      </div>
+    </AppModal>
+  )
+}
+
+export function EditCostumeModal({
+  target,
+  onChange,
+  onSubmit,
+  onClose,
+  isSubmitting,
+  errorMessage,
+}: {
+  target: WardrobeInventoryItem | null
+  onChange: (next: WardrobeInventoryItem | null) => void
+  onSubmit: () => void
+  onClose: () => void
+  isSubmitting: boolean
+  errorMessage: string | null
+}) {
+  return (
+    <AppModal
+      open={Boolean(target)}
+      onClose={onClose}
+      kicker="Costume Inventory"
+      title={target ? `Update ${target.costumeName}` : 'Update Costume'}
+      subtitle="Adjust current status or assign a scene check."
+      isSubmitting={isSubmitting}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className={FORM_BTN_SECONDARY}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={isSubmitting}
+            className={FORM_BTN_PRIMARY}
+          >
+            {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+            <span>{isSubmitting ? 'Saving...' : 'Save Changes'}</span>
+          </button>
+        </>
+      }
+    >
+      {target ? (
+        <div className="space-y-4">
+          <ModalErrorBanner message={errorMessage} />
+          <FormField label="Status" required>
+            <select
+              value={target.status}
+              disabled={isSubmitting}
+              onChange={(e) =>
+                onChange({ ...target, status: e.target.value as WardrobeInventoryStatus })
+              }
+              className={FORM_SELECT_CLASS}
+            >
+              <option value="in_storage">In Storage (Ready)</option>
+              <option value="on_set">On Set (In Use)</option>
+              <option value="in_laundry">In Laundry</option>
+              <option value="missing">Missing</option>
+            </select>
+          </FormField>
+
+          <FormField label="Last Used Scene">
+            <input
+              type="text"
+              value={target.lastUsedScene ?? ''}
+              disabled={isSubmitting}
+              placeholder="e.g. Scene 12"
+              onChange={(e) => onChange({ ...target, lastUsedScene: e.target.value || null })}
+              className={FORM_INPUT_CLASS}
+            />
+          </FormField>
+        </div>
+      ) : null}
+    </AppModal>
+  )
+}
+
+export function CreateLaundryBatchModal({
+  open,
+  form,
+  onChange,
+  onSubmit,
+  onClose,
+  isSubmitting,
+  errorMessage,
+  fieldErrors,
+  onClearFieldError,
+}: {
+  open: boolean
+  form: LaundryFormState
+  onChange: (updater: (prev: LaundryFormState) => LaundryFormState) => void
+  onSubmit: () => void
+  onClose: () => void
+  isSubmitting: boolean
+  errorMessage: string | null
+  fieldErrors: Partial<Record<'items' | 'vendorName' | 'expectedReturnDate', string>>
+  onClearFieldError: (field: 'items' | 'vendorName' | 'expectedReturnDate') => void
+}) {
+  return (
+    <AppModal
+      open={open}
+      onClose={onClose}
+      kicker="Laundry Batches"
+      title="New Laundry Batch"
+      subtitle="Log costumes dispatched for dry cleaning or pressing."
+      isSubmitting={isSubmitting}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className={FORM_BTN_SECONDARY}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={isSubmitting}
+            className={FORM_BTN_PRIMARY}
+          >
+            {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+            <span>{isSubmitting ? 'Creating...' : 'Create Batch'}</span>
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <ModalErrorBanner message={errorMessage} />
+        <FormField label="Costume Items" required hint="Comma or line separated" error={fieldErrors.items}>
+          <textarea
+            value={form.items}
+            disabled={isSubmitting}
+            placeholder="e.g. Trench coat, White linen shirt, Stunt vest"
+            onChange={(e) => {
+              onClearFieldError('items')
+              onChange((prev) => ({ ...prev, items: e.target.value }))
+            }}
+            className={FORM_TEXTAREA_CLASS}
+          />
+        </FormField>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label="Vendor Name" required error={fieldErrors.vendorName}>
+            <input
+              type="text"
+              value={form.vendorName}
+              disabled={isSubmitting}
+              placeholder="e.g. Studio Express Cleaners"
+              onChange={(e) => {
+                onClearFieldError('vendorName')
+                onChange((prev) => ({ ...prev, vendorName: e.target.value }))
+              }}
+              className={FORM_INPUT_CLASS}
+            />
+          </FormField>
+
+          <FormField label="Initial Status" required>
+            <select
+              value={form.status}
+              disabled={isSubmitting}
+              onChange={(e) =>
+                onChange((prev) => ({ ...prev, status: e.target.value as WardrobeLaundryStatus }))
+              }
+              className={FORM_SELECT_CLASS}
+            >
+              <option value="sent">Sent</option>
+              <option value="in_cleaning">In Cleaning</option>
+              <option value="returned">Returned</option>
+              <option value="delayed">Delayed</option>
+            </select>
+          </FormField>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label="Sent Date" required>
+            <input
+              type="date"
+              value={form.sentDate}
+              disabled={isSubmitting}
+              onChange={(e) => onChange((prev) => ({ ...prev, sentDate: e.target.value }))}
+              className={FORM_INPUT_CLASS}
+            />
+          </FormField>
+
+          <FormField label="Expected Return Date" required error={fieldErrors.expectedReturnDate}>
+            <input
+              type="date"
+              value={form.expectedReturnDate}
+              disabled={isSubmitting}
+              onChange={(e) => {
+                onClearFieldError('expectedReturnDate')
+                onChange((prev) => ({ ...prev, expectedReturnDate: e.target.value }))
+              }}
+              className={FORM_INPUT_CLASS}
+            />
+          </FormField>
+        </div>
+      </div>
+    </AppModal>
+  )
+}
+
+export function EditLaundryBatchModal({
+  target,
+  defaultReturnDate,
+  onChange,
+  onSubmit,
+  onClose,
+  isSubmitting,
+  errorMessage,
+}: {
+  target: WardrobeLaundryBatch | null
+  defaultReturnDate: string
+  onChange: (next: WardrobeLaundryBatch | null) => void
+  onSubmit: () => void
+  onClose: () => void
+  isSubmitting: boolean
+  errorMessage: string | null
+}) {
+  return (
+    <AppModal
+      open={Boolean(target)}
+      onClose={onClose}
+      kicker="Laundry Batches"
+      title={target ? `Update Batch ${target.batchId}` : 'Update Laundry Batch'}
+      subtitle="Update batch turnaround state or return date."
+      isSubmitting={isSubmitting}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className={FORM_BTN_SECONDARY}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={isSubmitting}
+            className={FORM_BTN_PRIMARY}
+          >
+            {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+            <span>{isSubmitting ? 'Saving...' : 'Save Changes'}</span>
+          </button>
+        </>
+      }
+    >
+      {target ? (
+        <div className="space-y-4">
+          <ModalErrorBanner message={errorMessage} />
+          <FormField label="Batch Status" required>
+            <select
+              value={target.status}
+              disabled={isSubmitting}
+              onChange={(e) =>
+                onChange({ ...target, status: e.target.value as WardrobeLaundryStatus })
+              }
+              className={FORM_SELECT_CLASS}
+            >
+              <option value="sent">Sent</option>
+              <option value="in_cleaning">In Cleaning</option>
+              <option value="returned">Returned</option>
+              <option value="delayed">Delayed</option>
+            </select>
+          </FormField>
+
+          <FormField label="Actual Return Date">
+            <input
+              type="date"
+              value={target.actualReturnDate ?? defaultReturnDate}
+              disabled={isSubmitting}
+              onChange={(e) => onChange({ ...target, actualReturnDate: e.target.value })}
+              className={FORM_INPUT_CLASS}
+            />
+          </FormField>
+        </div>
+      ) : null}
+    </AppModal>
+  )
+}
+
+export function CreateAccessoryModal({
+  open,
+  form,
+  onChange,
+  onSubmit,
+  onClose,
+  isSubmitting,
+  errorMessage,
+  characterSuggestions,
+  fieldErrors,
+  onClearFieldError,
+}: {
+  open: boolean
+  form: AccessoryFormState
+  onChange: (updater: (prev: AccessoryFormState) => AccessoryFormState) => void
+  onSubmit: () => void
+  onClose: () => void
+  isSubmitting: boolean
+  errorMessage: string | null
+  characterSuggestions: AutocompleteSuggestion[]
+  fieldErrors: Partial<Record<'itemName', string>>
+  onClearFieldError: (field: 'itemName') => void
+}) {
+  return (
+    <AppModal
+      open={open}
+      onClose={onClose}
+      kicker="High-Value Accessories"
+      title="Log Accessory"
+      subtitle="Register jewellery, watches, or hero props under safe custody tracking."
+      isSubmitting={isSubmitting}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className={FORM_BTN_SECONDARY}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={isSubmitting}
+            className={FORM_BTN_PRIMARY}
+          >
+            {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+            <span>{isSubmitting ? 'Saving...' : 'Log Accessory'}</span>
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <ModalErrorBanner message={errorMessage} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label="Accessory Name" required error={fieldErrors.itemName}>
+            <input
+              type="text"
+              value={form.itemName}
+              disabled={isSubmitting}
+              placeholder="e.g. Vintage Watch #82"
+              onChange={(e) => {
+                onClearFieldError('itemName')
+                onChange((prev) => ({ ...prev, itemName: e.target.value }))
+              }}
+              className={FORM_INPUT_CLASS}
+            />
+          </FormField>
+
+          <FormField label="Category" required>
+            <select
+              value={form.category}
+              disabled={isSubmitting}
+              onChange={(e) =>
+                onChange((prev) => ({
+                  ...prev,
+                  category: e.target.value as WardrobeAccessoryCategory,
+                }))
+              }
+              className={FORM_SELECT_CLASS}
+            >
+              <option value="jewellery">Jewellery</option>
+              <option value="accessory">Accessory</option>
+            </select>
+          </FormField>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label="Assigned Character" hint="Optional">
+            <ActorAutocomplete
+              value={form.assignedCharacter}
+              disabled={isSubmitting}
+              placeholder="Character name"
+              suggestions={characterSuggestions}
+              onChange={(val) => onChange((prev) => ({ ...prev, assignedCharacter: val }))}
+            />
+          </FormField>
+
+          <FormField label="Custody Status" required>
+            <select
+              value={form.status}
+              disabled={isSubmitting}
+              onChange={(e) =>
+                onChange((prev) => ({ ...prev, status: e.target.value as WardrobeAccessoryStatus }))
+              }
+              className={FORM_SELECT_CLASS}
+            >
+              <option value="in_safe">In Safe</option>
+              <option value="on_set">Checked Out to Set</option>
+              <option value="in_use">In Use</option>
+              <option value="missing">Missing</option>
+            </select>
+          </FormField>
+        </div>
+      </div>
+    </AppModal>
+  )
+}
+
+export function EditAccessoryModal({
+  target,
+  onChange,
+  onSubmit,
+  onClose,
+  isSubmitting,
+  errorMessage,
+  characterSuggestions,
+}: {
+  target: WardrobeAccessoryItem | null
+  onChange: (next: WardrobeAccessoryItem | null) => void
+  onSubmit: () => void
+  onClose: () => void
+  isSubmitting: boolean
+  errorMessage: string | null
+  characterSuggestions: AutocompleteSuggestion[]
+}) {
+  return (
+    <AppModal
+      open={Boolean(target)}
+      onClose={onClose}
+      kicker="High-Value Accessories"
+      title={target ? `Update ${target.itemName}` : 'Update Accessory'}
+      subtitle="Change custody status or assigned character."
+      isSubmitting={isSubmitting}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className={FORM_BTN_SECONDARY}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={isSubmitting}
+            className={FORM_BTN_PRIMARY}
+          >
+            {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+            <span>{isSubmitting ? 'Saving...' : 'Save Changes'}</span>
+          </button>
+        </>
+      }
+    >
+      {target ? (
+        <div className="space-y-4">
+          <ModalErrorBanner message={errorMessage} />
+          <FormField label="Custody Status" required>
+            <select
+              value={target.status}
+              disabled={isSubmitting}
+              onChange={(e) =>
+                onChange({ ...target, status: e.target.value as WardrobeAccessoryStatus })
+              }
+              className={FORM_SELECT_CLASS}
+            >
+              <option value="in_safe">In Safe</option>
+              <option value="on_set">Checked Out to Set</option>
+              <option value="in_use">In Use</option>
+              <option value="missing">Missing</option>
+            </select>
+          </FormField>
+
+          <FormField label="Assigned Character">
+            <ActorAutocomplete
+              value={target.assignedCharacter ?? ''}
+              disabled={isSubmitting}
+              placeholder="Character name"
+              suggestions={characterSuggestions}
+              onChange={(val) => onChange({ ...target, assignedCharacter: val || null })}
+            />
+          </FormField>
+        </div>
+      ) : null}
+    </AppModal>
+  )
+}

@@ -136,28 +136,35 @@ export function OperationalAlertBanner({
   summary,
   onViewAlerts,
   actionLabel = 'View Alerts',
+  tone = 'warning',
   className,
 }: {
   count: number
   summary: string
   onViewAlerts: () => void
   actionLabel?: string
+  tone?: 'warning' | 'critical'
   className?: string
 }) {
   if (count <= 0) {
     return null
   }
 
+  const isCritical = tone === 'critical'
+
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center justify-between gap-3 border-l-2 border-amber-500/70 bg-amber-500/[0.06] px-4 py-2.5',
+        'flex flex-wrap items-center justify-between gap-3 border-l-2 px-4 py-2.5',
+        isCritical
+          ? 'border-red-500/80 bg-red-500/[0.06]'
+          : 'border-amber-500/70 bg-amber-500/[0.06]',
         className,
       )}
     >
       <div className="flex min-w-0 items-center gap-2.5">
         <AlertTriangle
-          className="h-4 w-4 shrink-0 text-amber-500"
+          className={cn('h-4 w-4 shrink-0', isCritical ? 'text-red-500' : 'text-amber-500')}
           strokeWidth={1.75}
           aria-hidden="true"
         />
@@ -171,7 +178,12 @@ export function OperationalAlertBanner({
       <button
         type="button"
         onClick={onViewAlerts}
-        className="inline-flex shrink-0 items-center gap-1 text-[12.5px] font-medium text-amber-600 transition-colors hover:text-amber-500 dark:text-amber-400 dark:hover:text-amber-300"
+        className={cn(
+          'inline-flex shrink-0 items-center gap-1 text-[12.5px] font-medium transition-colors',
+          isCritical
+            ? 'text-red-600 hover:text-red-500 dark:text-red-400 dark:hover:text-red-300'
+            : 'text-amber-600 hover:text-amber-500 dark:text-amber-400 dark:hover:text-amber-300',
+        )}
       >
         <span>{actionLabel}</span>
         <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
