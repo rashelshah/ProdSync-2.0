@@ -14,7 +14,8 @@ function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
   )
 }
 
-function useModalAccessibility(
+// eslint-disable-next-line react-refresh/only-export-components
+export function useModalAccessibility(
   open: boolean,
   isSubmitting: boolean,
   containerRef: React.RefObject<HTMLDivElement | null>,
@@ -33,8 +34,9 @@ function useModalAccessibility(
     const focusTimer = window.setTimeout(() => {
       if (!container) return
       const focusable = getFocusableElements(container)
-      if (focusable.length > 0) {
-        focusable[0]?.focus()
+      const preferred = focusable.find(element => element.dataset.autofocus !== undefined) ?? focusable[0]
+      if (preferred) {
+        preferred.focus()
       } else {
         container.focus()
       }

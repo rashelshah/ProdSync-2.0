@@ -21,7 +21,7 @@ export function UnsavedChangesBar({
     <div
       role="region"
       aria-label="Unsaved changes"
-      className="settings-bar-enter sticky bottom-28 z-30 mt-auto md:bottom-6"
+      className="settings-bar-enter sticky bottom-28 z-30 mt-auto md:bottom-24"
     >
       <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white/95 px-4 py-3 shadow-lg shadow-black/5 backdrop-blur-md sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5 dark:border-zinc-800 dark:bg-zinc-900/95 dark:shadow-black/40">
         <div className="min-w-0">

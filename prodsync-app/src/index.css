@@ -2098,3 +2098,115 @@
     overscroll-behavior: contain;
   }
 }
+
+/* ==============================
+   Border beam (assistant's Ask anything box)
+   ============================== */
+.beam {
+  position: absolute;
+  inset: -1px;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 14px;
+}
+
+/* Keep only the outer edge: everything minus the content box. */
+.beam-line {
+  padding: 1.5px;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.beam-glow {
+  opacity: 0.3;
+}
+
+.dark .beam-glow {
+  opacity: 0.38;
+}
+
+/* Each colour is a soft blob following the box's outline, one behind the other.
+   One lap takes about 5s of the 16s cycle; the rest of the time the box is plain. */
+.beam i {
+  position: absolute;
+  width: 88px;
+  height: 88px;
+  opacity: 0;
+  background: radial-gradient(closest-side, var(--c), transparent);
+  offset-path: inset(0 round 14px);
+  animation: beam-lap 16s linear infinite;
+  animation-delay: calc(1s + var(--i) * 0.35s);
+}
+
+.beam-glow i {
+  width: 104px;
+  height: 64px;
+}
+
+/* Thinking: the same single beam, circling without a rest. Starting a full lap in keeps its colours together from the first frame. */
+.beam-thinking i {
+  opacity: 1;
+  animation: beam-flow 9s linear infinite;
+  animation-delay: calc(var(--i) * 0.62s - 9s);
+}
+
+@keyframes beam-flow {
+  from {
+    offset-distance: 0%;
+  }
+
+  to {
+    offset-distance: 100%;
+  }
+}
+
+.thinking-text {
+  color: transparent;
+  background: linear-gradient(100deg, var(--app-nav-text) 38%, var(--app-text) 50%, var(--app-nav-text) 62%) 100% 0 / 300% 100%;
+  background-clip: text;
+  animation: thinking-shimmer 1.6s linear infinite;
+}
+
+@keyframes thinking-shimmer {
+  to {
+    background-position: 0 0;
+  }
+}
+
+.thinking-icon {
+  animation: thinking-twinkle 1.6s ease-in-out infinite;
+}
+
+@keyframes thinking-twinkle {
+  50% {
+    transform: rotate(90deg) scale(0.7);
+  }
+}
+
+@keyframes beam-lap {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+
+  5%,
+  27% {
+    opacity: 1;
+  }
+
+  32%,
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beam {
+    display: none;
+  }
+
+  .thinking-text,
+  .thinking-icon {
+    animation: none;
+  }
+}

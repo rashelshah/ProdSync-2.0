@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Eye, X } from 'lucide-react'
 import { Sidebar } from './Sidebar'
@@ -55,7 +55,11 @@ export function AppLayout({ children }: { children?: ReactNode }) {
       : SIDEBAR_EXPANDED_WIDTH
 
   return (
-    <div className="relative min-h-screen w-full max-w-[100vw] overflow-x-clip bg-[color:var(--app-bg)] text-[color:var(--app-text)]">
+    <div
+      className="relative min-h-screen w-full max-w-[100vw] overflow-x-clip bg-[color:var(--app-bg)] text-[color:var(--app-text)]"
+      // Lets fixed elements centre on the page area rather than on the whole window.
+      style={{ '--page-center': `calc(50% + ${isMobileViewport ? 0 : sidebarWidth / 2}px)` } as CSSProperties}
+    >
       <Sidebar
         isCollapsed={isSidebarCollapsed}
         onToggle={() => setIsSidebarCollapsed(current => !current)}
