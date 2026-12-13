@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { Check, CircleHelp } from 'lucide-react'
@@ -11,8 +11,12 @@ import { BudgetTopsheet } from '@/modules/projects/components/BudgetTopsheet'
 import { ExistingProjectBudgetImport } from '@/modules/projects/components/ExistingProjectBudgetImport'
 import { ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { useAssistantWidgetStore } from '@/features/assistant/assistantWidget.store'
+import { AccessRestricted } from '@/features/auth/access-control'
 import { useAuthStore } from '@/features/auth/auth.store'
+import { canViewBudget } from '@/features/auth/role-capabilities'
 import { useProjectsStore } from '@/features/projects/projects.store'
+import { useProjectUser } from '@/features/projects/useProjectUser'
+import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { showError, showSuccess } from '@/lib/toast'
 import {
   buildDefaultCrewPlanningDepartments,
@@ -221,40 +225,76 @@ function newCastRow(category = 'Category'): CastRow {
   return { id: crypto.randomUUID(), category, estimatedCount: 0, estimatedRate: 0, estimatedDays: 0 }
 }
 
+/** One signature per sheet, so only the sheets that were really edited are ever saved. */
+function signSheets(sheets: { info: Record<string, string | number>; crewDepartments: CrewPlanningDepartment[]; castRows: CastRow[]; expenseDepartments: ExpenseDepartment[] }): Record<PlanningSectionType, string> {
+  return {
+    project_information: JSON.stringify(sheets.info),
+    crew_planning: JSON.stringify(sheets.crewDepartments),
+    cast_planning: JSON.stringify(sheets.castRows),
+    expense_planning: JSON.stringify(sheets.expenseDepartments),
+    budget_review: '',
+  }
+}
+
 /** One instance per project: the editor holds unsaved rows, which must never be autosaved into another project. */
 export function ProjectPlanningWizard() {
   const { projectId = '' } = useParams()
+  const { projects, activeProjectId, isLoadingProjectContext } = useResolvedProjectContext()
+  const projectUser = useProjectUser()
+  // The link can name a project other than the active one, so ask that project; the server marks it when the role
+  // may not see its budget. On the active project the role on screen counts too, which covers previewing a member.
+  const budgetHidden = projects.find(project => project.id === projectId)?.budgetHidden
+    || (projectId === activeProjectId && projectUser !== null && !canViewBudget(projectUser))
+
+  if (isLoadingProjectContext && projects.length === 0) return <PageLoader open message="Loading your project access..." />
+  if (budgetHidden) return <AccessRestricted />
   return <ProjectPlanningEditor key={projectId} projectId={projectId} />
 }
 
-function ProjectPlanningEditor({ projectId }: { projectId: string }) {
+/** The same workbook for the active project, without the setup steps around it. */
+export function ProjectBudget() {
+  const { activeProjectId } = useResolvedProjectContext()
+  return activeProjectId ? <ProjectPlanningEditor key={activeProjectId} projectId={activeProjectId} budgetOnly /> : null
+}
+
+function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: string; budgetOnly?: boolean }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const user = useAuthStore(state => state.user)
   const setActiveProject = useProjectsStore(state => state.setActiveProject)
   const [activeAction, setActiveAction] = useState<PlanningAction>(null)
   const [importOpen, setImportOpen] = useState(false)
-  const [stepIndex, setStepIndex] = useState(0)
+  const [stepIndex, setStepIndex] = useState(budgetOnly ? steps.length - 1 : 0)
   const isDraftMode = projectId === 'new'
   const currentStep = steps[stepIndex]
-  const lastSavedSignatureRef = useRef('')
-  const pendingSaveSignatureRef = useRef('')
+  const [hydrated, setHydrated] = useState(false)
+  const savedRef = useRef<Record<PlanningSectionType, string> | null>(null)
+  const pendingRef = useRef<Partial<Record<PlanningSectionType, string>>>({})
+  const ownResultRef = useRef<unknown>(null)
+  const saveKey = ['save-project-planning', projectId]
+  const savesInFlight = useIsMutating({ mutationKey: saveKey })
 
   const planningQ = useQuery({
     queryKey: ['project-planning', projectId],
     queryFn: () => projectsService.getProjectPlanning(projectId),
-    enabled: Boolean(projectId) && !isDraftMode,
-    staleTime: 15_000,
+    // Edits saved while leaving this page may still be on their way: load after them, not before.
+    enabled: Boolean(projectId) && !isDraftMode && (hydrated || savesInFlight === 0),
+    staleTime: 0,
   })
 
-  const planning = planningQ.data
-  const section = planning?.sections.find(item => item.sectionType === currentStep.id)
+  // Never start from a cached copy: saving it back would undo what others changed since.
+  const planning = planningQ.isFetchedAfterMount ? planningQ.data : undefined
 
   const saveMutation = useMutation({
+    mutationKey: saveKey,
     mutationFn: (input: { sectionType: PlanningSectionType; payload: Record<string, unknown>; isCompleted?: boolean; isSkipped?: boolean; signature: string }) =>
       projectsService.savePlanningSection(projectId, input),
     onSuccess: async (result, input) => {
-      queryClient.setQueryData(['project-planning', projectId], result)
+      if (savedRef.current) savedRef.current[input.sectionType] = input.signature
+      if (pendingRef.current[input.sectionType] === input.signature) delete pendingRef.current[input.sectionType]
+      // A load that started before this save would bring the old rows back.
+      await queryClient.cancelQueries({ queryKey: ['project-planning', projectId] })
+      ownResultRef.current = queryClient.setQueryData(['project-planning', projectId], result)
       queryClient.setQueryData(['project', projectId], result.project)
 
       if (user?.id) {
@@ -272,15 +312,13 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
         ])
       }
 
-      lastSavedSignatureRef.current = input.signature
-
       if (planning?.project.projectPhase === 'planning' && result.project.projectPhase === 'pre_production') {
         showSuccess('Project Planning completed. Project has moved to Pre-Production.')
-        navigate('/projects')
+        if (!budgetOnly) navigate('/projects')
       }
     },
-    onError: () => {
-      pendingSaveSignatureRef.current = ''
+    onError: (_error, input) => {
+      delete pendingRef.current[input.sectionType]
     },
   })
 
@@ -307,7 +345,10 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
   const [importCount, setImportCount] = useState(0)
   const currency = (String(info.currency ?? infoDefaults.currency ?? 'INR') as ProjectCurrency)
 
-  const hydratedProjectIdRef = useRef<string | null>(null)
+  const signatures = useMemo(() => signSheets({ info, crewDepartments, castRows, expenseDepartments }), [castRows, crewDepartments, expenseDepartments, info])
+  const signaturesRef = useRef(signatures)
+  useEffect(() => { signaturesRef.current = signatures }, [signatures])
+
   const hydratedDraftRef = useRef(false)
   useEffect(() => {
     if (isDraftMode) {
@@ -317,21 +358,29 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
       setCrewDepartments(buildDefaultCrewPlanningDepartments())
       setCastRows(defaultCastCategories.map(newCastRow))
       setExpenseDepartments([])
-      lastSavedSignatureRef.current = ''
-      pendingSaveSignatureRef.current = ''
       return
     }
 
-    if (!planning) return
-    if (hydratedProjectIdRef.current === planning.project.id) return
-    hydratedProjectIdRef.current = planning.project.id
-    setInfo(infoDefaults)
-    setCrewDepartments(normalizeCrewPlanningDepartments(planning.sections.find(item => item.sectionType === 'crew_planning')?.payload as Record<string, unknown> | undefined))
-    setCastRows(readRows<CastRow>(planning.sections, 'cast_planning', 'categories', defaultCastCategories.map(newCastRow)))
-    setExpenseDepartments(normalizeExpenseDepartments(planning.sections.find(item => item.sectionType === 'expense_planning')?.payload as Record<string, unknown> | undefined))
-    lastSavedSignatureRef.current = ''
-    pendingSaveSignatureRef.current = ''
-  }, [infoDefaults, isDraftMode, planning, planning?.project.id])
+    const saved = savedRef.current
+    if (!planning || (saved && planning === ownResultRef.current)) return
+    const incoming = {
+      info: infoDefaults,
+      crewDepartments: normalizeCrewPlanningDepartments(planning.sections.find(item => item.sectionType === 'crew_planning')?.payload as Record<string, unknown> | undefined),
+      castRows: readRows<CastRow>(planning.sections, 'cast_planning', 'categories', defaultCastCategories.map(newCastRow)),
+      expenseDepartments: normalizeExpenseDepartments(planning.sections.find(item => item.sectionType === 'expense_planning')?.payload as Record<string, unknown> | undefined),
+    }
+    const incomingSignatures = signSheets(incoming)
+    // Take in what changed elsewhere (a teammate, the assistant), but leave sheets with unsaved edits alone.
+    const accepts = (id: PlanningSectionType) => !saved || signaturesRef.current[id] === saved[id]
+    if (accepts('project_information')) setInfo(incoming.info)
+    if (accepts('crew_planning')) setCrewDepartments(incoming.crewDepartments)
+    if (accepts('cast_planning')) setCastRows(incoming.castRows)
+    if (accepts('expense_planning')) setExpenseDepartments(incoming.expenseDepartments)
+    savedRef.current = saved
+      ? Object.fromEntries(steps.map(({ id }) => [id, accepts(id) ? incomingSignatures[id] : saved[id]])) as Record<PlanningSectionType, string>
+      : incomingSignatures
+    setHydrated(true)
+  }, [importCount, infoDefaults, isDraftMode, planning])
 
   // The phase can also be changed from the header. Follow it, or the next save of this sheet would put the old phase back.
   const serverPhase = planning?.project.projectPhase
@@ -343,49 +392,42 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
     setInfo(current => current.projectPhase === previous ? { ...current, projectPhase: serverPhase } : current)
   }, [serverPhase])
 
-  const currentSignature = useMemo(() => JSON.stringify({
-    step: currentStep.id,
-    info,
-    crewDepartments,
-    castRows,
-    expenseDepartments,
-    completed: Boolean(section?.isCompleted),
-    skipped: Boolean(section?.isSkipped),
-  }), [castRows, crewDepartments, currentStep.id, expenseDepartments, info, section?.isCompleted, section?.isSkipped])
+  const editedSheets = () => {
+    const saved = savedRef.current
+    if (!saved || !planning || planningQ.isError || isDraftMode) return []
+    return steps.map(step => step.id).filter(id => signatures[id] !== saved[id] && signatures[id] !== pendingRef.current[id])
+  }
 
-  const hasUnsavedEdits = () => !isDraftMode && Boolean(planning) && !activeAction && !importOpen && Boolean(lastSavedSignatureRef.current)
-    && currentSignature !== lastSavedSignatureRef.current && currentSignature !== pendingSaveSignatureRef.current
+  const saveEditedSheets = () => Promise.all(editedSheets().map(sectionType => {
+    const section = planning?.sections.find(item => item.sectionType === sectionType)
+    pendingRef.current[sectionType] = signatures[sectionType]
+    return saveMutation.mutateAsync({ sectionType, payload: getPayload(sectionType), isCompleted: Boolean(section?.isCompleted), isSkipped: Boolean(section?.isSkipped), signature: signatures[sectionType] })
+  }))
 
   const autosave = () => {
-    pendingSaveSignatureRef.current = currentSignature
-    void saveMutation.mutateAsync({ sectionType: currentStep.id, payload: getPayload(), isCompleted: Boolean(section?.isCompleted), isSkipped: Boolean(section?.isSkipped), signature: currentSignature }).catch(() => undefined)
+    if (!activeAction && !importOpen) void saveEditedSheets().catch(() => undefined)
   }
 
   useEffect(() => {
-    if (isDraftMode || !planning || activeAction || importOpen) return
-    if (!lastSavedSignatureRef.current && !pendingSaveSignatureRef.current) {
-      lastSavedSignatureRef.current = currentSignature
-      return
-    }
-    if (!hasUnsavedEdits()) return
+    if (activeAction || importOpen || editedSheets().length === 0) return
     const timer = window.setTimeout(autosave, 1800)
     return () => window.clearTimeout(timer)
-  }, [activeAction, currentSignature, currentStep.id, importOpen, isDraftMode, planning, section?.isCompleted, section?.isSkipped])
+  }, [activeAction, importOpen, planning, signatures])
 
   // Switching sheets or leaving the page inside the autosave delay must not drop the last edits.
-  const flushEdits = () => { if (hasUnsavedEdits()) autosave() }
-  const flushEditsRef = useRef(flushEdits)
-  useEffect(() => { flushEditsRef.current = flushEdits })
+  const flushEditsRef = useRef(autosave)
+  useEffect(() => { flushEditsRef.current = autosave })
   useEffect(() => () => flushEditsRef.current(), [])
 
   const goToStep = (index: number) => {
-    flushEdits()
+    autosave()
     setStepIndex(index)
   }
 
   // After a spreadsheet import replaced the saved planning, reload the editor state from the server.
   const reloadAfterImport = async () => {
-    hydratedProjectIdRef.current = null
+    savedRef.current = null
+    pendingRef.current = {}
     await queryClient.refetchQueries({ queryKey: ['project-planning', projectId] })
     setImportCount(count => count + 1)
   }
@@ -402,10 +444,10 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
   }
 
   useEffect(() => {
-    if (isDraftMode || !planning) return
+    if (isDraftMode || budgetOnly || !planning) return
     const nextIndex = planning.sections.findIndex(sectionItem => !sectionItem.isCompleted && !sectionItem.isSkipped)
     setStepIndex(nextIndex >= 0 ? nextIndex : steps.length - 1)
-  }, [isDraftMode, planning?.project.id])
+  }, [budgetOnly, isDraftMode, planning?.project.id])
 
   if (isDraftMode) {
     const draftProgressPercent = Math.round(((stepIndex + 1) / steps.length) * 100)
@@ -449,8 +491,8 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
     )
   }
 
-  if (planningQ.isLoading) return <PageLoader open message="Loading project planning..." />
-  if (planningQ.isError || !planning || !currentStep) return <ErrorState message="Project planning could not be loaded." />
+  if (planningQ.isError) return <ErrorState message={budgetOnly ? 'The budget could not be loaded.' : 'Project planning could not be loaded.'} />
+  if (!planning || !hydrated) return <PageLoader open message={budgetOnly ? 'Loading the budget...' : 'Loading project planning...'} />
 
   const crewSummary = summarizeCrewPlanningDepartments(crewDepartments)
   const crewCost = crewSummary.estimatedCost
@@ -474,9 +516,9 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
     return Array.isArray(rows) && rows.length > 0 ? rows as T[] : fallback
   }
 
-  function getPayload(): Record<string, unknown> {
-    if (currentStep.id === 'project_information') return { ...info, planningTemplateSeedVersion: PLANNING_TEMPLATE_SEED_VERSION }
-    if (currentStep.id === 'crew_planning') return {
+  function getPayload(sectionType: PlanningSectionType): Record<string, unknown> {
+    if (sectionType === 'project_information') return { ...info, planningTemplateSeedVersion: PLANNING_TEMPLATE_SEED_VERSION }
+    if (sectionType === 'crew_planning') return {
       departments: crewDepartments,
       roles: flattenCrewPlanningDepartments(crewDepartments),
       estimatedCrew: crewSummary.estimatedCrew,
@@ -485,8 +527,8 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
       roleCount: crewSummary.roleCount,
       plannedRoleCount: crewSummary.plannedRoleCount,
     }
-    if (currentStep.id === 'cast_planning') return { categories: castRows, estimatedCast: castCount, estimatedCost: castCost }
-    if (currentStep.id === 'expense_planning') return { departments: expenseDepartments, categories: flattenExpenseDepartments(expenseDepartments), estimatedCost: expenseCost, departmentCount: expenseDepartments.length, itemCount: expenseDepartments.reduce((sum, department) => sum + department.items.length, 0), plannedItemCount: expenseDepartments.reduce((sum, department) => sum + department.items.filter(item => item.isPlanned).length, 0) }
+    if (sectionType === 'cast_planning') return { categories: castRows, estimatedCast: castCount, estimatedCost: castCost }
+    if (sectionType === 'expense_planning') return { departments: expenseDepartments, categories: flattenExpenseDepartments(expenseDepartments), estimatedCost: expenseCost, departmentCount: expenseDepartments.length, itemCount: expenseDepartments.reduce((sum, department) => sum + department.items.length, 0), plannedItemCount: expenseDepartments.reduce((sum, department) => sum + department.items.filter(item => item.isPlanned).length, 0) }
     return { crewCost, castCost, expenseCost, crewCount, castCount, departmentCount: crewSummary.departmentCount, grandTotal }
   }
 
@@ -573,14 +615,14 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
       showError('Project name is the only required field.')
       return
     }
-    pendingSaveSignatureRef.current = currentSignature
+    pendingRef.current[currentStep.id] = signatures[currentStep.id]
     try {
       const result = await saveMutation.mutateAsync({
         sectionType: currentStep.id,
-        payload: getPayload(),
+        payload: getPayload(currentStep.id),
         isCompleted: options.completed ?? false,
         isSkipped: options.skipped ?? false,
-        signature: currentSignature,
+        signature: signatures[currentStep.id],
       })
       if (result.project.projectPhase !== 'pre_production' && options.finish) {
         showSuccess('Project planning saved.')
@@ -595,14 +637,23 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
     }
   }
 
+  async function saveBudget() {
+    try {
+      await saveEditedSheets()
+      showSuccess('Budget saved.')
+    } catch {
+      showError('The budget could not be saved right now.')
+    }
+  }
+
   return (
     <Tooltip.Provider delayDuration={350} skipDelayDuration={120}>
       <div className="page-shell sheet-page">
       <PageHeader
-        eyebrow={`Project Planning · ${planning.project.name}`}
+        eyebrow={budgetOnly ? planning.project.name : `Project Planning · ${planning.project.name}`}
         title={
           <span className="inline-flex items-center gap-2">
-            {currentStep.title}
+            {budgetOnly ? 'Budget' : currentStep.title}
             <HelpMarker label={currentStep.title} content={currentStep.help} />
           </span>
         }
@@ -610,13 +661,13 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <ExistingProjectBudgetImport project={planning.project} onImported={reloadAfterImport} onOpenChange={setImportOpen} />
-            <div className="min-w-[180px] rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-950">
+            {budgetOnly ? null : <div className="min-w-[180px] rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-950">
               <div className="flex items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
                 <span>Completion</span>
                 <span className="font-semibold text-zinc-900 tabular-nums dark:text-white">{planning.progressPercent}%</span>
               </div>
               <div className="mt-1.5 h-1.5 rounded-full bg-zinc-200 dark:bg-white/10"><div className="h-full rounded-full bg-orange-500" style={{ width: `${planning.progressPercent}%` }} /></div>
-            </div>
+            </div>}
           </div>
         }
       />
@@ -627,7 +678,8 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
           sections={planning.sections}
           disabled={actionBusy}
           onSelect={goToStep}
-          saveState={saveMutation.isPending ? 'Saving…' : saveMutation.isError ? 'Not saved. Use Save Draft to retry.' : saveMutation.isSuccess ? 'Saved' : ''}
+          budgetOnly={budgetOnly}
+          saveState={saveMutation.isPending ? 'Saving…' : saveMutation.isError ? `Not saved. Use ${budgetOnly ? 'Save' : 'Save Draft'} to retry.` : saveMutation.isSuccess ? 'Saved' : ''}
         />
         {currentStep.id === 'project_information' && <ProjectInfoSheet info={info} setInfo={setInfo} />}
         {currentStep.id === 'crew_planning' && (
@@ -670,10 +722,11 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
         <SheetFooter
           backLabel="Back"
           backDisabled={stepIndex === 0 || actionBusy}
-          onBack={() => goToStep(Math.max(0, stepIndex - 1))}
+          onBack={budgetOnly ? undefined : () => goToStep(Math.max(0, stepIndex - 1))}
           action={activeAction}
-          onSaveDraft={() => void runAction('save-draft', () => saveStep({ completed: false }))}
-          onContinue={() => void runAction('save-continue', () => saveStep({ completed: true, advance: stepIndex < steps.length - 1, finish: stepIndex === steps.length - 1 }))}
+          saveLabel={budgetOnly ? 'Save' : 'Save Draft'}
+          onSaveDraft={() => void runAction('save-draft', budgetOnly ? saveBudget : () => saveStep({ completed: false }))}
+          onContinue={budgetOnly ? undefined : () => void runAction('save-continue', () => saveStep({ completed: true, advance: stepIndex < steps.length - 1, finish: stepIndex === steps.length - 1 }))}
           continueLabel={stepIndex === steps.length - 1 ? 'Finish Planning' : 'Save & Continue'}
         >
           {sheetSummary ? <span className="@max-6xl:hidden">{sheetSummary}</span> : null}
@@ -691,8 +744,9 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
   )
 }
 
-function SheetTabs({ current, sections = [], disabled = false, onSelect, saveState }: {
+function SheetTabs({ current, sections = [], disabled = false, budgetOnly = false, onSelect, saveState }: {
   current: number
+  budgetOnly?: boolean
   sections?: ProjectPlanningSection[]
   disabled?: boolean
   onSelect?: (index: number) => void
@@ -707,7 +761,8 @@ function SheetTabs({ current, sections = [], disabled = false, onSelect, saveSta
     <div className="flex shrink-0 items-center gap-4 border-b border-[color:var(--app-border)] bg-[color:var(--app-surface-muted)] pr-4">
       <nav ref={navRef} aria-label="Budget sheets" className="flex min-w-0 flex-1 overflow-x-auto no-scrollbar">
         {steps.map((step, index) => {
-          const completed = sections.find(item => item.sectionType === step.id)?.isCompleted
+          if (budgetOnly && step.id === 'project_information') return null
+          const completed = !budgetOnly && sections.find(item => item.sectionType === step.id)?.isCompleted
           const active = index === current
           return (
             <button
@@ -735,13 +790,14 @@ function SheetTabs({ current, sections = [], disabled = false, onSelect, saveSta
   )
 }
 
-function SheetFooter({ backLabel, backDisabled = false, onBack, action, onSaveDraft, onContinue, continueLabel, children }: {
+function SheetFooter({ backLabel, backDisabled = false, onBack, action, saveLabel = 'Save Draft', onSaveDraft, onContinue, continueLabel, children }: {
   backLabel: string
   backDisabled?: boolean
-  onBack: () => void
+  onBack?: () => void
   action: PlanningAction
+  saveLabel?: string
   onSaveDraft: () => void
-  onContinue: () => void
+  onContinue?: () => void
   continueLabel: string
   children?: ReactNode
 }) {
@@ -752,19 +808,21 @@ function SheetFooter({ backLabel, backDisabled = false, onBack, action, onSaveDr
     <div className="@container shrink-0 border-t border-[color:var(--app-border)]">
       <div className={cn('flex items-center gap-x-4 gap-y-2 px-3 py-2 text-xs leading-4 tabular-nums text-[color:var(--app-text-secondary)] max-md:flex-wrap', !assistantDocked && 'md:@max-5xl:pb-16')}>
         <div className="flex min-w-0 flex-1 items-center gap-3 max-md:basis-full">
-          <button type="button" className="btn-soft shrink-0" disabled={backDisabled} onClick={onBack}>{backLabel}</button>
+          {onBack ? <button type="button" className="btn-soft shrink-0" disabled={backDisabled} onClick={onBack}>{backLabel}</button> : null}
           <div className="flex min-w-0 flex-wrap gap-x-4">{children}</div>
         </div>
         {assistantDocked ? null : <div className="w-[380px] shrink-0 @max-5xl:hidden" />}
         <div className="flex flex-1 justify-end gap-2">
-          <button type="button" className="btn-ghost" disabled={action === 'save-draft'} onClick={onSaveDraft}>
+          <button type="button" className={onContinue ? 'btn-ghost' : 'btn-soft'} disabled={action === 'save-draft'} onClick={onSaveDraft}>
             {action === 'save-draft' ? <span className="ui-spinner" /> : null}
-            {action === 'save-draft' ? 'Saving...' : 'Save Draft'}
+            {action === 'save-draft' ? 'Saving...' : saveLabel}
           </button>
-          <button type="button" className="btn-primary" disabled={action === 'save-continue'} onClick={onContinue}>
-            {action === 'save-continue' ? <span className="ui-spinner" /> : null}
-            {action === 'save-continue' ? 'Saving...' : continueLabel}
-          </button>
+          {onContinue ? (
+            <button type="button" className="btn-primary" disabled={action === 'save-continue'} onClick={onContinue}>
+              {action === 'save-continue' ? <span className="ui-spinner" /> : null}
+              {action === 'save-continue' ? 'Saving...' : continueLabel}
+            </button>
+          ) : null}
         </div>
       </div>
     </div>

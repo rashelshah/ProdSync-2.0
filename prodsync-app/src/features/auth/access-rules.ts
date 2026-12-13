@@ -1,8 +1,10 @@
+import { canViewBudget } from '@/features/auth/role-capabilities'
 import type { ProjectMember, ProjectUser, User, UserRole } from '@/types'
 
 export type AppRouteId =
   | 'dashboard'
   | 'projects'
+  | 'budget'
   | 'transport'
   | 'camera'
   | 'crew'
@@ -19,6 +21,7 @@ export type AppRouteId =
 export const APP_NAV_ITEMS: { path: string; label: string; icon: string; routeId: AppRouteId; exact?: boolean }[] = [
   { path: '/dashboard', label: 'Dashboard', icon: 'dashboard', routeId: 'dashboard', exact: true },
   { path: '/projects', label: 'Projects', icon: 'workspaces', routeId: 'projects' },
+  { path: '/budget', label: 'Budget', icon: 'account_balance_wallet', routeId: 'budget', exact: true },
   { path: '/transport', label: 'Transport & Logistics', icon: 'local_shipping', routeId: 'transport' },
   { path: '/camera', label: 'Camera & Assets', icon: 'photo_camera', routeId: 'camera' },
   { path: '/crew', label: 'Crew & Wages', icon: 'groups', routeId: 'crew' },
@@ -57,6 +60,8 @@ export function toProjectUser(user: User | null | undefined, member: ProjectMemb
 
 // The server decides which modules a role gets (backend/src/utils/projectRoles.ts); the app only mirrors it.
 export function canAccessRoute(user: ProjectUser | null, routeId: AppRouteId) {
+  // Not a module of its own: the sheet is open to whoever may see the project budget, which the API enforces too.
+  if (routeId === 'budget') return canViewBudget(user)
   return routeId === 'projects' || Boolean(user?.modules.includes(routeId))
 }
 

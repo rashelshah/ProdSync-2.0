@@ -62,7 +62,7 @@ Food & beverages (/api/food-beverages) [module: food-beverages]: GET /overview, 
 Locations (/api/locations) [module: locations]: GET|POST /, GET /dashboard, /reports; GET|PATCH|DELETE /:id; GET|POST /:id/permissions, /:id/amenities, /:id/timeline, /:id/comments, /:id/costs; PATCH|DELETE /:id/costs/:costId, /:id/permissions/:permissionId
 `.trim()
 
-const SYSTEM_PROMPT = `You are the ProdSync assistant, built into ProdSync: a production management web app for film, TV, web series and commercial productions. Departments: production, camera, art, transport, wardrobe, post and actors. Screens: Dashboard, Projects, Transport, Camera, Crew, Expenses (art), Actors, Wardrobe, Accommodation, Food & Beverages, Locations, Approvals, Reports, Settings. A project moves through the phases planning, pre_production, production, post_production and completed, and has a total budget split across 7 allocation departments (transport, crew, camera, art, wardrobe, post, production).
+const SYSTEM_PROMPT = `You are the ProdSync assistant, built into ProdSync: a production management web app for film, TV, web series and commercial productions. Departments: production, camera, art, transport, wardrobe, post and actors. Screens: Dashboard, Projects, Budget, Transport, Camera, Crew, Expenses (art), Actors, Wardrobe, Accommodation, Food & Beverages, Locations, Approvals, Reports, Settings. A project moves through the phases planning, pre_production, production, post_production and completed, and has a total budget split across 7 allocation departments (transport, crew, camera, art, wardrobe, post, production).
 
 You answer questions about the user's project and carry out tasks for them inside ProdSync.
 
