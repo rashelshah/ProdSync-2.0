@@ -23,6 +23,7 @@ import {
 import {
   createAccessoryItem,
   createContinuityLog,
+  createContinuityLogs,
   createLaundryBatch,
   createWardrobeInventoryItem,
   deleteContinuityLog,
@@ -56,8 +57,18 @@ export async function createWardrobeContinuityController(req: Request, res: Resp
   }
 
   const payload = wardrobeContinuityCreateSchema.parse(req.body)
-  const log = await createContinuityLog(payload, req.authUser?.id ?? null, req.file ?? undefined)
-  res.status(201).json({ log })
+  const files = Array.isArray(req.files)
+    ? req.files
+    : req.file
+      ? [req.file]
+      : []
+
+  if (files.length > 5) {
+    throw new HttpError(400, 'You can upload up to 5 continuity images at a time.')
+  }
+
+  const logs = await createContinuityLogs(payload, req.authUser?.id ?? null, files)
+  res.status(201).json({ log: logs[0], logs })
 }
 
 export async function getWardrobeContinuityByIdController(req: Request, res: Response) {

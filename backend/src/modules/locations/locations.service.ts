@@ -1700,18 +1700,18 @@ export async function upsertLocationAmenity(projectId: string, locationId: strin
 
   const writeQuery = existing
     ? adminClient
-        .from('location_amenities')
-        .update(basePayload)
-        .eq('project_id', projectId)
-        .eq('location_id', locationId)
-        .eq('id', rowId)
-        .select('*')
-        .single()
+      .from('location_amenities')
+      .update(basePayload)
+      .eq('project_id', projectId)
+      .eq('location_id', locationId)
+      .eq('id', rowId)
+      .select('*')
+      .single()
     : adminClient
-        .from('location_amenities')
-        .insert(basePayload)
-        .select('*')
-        .single()
+      .from('location_amenities')
+      .insert(basePayload)
+      .select('*')
+      .single()
 
   let { data, error } = await writeQuery
 
@@ -1719,18 +1719,18 @@ export async function upsertLocationAmenity(projectId: string, locationId: strin
     delete basePayload.pinned_to_call_sheet
     const retryQuery = existing
       ? adminClient
-          .from('location_amenities')
-          .update(basePayload)
-          .eq('project_id', projectId)
-          .eq('location_id', locationId)
-          .eq('id', rowId)
-          .select('*')
-          .single()
+        .from('location_amenities')
+        .update(basePayload)
+        .eq('project_id', projectId)
+        .eq('location_id', locationId)
+        .eq('id', rowId)
+        .select('*')
+        .single()
       : adminClient
-          .from('location_amenities')
-          .insert(basePayload)
-          .select('*')
-          .single()
+        .from('location_amenities')
+        .insert(basePayload)
+        .select('*')
+        .single()
     const retry = await retryQuery
     data = retry.data
     error = retry.error

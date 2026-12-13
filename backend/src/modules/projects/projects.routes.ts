@@ -365,9 +365,9 @@ async function buildProjectPayloads(projectIds: string[]) {
   const ownerIds = Array.from(new Set(((projectRows ?? []) as ProjectRow[]).map(row => row.owner_id)))
   const { data: ownerRows, error: ownerError } = ownerIds.length > 0
     ? await adminClient
-        .from('users')
-        .select('id, full_name')
-        .in('id', ownerIds)
+      .from('users')
+      .select('id, full_name')
+      .in('id', ownerIds)
     : { data: [], error: null }
 
   if (ownerError) {
@@ -524,10 +524,10 @@ async function listRelevantJoinRequests(userId: string) {
 
   const { data: pendingManagedRequests, error: pendingManagedRequestsError } = manageableProjectIds.length > 0
     ? await adminClient
-        .from('project_join_requests')
-        .select('id, user_id, project_id, role_requested, status, message, created_at')
-        .in('project_id', manageableProjectIds)
-        .eq('status', 'pending')
+      .from('project_join_requests')
+      .select('id, user_id, project_id, role_requested, status, message, created_at')
+      .in('project_id', manageableProjectIds)
+      .eq('status', 'pending')
     : { data: [], error: null }
 
   if (pendingManagedRequestsError) {
@@ -592,7 +592,7 @@ projectsRouter.get(
   authMiddleware,
   asyncHandler(async (req, res) => {
     const codeOrToken = req.params.codeOrToken ?? ''
-    
+
     const { data: projectRow, error } = await adminClient
       .from('projects')
       .select('id, name, location, status, project_phase, owner_id, start_date, end_date')
@@ -660,7 +660,7 @@ projectsRouter.post(
 
     const projectId = projectRow.id
     const access = await getProjectAccess(projectId, userId)
-    
+
     // Check membership explicitly (though DB unique constraint also prevents it)
     if (access.isMember || access.isOwner) {
       const project = await getProjectPayload(projectId)
@@ -699,7 +699,7 @@ projectsRouter.get(
   asyncHandler(async (req, res) => {
     const projectId = req.params.projectId ?? ''
     const access = await getProjectAccess(projectId, req.authUser?.id ?? '')
-    
+
     if (!access.isMember && !access.isOwner) {
       throw new HttpError(403, 'Access denied.')
     }
@@ -919,12 +919,12 @@ projectsRouter.patch(
     ])
     const project = projectBase
       ? {
-          ...projectBase,
-          progressPercent: progress.progress,
-          spentAmount: progress.spent,
-          isOverBudget: progress.isOverBudget,
-          budgetUSD: progress.budget,
-        }
+        ...projectBase,
+        progressPercent: progress.progress,
+        spentAmount: progress.spent,
+        isOverBudget: progress.isOverBudget,
+        budgetUSD: progress.budget,
+      }
       : null
 
     emitProjectEvent('project_updated', {
@@ -1405,7 +1405,7 @@ projectsRouter.post(
         attempts++
       }
     }
-    
+
     if (!isUnique) {
       throw new HttpError(500, 'Could not generate a unique project code.')
     }
@@ -1603,12 +1603,12 @@ projectsRouter.put(
     ])
     const project = projectBase
       ? {
-          ...projectBase,
-          progressPercent: progress.progress,
-          spentAmount: progress.spent,
-          isOverBudget: progress.isOverBudget,
-          budgetUSD: progress.budget,
-        }
+        ...projectBase,
+        progressPercent: progress.progress,
+        spentAmount: progress.spent,
+        isOverBudget: progress.isOverBudget,
+        budgetUSD: progress.budget,
+      }
       : null
 
     emitProjectEvent('project_updated', {

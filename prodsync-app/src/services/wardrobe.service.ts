@@ -35,14 +35,17 @@ export const wardrobeService = {
     formData.append('characterName', input.characterName)
     if (input.actorName) formData.append('actorName', input.actorName)
     if (input.notes) formData.append('notes', input.notes)
-    formData.append('image', input.image)
+    const files = (input.images && input.images.length > 0 ? input.images : input.image ? [input.image] : []).slice(0, 5)
+    for (const file of files) {
+      formData.append('image', file)
+    }
 
     const response = await apiFetch(`/wardrobe/continuity?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
       body: formData,
     })
-    const payload = await readApiJson<{ log: WardrobeContinuityLog }>(response)
-    return payload.log
+    const payload = await readApiJson<{ log: WardrobeContinuityLog; logs?: WardrobeContinuityLog[] }>(response)
+    return payload.logs?.[0] ?? payload.log
   },
 
   async deleteContinuity(projectId: string, id: string): Promise<void> {

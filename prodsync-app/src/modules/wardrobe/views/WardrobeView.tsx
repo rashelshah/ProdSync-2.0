@@ -70,6 +70,7 @@ const emptyContinuityForm: ContinuityFormState = {
   actorName: '',
   notes: '',
   image: null,
+  images: [],
 }
 
 const emptyInventoryForm: InventoryFormState = {
@@ -446,7 +447,13 @@ export function WardrobeView() {
     if (!continuityForm.characterName.trim()) {
       nextErrors.characterName = 'Character name is required.'
     }
-    if (!continuityForm.image) nextErrors.image = 'Please attach a continuity image.'
+    const files = continuityForm.images.length > 0
+      ? continuityForm.images
+      : continuityForm.image
+        ? [continuityForm.image]
+        : []
+    if (files.length === 0) nextErrors.image = 'Please attach at least one continuity image.'
+    if (files.length > 5) nextErrors.image = 'You can upload up to 5 images at a time.'
 
     if (Object.keys(nextErrors).length > 0) {
       setContinuityFieldErrors(nextErrors)
@@ -461,7 +468,7 @@ export function WardrobeView() {
         characterName: continuityForm.characterName.trim(),
         actorName: continuityForm.actorName.trim() || undefined,
         notes: continuityForm.notes.trim() || undefined,
-        image: continuityForm.image!,
+        images: files,
       })
     } catch {
       // handled in onError without clearing form

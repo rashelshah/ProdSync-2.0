@@ -832,6 +832,25 @@ export async function createContinuityLog(input: WardrobeContinuityCreateInput, 
   return mapContinuityOne(fallback.data as DbRow)
 }
 
+export async function createContinuityLogs(
+  input: WardrobeContinuityCreateInput,
+  userId: string | null,
+  files: Express.Multer.File[],
+) {
+  if (!files || files.length === 0) {
+    throw new HttpError(400, 'At least one continuity image is required.')
+  }
+  if (files.length > 5) {
+    throw new HttpError(400, 'You can upload up to 5 continuity images at a time.')
+  }
+
+  const created: Array<Awaited<ReturnType<typeof createContinuityLog>>> = []
+  for (const file of files) {
+    created.push(await createContinuityLog(input, userId, file))
+  }
+  return created
+}
+
 export async function deleteContinuityLog(projectId: string, id: string) {
   const { data, error } = await adminClient
     .from('continuity_logs')

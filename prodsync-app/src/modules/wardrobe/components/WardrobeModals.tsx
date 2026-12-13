@@ -25,6 +25,7 @@ export interface ContinuityFormState {
   actorName: string
   notes: string
   image: File | null
+  images: File[]
 }
 
 export interface InventoryFormState {
@@ -173,8 +174,15 @@ export function UploadContinuityModal({
         <FormField label="Continuity Photo" required error={fieldErrors.image}>
           <FileUploadDropzone
             file={form.image}
+            files={form.images}
+            multiple
+            maxFiles={5}
             disabled={isSubmitting}
             onValidationError={() => onClearFieldError('image')}
+            onFilesChange={(files) => {
+              onClearFieldError('image')
+              onChange((prev) => ({ ...prev, images: files, image: files[0] ?? null }))
+            }}
             onChange={(file) => {
               onClearFieldError('image')
               onChange((prev) => ({ ...prev, image: file }))

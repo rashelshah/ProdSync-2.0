@@ -442,7 +442,7 @@ export async function queryHotels(query: AccommodationListQuery) {
   const search = (query.search ?? '').trim().toLowerCase()
   const filtered = search
     ? hotels.filter(h =>
-        `${h.hotelName} ${h.city} ${h.address} ${h.contactPerson ?? ''} ${h.contactNumber ?? ''}`.toLowerCase().includes(search))
+      `${h.hotelName} ${h.city} ${h.address} ${h.contactPerson ?? ''} ${h.contactNumber ?? ''}`.toLowerCase().includes(search))
     : hotels
 
   const total = filtered.length
