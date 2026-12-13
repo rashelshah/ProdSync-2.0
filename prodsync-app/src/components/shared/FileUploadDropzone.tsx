@@ -60,13 +60,22 @@ export function FileUploadDropzone({
     const maxBytes = maxSizeMb * 1024 * 1024
     const normalizedType = candidate.type.toLowerCase()
     const isImageExtension = /\.(png|jpe?g|webp|heic|heif)$/i.test(candidate.name)
+    const isVideoExtension = /\.(mp4|mov|webm)$/i.test(candidate.name)
+    const isDocExtension = /\.(pdf|docx?|xlsx?|csv|txt)$/i.test(candidate.name)
+    const allowsPdf = allowedMimeTypes.includes('application/pdf')
+    const allowsVideo = allowedMimeTypes.some((m) => m.startsWith('video/'))
+
+    const extensionAccepted =
+      isImageExtension || (allowsPdf && isDocExtension) || (allowsVideo && isVideoExtension)
 
     if (
       normalizedType &&
       !allowedMimeTypes.includes(normalizedType) &&
-      !isImageExtension
+      !extensionAccepted
     ) {
-      const msg = 'Unsupported file format. Upload a PNG, JPG, WEBP, or HEIC image.'
+      const msg = allowsPdf
+        ? 'Unsupported file format. Upload a PDF, document, or image.'
+        : 'Unsupported file format. Upload a supported image or media file.'
       setLocalError(msg)
       onValidationError?.(msg)
       return

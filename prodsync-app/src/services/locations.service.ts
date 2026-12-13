@@ -297,6 +297,13 @@ function toHotelSuggestion(
   }
 }
 
+function normalizeLocationRecord(record: LocationRecord): LocationRecord {
+  return {
+    ...record,
+    coverPhotoUrl: toAbsoluteApiUrl(record.coverPhotoUrl ?? null),
+  }
+}
+
 function normalizeMediaRecord(record: LocationMediaRecord): LocationMediaRecord {
   return {
     ...record,
@@ -314,12 +321,20 @@ function normalizeDocumentRecord(record: LocationDocumentRecord): LocationDocume
 export const locationsService = {
   async getLocations(projectId: string, filters?: LocationListFilters): Promise<PaginatedLocations> {
     const response = await apiFetch(`/locations?${toQueryString(projectId, filters)}`)
-    return readApiJson<PaginatedLocations>(response)
+    const payload = await readApiJson<PaginatedLocations>(response)
+    return {
+      ...payload,
+      data: (payload.data ?? []).map(normalizeLocationRecord),
+    }
   },
 
   async getLocation(projectId: string, id: string): Promise<LocationDetailRecord> {
     const response = await apiFetch(`/locations/${encodeURIComponent(id)}?${withProjectId(projectId)}`)
-    return readApiJson<LocationDetailRecord>(response)
+    const payload = await readApiJson<LocationDetailRecord>(response)
+    return {
+      ...payload,
+      location: normalizeLocationRecord(payload.location),
+    }
   },
 
   async createLocation(input: CreateLocationInput): Promise<LocationDetailRecord> {
@@ -453,6 +468,40 @@ export const locationsService = {
     })
     const payload = await readApiJson<{ amenity: LocationDetailRecord['amenities'][number] }>(response)
     return payload.amenity
+  },
+
+  async updateAmenity(
+    locationId: string,
+    amenityId: string,
+    input: { projectId: string; pinnedToCallSheet?: boolean },
+  ) {
+    const response = await apiFetch(
+      `/locations/${encodeURIComponent(locationId)}/amenities/${encodeURIComponent(amenityId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      },
+    )
+    const payload = await readApiJson<{ amenity: LocationDetailRecord['amenities'][number] }>(response)
+    return payload.amenity
+  },
+
+  async deleteAmenity(projectId: string, locationId: string, amenityId: string) {
+    const response = await apiFetch(
+      `/locations/${encodeURIComponent(locationId)}/amenities/${encodeURIComponent(amenityId)}?${withProjectId(projectId)}`,
+      {
+        method: 'DELETE',
+      },
+    )
+    await readApiJson<{ ok: boolean }>(response)
+  },
+
+  clearNearbyCaches(projectId: string, location: LocationPoint) {
+    const key = getNearbySearchKey(projectId, location)
+    if (key) {
+      nearbyAmenitiesCache.delete(key)
+      nearbyHotelCache.delete(key)
+    }
   },
 
   async getTimeline(projectId: string, locationId: string): Promise<LocationTimelineRecord[]> {

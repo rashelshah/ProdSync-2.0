@@ -18,7 +18,6 @@ import {
   type DashboardMetricId,
 } from '../dashboardMetrics'
 import { PageHeader } from '@/components/shared/PageHeader'
-import { Surface } from '@/components/shared/Surface'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { useAuthStore } from '@/features/auth/auth.store'
@@ -102,10 +101,11 @@ export function DashboardView() {
         kpis,
         activeProject,
         budgetAllocations,
+        reportDepartments,
         pendingApprovalsCount: pendingApprovals.length,
         locationsDashboard,
       }),
-    [activeProject, budgetAllocations, canSeeBudget, kpis, locationsDashboard, pendingApprovals.length, selectedMetricIds],
+    [activeProject, budgetAllocations, canSeeBudget, kpis, locationsDashboard, pendingApprovals.length, reportDepartments, selectedMetricIds],
   )
 
   const planning = planningQ.data
@@ -187,26 +187,26 @@ export function DashboardView() {
           <TaperedDivider />
         </div>
 
-        <section className="grid gap-6 lg:grid-cols-12">
-          <Surface variant="raised" padding="none" className="lg:col-span-7 overflow-hidden">
-            <div className="border-b border-zinc-200/80 px-5 py-3.5 dark:border-zinc-800">
-              <h2 className="section-title">Planning Progress Tracker</h2>
+        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="relative min-w-0 lg:col-span-7">
+            <div className="border-b border-[color:var(--app-border)] pb-3">
+              <h2 className="text-[15px] font-semibold tracking-tight text-[color:var(--app-text)]">Planning Progress Tracker</h2>
             </div>
-            <div className="divide-y divide-zinc-200/70 px-5 dark:divide-zinc-800/80">
+            <div className="divide-y divide-[color:var(--app-hairline)]">
               {planningSections.map(section => (
                 <div key={section.sectionType} className="flex items-center justify-between py-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="material-symbols-outlined text-[18px] text-orange-500">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="material-symbols-outlined text-[18px] text-[color:var(--app-accent)]">
                       {section.isCompleted ? 'check_circle' : section.isSkipped ? 'remove_circle' : 'radio_button_unchecked'}
                     </span>
-                    <p className="truncate text-[13.5px] font-medium capitalize text-zinc-900 dark:text-white">
+                    <p className="truncate text-[13.5px] font-medium capitalize text-[color:var(--app-text)]">
                       {section.sectionType.replace(/_/g, ' ')}
                     </p>
                   </div>
                   <span
                     className={cn(
                       'text-[11px] font-medium uppercase tracking-[0.12em]',
-                      section.isCompleted ? 'text-orange-500' : 'text-zinc-500 dark:text-zinc-400',
+                      section.isCompleted ? 'text-[color:var(--app-accent-soft-text)]' : 'text-[color:var(--app-muted)]',
                     )}
                   >
                     {section.isCompleted ? 'Completed' : section.isSkipped ? 'Skipped' : 'Upcoming'}
@@ -214,13 +214,14 @@ export function DashboardView() {
                 </div>
               ))}
             </div>
-          </Surface>
+            <TaperedDivider orientation="vertical" className="absolute -right-3 bottom-0 top-0 hidden lg:block" />
+          </div>
 
-          <Surface variant="raised" padding="none" className="lg:col-span-5 overflow-hidden">
-            <div className="border-b border-zinc-200/80 px-5 py-3.5 dark:border-zinc-800">
-              <h2 className="section-title">Recent Activity & Approvals</h2>
+          <div className="min-w-0 lg:col-span-5">
+            <div className="border-b border-[color:var(--app-border)] pb-3">
+              <h2 className="text-[15px] font-semibold tracking-tight text-[color:var(--app-text)]">Recent Activity &amp; Approvals</h2>
             </div>
-            <div className="max-h-[340px] divide-y divide-zinc-200/70 overflow-y-auto px-5 settings-scrollbar dark:divide-zinc-800/80">
+            <div className="max-h-[340px] divide-y divide-[color:var(--app-hairline)] overflow-y-auto settings-scrollbar">
               {pendingApprovals.length === 0 && events.length === 0 ? (
                 <div className="py-8">
                   <EmptyState icon="task_alt" title="Nothing urgent yet" description="Planning activity and pending approvals will appear here." />
@@ -228,20 +229,20 @@ export function DashboardView() {
               ) : (
                 <>
                   {pendingApprovals.map(approval => (
-                    <div key={approval.id} className="py-3 text-[13px] font-medium text-orange-600 dark:text-orange-400">
+                    <div key={approval.id} className="py-3 text-[13px] font-medium text-[color:var(--app-accent-soft-text)]">
                       Pending approval: {approval.type}
                     </div>
                   ))}
                   {events.slice(0, 5).map(event => (
                     <div key={event.id} className="py-3">
-                      <p className="text-[13.5px] font-medium text-zinc-900 dark:text-white">{event.title}</p>
-                      <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{event.description}</p>
+                      <p className="text-[13.5px] font-medium text-[color:var(--app-text)]">{event.title}</p>
+                      <p className="mt-0.5 text-xs text-[color:var(--app-muted)]">{event.description}</p>
                     </div>
                   ))}
                 </>
               )}
             </div>
-          </Surface>
+          </div>
         </section>
       </div>
     )
@@ -255,7 +256,7 @@ export function DashboardView() {
     .slice(0, 2)
 
   return (
-    <div className="page-shell page-shell-narrow pb-safe">
+    <div className="page-shell page-shell-narrow pb-24">
       {/* Mobile */}
       <div className="block md:hidden">
         <MissionControlMobile
@@ -301,7 +302,7 @@ export function DashboardView() {
         <DashboardKpiStrip metrics={renderedMetrics} />
 
         <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-7">
+          <div className="relative min-w-0 lg:col-span-7">
             <DepartmentBudgetChart
               activeProject={activeProject}
               budgetAllocations={budgetAllocations}
@@ -310,9 +311,10 @@ export function DashboardView() {
               locationsDashboard={locationsDashboard}
               onConfigureBudget={() => navigate('/settings?tab=budget')}
             />
+            <TaperedDivider orientation="vertical" className="absolute -right-3 bottom-0 top-0 hidden lg:block" />
           </div>
 
-          <div className="lg:col-span-5">
+          <div className="min-w-0 lg:col-span-5">
             <LiveSignalsFeed
               alerts={alerts}
               events={events}

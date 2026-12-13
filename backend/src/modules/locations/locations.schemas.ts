@@ -13,7 +13,7 @@ const permissionTypeValues = [
   'custom',
 ] as const
 const permissionStatusValues = ['pending', 'submitted', 'approved', 'rejected', 'expired'] as const
-const amenityTypeValues = ['hospital', 'police_station', 'petrol_bunk'] as const
+const amenityTypeValues = ['hospital', 'police_station', 'petrol_bunk', 'hotel'] as const
 const timelineEventValues = [
   'location_created',
   'recce_completed',
@@ -117,6 +117,11 @@ export const updateLocationSchema = z.object({
   riskLevel: z.enum(riskLevelValues).optional(),
   status: z.enum(statusValues).optional(),
   notes: optionalText(2_000),
+  coverMediaId: z.preprocess(
+    value => typeof value === 'string' ? value.trim() || null : value === null ? null : undefined,
+    z.string().uuid().nullable().optional(),
+  ),
+  coverPhotoUrl: nullableText(1_000).optional(),
 }).refine(input => {
   if (!input.shootStartDate || !input.shootEndDate) return true
   return input.shootEndDate >= input.shootStartDate
@@ -134,6 +139,7 @@ const locationPermissionBaseSchema = z.object({
   status: z.enum(permissionStatusValues).default('pending'),
   issueDate: optionalIsoDateSchema,
   expiryDate: optionalIsoDateSchema,
+  feeAmount: optionalNumber(0),
   notes: optionalText(2_000),
 })
 
@@ -169,6 +175,7 @@ export const updateLocationPermissionSchema = locationPermissionBaseSchema.parti
 
 export const upsertLocationAmenitySchema = z.object({
   projectId: z.string().uuid(),
+  id: z.string().uuid().optional(),
   amenityType: z.enum(amenityTypeValues),
   name: nullableText(160),
   address: nullableText(500),
@@ -177,7 +184,13 @@ export const upsertLocationAmenitySchema = z.object({
   latitude: optionalNumber(-90, 90),
   longitude: optionalNumber(-180, 180),
   mapLink: nullableText(500),
+  pinnedToCallSheet: optionalBoolean().optional(),
   source: z.enum(['manual', 'mapbox']).default('manual'),
+})
+
+export const updateLocationAmenitySchema = z.object({
+  projectId: z.string().uuid(),
+  pinnedToCallSheet: z.boolean().optional(),
 })
 
 export const createLocationTimelineSchema = z.object({

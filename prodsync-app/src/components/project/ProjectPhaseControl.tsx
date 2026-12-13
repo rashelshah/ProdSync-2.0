@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AppSelect } from '@/components/shared/AppSelect'
 import { invalidateProjectData } from '@/context/project-sync'
 import { toProjectUser } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
@@ -57,33 +58,28 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
           <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">
             Phase
           </span>
-          <select
+          <AppSelect
             value={project.projectPhase}
-            onChange={event => handlePhaseChange(event.target.value as ProjectPhase)}
+            onChange={(value) => handlePhaseChange(value as ProjectPhase)}
             disabled={!canManagePhase || updatePhaseMutation.isPending}
-            className="h-8 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-900 outline-none transition-colors focus:border-orange-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white"
-            aria-label="Project phase"
-          >
-            {PROJECT_PHASE_OPTIONS.map(option => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
+            size="sm"
+            className="min-w-[148px]"
+            ariaLabel="Project phase"
+            options={PROJECT_PHASE_OPTIONS}
+          />
         </div>
       ) : (
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-900/70">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">Current Phase</p>
-            <select
+            <AppSelect
               value={project.projectPhase}
-              onChange={event => handlePhaseChange(event.target.value as ProjectPhase)}
+              onChange={(value) => handlePhaseChange(value as ProjectPhase)}
               disabled={!canManagePhase || updatePhaseMutation.isPending}
-              className="h-9 min-w-[190px] rounded-lg border border-zinc-200 bg-white px-3 text-[13.5px] font-medium text-zinc-900 outline-none transition-colors focus:border-orange-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white"
-              aria-label="Project phase"
-            >
-              {PROJECT_PHASE_OPTIONS.map(option => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
+              className="min-w-[190px]"
+              ariaLabel="Project phase"
+              options={PROJECT_PHASE_OPTIONS}
+            />
           </div>
           {!canManagePhase && (
             <p className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">Phase changes are limited to Executive Producers.</p>

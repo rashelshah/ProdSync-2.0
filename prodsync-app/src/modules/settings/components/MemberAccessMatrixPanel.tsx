@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { Check, Copy, Eye, Lock, RotateCcw, Trash2 } from 'lucide-react'
+import { AppSelect } from '@/components/shared/AppSelect'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import {
   ACCESS_LEVEL_OPTIONS,
@@ -221,19 +222,14 @@ export function MemberAccessMatrixPanel({
           </p>
         </div>
 
-        <select
+        <AppSelect
           value={draftRole}
-          onChange={e => handleRoleChange(e.target.value as ProjectRequestedRole)}
+          onChange={(value) => handleRoleChange(value as ProjectRequestedRole)}
           disabled={isRoleLocked || isSaving || isRemoving}
-          aria-label="Assigned project role"
-          className="h-9 min-w-[210px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-[13px] font-medium text-zinc-900 outline-none transition-colors focus:border-orange-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white"
-        >
-          {selectableRoles.map(role => (
-            <option key={role} value={role}>
-              {role}
-            </option>
-          ))}
-        </select>
+          ariaLabel="Assigned project role"
+          className="min-w-[210px]"
+          options={selectableRoles.map(role => ({ value: role, label: role }))}
+        />
       </div>
 
       <TaperedDivider className="my-4" />

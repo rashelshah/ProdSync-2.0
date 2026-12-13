@@ -102,6 +102,37 @@ export interface ProjectBudgetAllocation {
   createdAt: string
 }
 
+export type ProjectBudgetHistoryEventType =
+  | 'total_budget_updated'
+  | 'dept_allocation_updated'
+  | 'expense_logged'
+  | 'expense_approved'
+  | 'expense_removed'
+
+export interface ProjectBudgetHistoryItem {
+  id: string
+  projectId: string
+  eventType: ProjectBudgetHistoryEventType
+  department: string | null
+  previousAmount: number
+  newAmount: number
+  deltaAmount: number
+  currency: string
+  reason: string | null
+  changedBy: string | null
+  changedByName: string
+  changedByRole: string | null
+  createdAt: string
+}
+
+export interface PaginatedBudgetHistory {
+  items: ProjectBudgetHistoryItem[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+}
+
 export interface PaginationMeta {
   page: number
   pageSize: number

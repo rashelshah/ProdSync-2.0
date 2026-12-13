@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   Building2,
@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Copy,
   Edit3,
-  MoreVertical,
   Phone,
   Plus,
   Search,
@@ -17,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { EmptyState } from '@/components/system/SystemStates'
+import { ActionMenu } from '@/components/shared/ActionMenu'
 import {
   CANVAS_ROW,
   CANVAS_SUBROW,
@@ -89,33 +89,13 @@ export function RoomAllocationsTab({
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | BookingStatus>('all')
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const [copiedRooming, setCopiedRooming] = useState(false)
-  const menuContainerRef = useRef<HTMLDivElement | null>(null)
 
   const today = todayIsoDate()
   const hotelMap = useMemo(
     () => new Map(hotels.map((h) => [h.hotelName.toLowerCase(), h])),
     [hotels],
   )
-
-  useEffect(() => {
-    if (!openMenuId) return undefined
-    const handlePointer = (event: MouseEvent) => {
-      if (!menuContainerRef.current?.contains(event.target as Node)) {
-        setOpenMenuId(null)
-      }
-    }
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenMenuId(null)
-    }
-    document.addEventListener('mousedown', handlePointer)
-    document.addEventListener('keydown', handleEscape)
-    return () => {
-      document.removeEventListener('mousedown', handlePointer)
-      document.removeEventListener('keydown', handleEscape)
-    }
-  }, [openMenuId])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -391,36 +371,21 @@ export function RoomAllocationsTab({
                         directoryHotel={directoryHotel}
                         effectiveRate={effectiveRate}
                         stayNights={stayNights}
-                        openMenuId={openMenuId}
-                        menuContainerRef={menuContainerRef}
                         onToggleExpand={() =>
                           setExpandedId((curr) => (curr === row.id ? null : row.id))
                         }
-                        onToggleMenu={() =>
-                          setOpenMenuId((curr) => (curr === row.id ? null : row.id))
-                        }
                         renderPrimaryStateCta={() => renderPrimaryStateCta(row)}
-                        onEdit={() => {
-                          setOpenMenuId(null)
-                          onEdit(row)
-                        }}
-                        onExtend={() => {
-                          setOpenMenuId(null)
-                          onExtend(row)
-                        }}
-                        onDelete={() => {
-                          setOpenMenuId(null)
-                          onDelete(row)
-                        }}
-                        onDispatchVehicle={() => {
-                          setOpenMenuId(null)
+                        onEdit={() => onEdit(row)}
+                        onExtend={() => onExtend(row)}
+                        onDelete={() => onDelete(row)}
+                        onDispatchVehicle={() =>
                           onDispatchVehicle({
                             allocationId: row.id,
                             personName: row.personName,
                             hotelName: row.hotelName,
                             pickupLocation: directoryHotel?.address || row.hotelName,
                           })
-                        }}
+                        }
                       />
                     )
                   })}
@@ -573,10 +538,7 @@ function RoomRowGroup({
   directoryHotel,
   effectiveRate,
   stayNights,
-  openMenuId,
-  menuContainerRef,
   onToggleExpand,
-  onToggleMenu,
   renderPrimaryStateCta,
   onEdit,
   onExtend,
@@ -590,18 +552,13 @@ function RoomRowGroup({
   directoryHotel: AccommodationHotel | undefined
   effectiveRate: number
   stayNights: number
-  openMenuId: string | null
-  menuContainerRef: React.RefObject<HTMLDivElement | null>
   onToggleExpand: () => void
-  onToggleMenu: () => void
   renderPrimaryStateCta: () => React.ReactNode
   onEdit: () => void
   onExtend: () => void
   onDelete: () => void
   onDispatchVehicle: () => void
 }) {
-  const menuOpen = openMenuId === row.id
-
   return (
     <>
       <tr onClick={onToggleExpand} className={cn(CANVAS_ROW, 'cursor-pointer')}>
@@ -681,55 +638,37 @@ function RoomRowGroup({
           <div className="inline-flex items-center justify-end gap-1.5">
             {renderPrimaryStateCta()}
 
-            <div className="relative" ref={menuOpen ? menuContainerRef : undefined}>
-              <button
-                type="button"
-                onClick={onToggleMenu}
-                aria-label={`More actions for ${row.personName}`}
-                aria-expanded={menuOpen}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[color:var(--app-border)] text-[color:var(--app-muted)] transition-colors hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)]"
-              >
-                <MoreVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
-              </button>
-
-              {menuOpen ? (
-                <div className="absolute right-0 top-[calc(100%+4px)] z-30 w-44 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] p-1 shadow-xl">
-                  <button
-                    type="button"
-                    onClick={onExtend}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium text-[color:var(--app-text)] transition-colors hover:bg-[color:var(--app-surface-hover)]"
-                  >
-                    <CalendarClock className="h-3.5 w-3.5 text-[color:var(--app-muted)]" />
-                    <span>Extend Stay</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onDispatchVehicle}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium text-[color:var(--app-text)] transition-colors hover:bg-[color:var(--app-surface-hover)]"
-                  >
-                    <Car className="h-3.5 w-3.5 text-[color:var(--app-muted)]" />
-                    <span>Dispatch Vehicle</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onEdit}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium text-[color:var(--app-text)] transition-colors hover:bg-[color:var(--app-surface-hover)]"
-                  >
-                    <Edit3 className="h-3.5 w-3.5 text-[color:var(--app-muted)]" />
-                    <span>Edit Details</span>
-                  </button>
-                  <div className="my-1 border-t border-[color:var(--app-hairline)]" />
-                  <button
-                    type="button"
-                    onClick={onDelete}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium text-red-500 transition-colors hover:bg-red-500/10"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete Stay</span>
-                  </button>
-                </div>
-              ) : null}
-            </div>
+            <ActionMenu
+              triggerLabel={`More actions for ${row.personName}`}
+              items={[
+                {
+                  id: 'extend',
+                  label: 'Extend Stay',
+                  icon: <CalendarClock className="h-3.5 w-3.5" strokeWidth={1.75} />,
+                  onSelect: onExtend,
+                },
+                {
+                  id: 'dispatch',
+                  label: 'Dispatch Vehicle',
+                  icon: <Car className="h-3.5 w-3.5" strokeWidth={1.75} />,
+                  onSelect: onDispatchVehicle,
+                },
+                {
+                  id: 'edit',
+                  label: 'Edit Details',
+                  icon: <Edit3 className="h-3.5 w-3.5" strokeWidth={1.75} />,
+                  onSelect: onEdit,
+                },
+                {
+                  id: 'delete',
+                  label: 'Delete Stay',
+                  icon: <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />,
+                  onSelect: onDelete,
+                  destructive: true,
+                  dividerBefore: true,
+                },
+              ]}
+            />
           </div>
         </td>
       </tr>

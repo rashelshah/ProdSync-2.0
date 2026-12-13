@@ -6,7 +6,6 @@ export type LocationsSectionId =
   | 'permissions'
   | 'amenities'
   | 'documents'
-  | 'timeline'
 
 export interface LocationsSectionConfig {
   id: LocationsSectionId
@@ -58,14 +57,6 @@ export const LOCATIONS_SECTION_CONFIG: LocationsSectionConfig[] = [
     path: '/locations/documents',
     icon: 'folder_open',
     description: 'NOCs, owner agreements, permissions, and location files.',
-  },
-  {
-    id: 'timeline',
-    label: 'Timeline',
-    mobileLabel: 'Timeline',
-    path: '/locations/timeline',
-    icon: 'timeline',
-    description: 'Audit-safe milestone history and custom events.',
   },
 ]
 

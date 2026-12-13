@@ -6,6 +6,7 @@ import { authMiddleware } from '../../middleware/auth.middleware'
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
 import { emitProjectEvent, revokeProjectRealtime } from '../../realtime/socket'
 import { BUDGET_ALLOCATION_DEPARTMENTS, listBudgetAllocations, saveBudgetAllocations } from '../../services/budgetAllocation.service'
+import { listBudgetHistory, recordBudgetHistory } from '../../services/budgetHistory.service'
 import { canManageProjectWorkflow, listProjectPhaseHistory, recordProjectPhaseChange } from '../../services/projectPhase.service'
 import { calculateProjectProgress } from '../../services/projectFinance.service'
 import { getProjectAccess } from '../../services/project-access.service'
@@ -68,6 +69,8 @@ const createProjectSchema = z.object({
 
 const updateProjectSchema = createProjectSchema.extend({
   activeCrew: z.coerce.number().int().min(0).max(100_000).optional(),
+  reason: z.string().trim().max(500).optional(),
+  budgetReason: z.string().trim().max(500).optional(),
 })
 
 const updateProjectPhaseSchema = z.object({
@@ -100,6 +103,7 @@ const budgetAllocationEntrySchema = z.object({
 
 const budgetAllocationPayloadSchema = z.object({
   allocations: z.array(budgetAllocationEntrySchema).max(BUDGET_ALLOCATION_DEPARTMENTS.length),
+  reason: z.string().trim().max(500).optional(),
 })
 
 const createJoinRequestSchema = z.object({
@@ -1003,7 +1007,31 @@ projectsRouter.post(
     }
 
     const payload = budgetAllocationPayloadSchema.parse(req.body)
+    const previousAllocations = await listBudgetAllocations(projectId)
+    const previousMap = new Map(previousAllocations.map(item => [item.department, item]))
     const result = await saveBudgetAllocations(projectId, payload.allocations)
+
+    await Promise.all(
+      result.allocations
+        .filter(item => {
+          const prev = previousMap.get(item.department)
+          return !prev || Math.abs(prev.allocatedAmount - item.allocatedAmount) > 0.01
+        })
+        .map(item => {
+          const prevAmount = previousMap.get(item.department)?.allocatedAmount ?? 0
+          return recordBudgetHistory({
+            projectId,
+            eventType: 'dept_allocation_updated',
+            department: item.department,
+            previousAmount: prevAmount,
+            newAmount: item.allocatedAmount,
+            reason: payload.reason ?? null,
+            changedBy: userId,
+            changedByName: req.authUser?.fullName ?? req.authUser?.email ?? null,
+            changedByRole: access.projectRole,
+          })
+        }),
+    )
 
     emitProjectEvent('project_updated', {
       projectId,
@@ -1013,6 +1041,30 @@ projectsRouter.post(
     })
 
     res.json(result)
+  }),
+)
+
+projectsRouter.get(
+  '/:projectId/budget-history',
+  authMiddleware,
+  projectAccessMiddleware,
+  requireBudgetAccess,
+  asyncHandler(async (req, res) => {
+    const projectId = String(req.params.projectId ?? '')
+    const page = Number(req.query.page ?? 1) || 1
+    const pageSize = Number(req.query.pageSize ?? 5) || 5
+    const eventType = typeof req.query.eventType === 'string' ? req.query.eventType : undefined
+    const department = typeof req.query.department === 'string' ? req.query.department : undefined
+
+    const history = await listBudgetHistory({
+      projectId,
+      page,
+      pageSize,
+      eventType,
+      department,
+    })
+
+    res.json(history)
   }),
 )
 
@@ -1514,6 +1566,24 @@ projectsRouter.put(
         changedByName: req.authUser?.fullName ?? req.authUser?.email ?? null,
         source: 'settings',
       })
+    }
+
+    if (currentProject && roleSeesBudget(access.projectRole)) {
+      const previousBudget = Number(currentProject.budgetUSD ?? 0)
+      const nextBudget = Number(payload.budgetUSD ?? 0)
+      if (Math.abs(previousBudget - nextBudget) > 0.01) {
+        await recordBudgetHistory({
+          projectId,
+          eventType: 'total_budget_updated',
+          previousAmount: previousBudget,
+          newAmount: nextBudget,
+          currency: payload.currency,
+          reason: payload.budgetReason ?? payload.reason ?? null,
+          changedBy: userId,
+          changedByName: req.authUser?.fullName ?? req.authUser?.email ?? null,
+          changedByRole: access.projectRole,
+        })
+      }
     }
 
     const [projectBase, progress] = await Promise.all([

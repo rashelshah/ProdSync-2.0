@@ -1,13 +1,13 @@
 import { useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Check, Download, Loader2, Printer } from 'lucide-react'
 import { AppModal, FormField } from '@/components/shared/AppModal'
+import { AppSelect } from '@/components/shared/AppSelect'
 import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
 import {
   FORM_BTN_DANGER,
   FORM_BTN_PRIMARY,
   FORM_BTN_SECONDARY,
   FORM_INPUT_CLASS,
-  FORM_SELECT_CLASS,
   FORM_TEXTAREA_CLASS,
 } from '@/components/shared/formClasses'
 import type { ProjectCurrency } from '@/types'
@@ -180,30 +180,20 @@ function QuickForecastModalInner({
             />
           </FormField>
           <FormField label="Department" required>
-            <select
+            <AppSelect
               value={department}
-              onChange={(e) => setDepartment(e.target.value)}
-              className={FORM_SELECT_CLASS}
-            >
-              {DEPARTMENT_OPTIONS.map((dept) => (
-                <option key={dept} value={dept}>
-                  {labelize(dept)}
-                </option>
-              ))}
-            </select>
+              onChange={setDepartment}
+              ariaLabel="Department"
+              options={DEPARTMENT_OPTIONS.map((dept) => ({ value: dept, label: labelize(dept) }))}
+            />
           </FormField>
           <FormField label="Meal Window">
-            <select
+            <AppSelect
               value={mealWindow}
-              onChange={(e) => setMealWindow(e.target.value as ExtendedMealWindow)}
-              className={FORM_SELECT_CLASS}
-            >
-              {MEAL_WINDOW_OPTIONS.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.label}
-                </option>
-              ))}
-            </select>
+              onChange={(value) => setMealWindow(value as ExtendedMealWindow)}
+              ariaLabel="Meal Window"
+              options={MEAL_WINDOW_OPTIONS.map((w) => ({ value: w.id, label: w.label }))}
+            />
           </FormField>
           <FormField label="Expected Headcount" required>
             <input
@@ -308,18 +298,19 @@ function QuickForecastModalInner({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {vendors.length > 0 ? (
             <FormField label="Pick Saved Caterer (Optional)" className="sm:col-span-2">
-              <select
-                defaultValue=""
-                onChange={(e) => handleSelectVendor(e.target.value)}
-                className={FORM_SELECT_CLASS}
-              >
-                <option value="">Select saved vendor to auto-fill contact...</option>
-                {vendors.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} {v.phone ? `(${v.phone})` : ''}
-                  </option>
-                ))}
-              </select>
+              <AppSelect
+                value={vendors.find((v) => v.name === vendorName)?.id ?? ''}
+                onChange={handleSelectVendor}
+                ariaLabel="Pick Saved Caterer"
+                placeholder="Select saved vendor to auto-fill contact..."
+                options={[
+                  { value: '', label: 'Select saved vendor to auto-fill contact...' },
+                  ...vendors.map((v) => ({
+                    value: v.id,
+                    label: `${v.name}${v.phone ? ` (${v.phone})` : ''}`,
+                  })),
+                ]}
+              />
             </FormField>
           ) : null}
 
@@ -516,19 +507,18 @@ function LogMealServedModalInner({
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField label="Link Forecast (Auto-fills fields)" className="sm:col-span-2">
-            <select
+            <AppSelect
               value={forecastId}
-              onChange={(e) => handleSelectForecast(e.target.value)}
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="">Manual entry (no linked forecast)</option>
-              {forecasts.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {formatDate(f.forecastDate)} · {labelize(f.department)} ·{' '}
-                  {f.expectedCrewCount ?? f.mealCount} plates
-                </option>
-              ))}
-            </select>
+              onChange={handleSelectForecast}
+              ariaLabel="Link Forecast"
+              options={[
+                { value: '', label: 'Manual entry (no linked forecast)' },
+                ...forecasts.map((f) => ({
+                  value: f.id,
+                  label: `${formatDate(f.forecastDate)} · ${labelize(f.department)} · ${f.expectedCrewCount ?? f.mealCount} plates`,
+                })),
+              ]}
+            />
           </FormField>
 
           <FormField label="Meal Date" required>
@@ -540,44 +530,34 @@ function LogMealServedModalInner({
             />
           </FormField>
           <FormField label="Department" required>
-            <select
+            <AppSelect
               value={department}
-              onChange={(e) => setDepartment(e.target.value)}
-              className={FORM_SELECT_CLASS}
-            >
-              {DEPARTMENT_OPTIONS.map((dept) => (
-                <option key={dept} value={dept}>
-                  {labelize(dept)}
-                </option>
-              ))}
-            </select>
+              onChange={setDepartment}
+              ariaLabel="Department"
+              options={DEPARTMENT_OPTIONS.map((dept) => ({ value: dept, label: labelize(dept) }))}
+            />
           </FormField>
           <FormField label="Meal Window" required>
-            <select
+            <AppSelect
               value={mealWindow}
-              onChange={(e) => setMealWindow(e.target.value as ExtendedMealWindow)}
-              className={FORM_SELECT_CLASS}
-            >
-              {MEAL_WINDOW_OPTIONS.filter((w) => w.id !== 'all').map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.label}
-                </option>
-              ))}
-            </select>
+              onChange={(value) => setMealWindow(value as ExtendedMealWindow)}
+              ariaLabel="Meal Window"
+              options={MEAL_WINDOW_OPTIONS.filter((w) => w.id !== 'all').map((w) => ({
+                value: w.id,
+                label: w.label,
+              }))}
+            />
           </FormField>
           <FormField label="Saved Caterer (Auto-fills rates)">
-            <select
+            <AppSelect
               value={vendorId}
-              onChange={(e) => handleSelectVendor(e.target.value)}
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="">Select saved caterer...</option>
-              {vendors.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
+              onChange={handleSelectVendor}
+              ariaLabel="Saved Caterer"
+              options={[
+                { value: '', label: 'Select saved caterer...' },
+                ...vendors.map((v) => ({ value: v.id, label: v.name })),
+              ]}
+            />
           </FormField>
         </div>
 
@@ -1029,16 +1009,17 @@ function FoodInvoiceModalInner({
             />
           </FormField>
           <FormField label="Workflow Status">
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as FoodBeverageInvoiceInput['status'])}
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="draft">Draft</option>
-              <option value="submitted">Pending Approval</option>
-              <option value="approved">Approved</option>
-              <option value="paid">Paid</option>
-            </select>
+            <AppSelect
+              value={status ?? 'submitted'}
+              onChange={(value) => setStatus(value as FoodBeverageInvoiceInput['status'])}
+              ariaLabel="Workflow Status"
+              options={[
+                { value: 'draft', label: 'Draft' },
+                { value: 'submitted', label: 'Pending Approval' },
+                { value: 'approved', label: 'Approved' },
+                { value: 'paid', label: 'Paid' },
+              ]}
+            />
           </FormField>
           <FormField label="Vendor Name">
             <input
@@ -1049,17 +1030,12 @@ function FoodInvoiceModalInner({
             />
           </FormField>
           <FormField label="Department">
-            <select
+            <AppSelect
               value={department}
-              onChange={(e) => setDepartment(e.target.value)}
-              className={FORM_SELECT_CLASS}
-            >
-              {DEPARTMENT_OPTIONS.map((d) => (
-                <option key={d} value={d}>
-                  {labelize(d)}
-                </option>
-              ))}
-            </select>
+              onChange={setDepartment}
+              ariaLabel="Department"
+              options={DEPARTMENT_OPTIONS.map((d) => ({ value: d, label: labelize(d) }))}
+            />
           </FormField>
         </div>
 

@@ -2,6 +2,7 @@ import { Router, type Request } from 'express'
 import { adminClient } from '../../config/supabaseClient'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { resolveBattaApprovalDecision } from '../../services/batta.service'
+import { recordBudgetHistory } from '../../services/budgetHistory.service'
 import { resolveTransportApprovalDecision } from '../../services/transportApproval.service'
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
 import { HttpError } from '../../utils/httpError'
@@ -599,6 +600,21 @@ requestsRouter.post('/:projectId/:requestId/approve', authMiddleware, projectAcc
       reason: null,
       metadata,
     })
+
+    const approvalAmount = Number(approval.amount ?? 0)
+    if (approvalAmount > 0 && (!isCameraApproval(approval) || workflowStatus(approval) === 'pending_producer')) {
+      await recordBudgetHistory({
+        projectId,
+        eventType: 'expense_approved',
+        department: approval.department || 'production',
+        previousAmount: 0,
+        newAmount: approvalAmount,
+        deltaAmount: approvalAmount,
+        reason: approval.request_title || 'Approved expenditure',
+        changedBy: reviewerId ?? null,
+        changedByRole: req.projectAccess?.projectRole ?? null,
+      })
+    }
 
     console.log('[requests][approve] db result', { projectId, requestId })
     res.json({ ok: true })

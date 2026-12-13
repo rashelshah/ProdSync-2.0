@@ -1,12 +1,12 @@
 import { Loader2 } from 'lucide-react'
 import { ActorAutocomplete, type AutocompleteSuggestion } from '@/components/shared/ActorAutocomplete'
 import { AppModal, FormField } from '@/components/shared/AppModal'
+import { AppSelect } from '@/components/shared/AppSelect'
 import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
 import {
   FORM_BTN_PRIMARY,
   FORM_BTN_SECONDARY,
   FORM_INPUT_CLASS,
-  FORM_SELECT_CLASS,
   FORM_TEXTAREA_CLASS,
 } from '@/components/shared/formClasses'
 import type {
@@ -269,19 +269,20 @@ export function AddCostumeModal({
           </FormField>
 
           <FormField label="Status" required>
-            <select
+            <AppSelect
               value={form.status}
               disabled={isSubmitting}
-              onChange={(e) =>
-                onChange((prev) => ({ ...prev, status: e.target.value as WardrobeInventoryStatus }))
+              ariaLabel="Costume status"
+              onChange={(value) =>
+                onChange((prev) => ({ ...prev, status: value as WardrobeInventoryStatus }))
               }
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="in_storage">In Storage (Ready)</option>
-              <option value="on_set">On Set (In Use)</option>
-              <option value="in_laundry">In Laundry</option>
-              <option value="missing">Missing</option>
-            </select>
+              options={[
+                { value: 'in_storage', label: 'In Storage (Ready)' },
+                { value: 'on_set', label: 'On Set (In Use)' },
+                { value: 'in_laundry', label: 'In Laundry' },
+                { value: 'missing', label: 'Missing' },
+              ]}
+            />
           </FormField>
         </div>
 
@@ -378,19 +379,20 @@ export function EditCostumeModal({
         <div className="space-y-4">
           <ModalErrorBanner message={errorMessage} />
           <FormField label="Status" required>
-            <select
+            <AppSelect
               value={target.status}
               disabled={isSubmitting}
-              onChange={(e) =>
-                onChange({ ...target, status: e.target.value as WardrobeInventoryStatus })
+              ariaLabel="Costume status"
+              onChange={(value) =>
+                onChange({ ...target, status: value as WardrobeInventoryStatus })
               }
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="in_storage">In Storage (Ready)</option>
-              <option value="on_set">On Set (In Use)</option>
-              <option value="in_laundry">In Laundry</option>
-              <option value="missing">Missing</option>
-            </select>
+              options={[
+                { value: 'in_storage', label: 'In Storage (Ready)' },
+                { value: 'on_set', label: 'On Set (In Use)' },
+                { value: 'in_laundry', label: 'In Laundry' },
+                { value: 'missing', label: 'Missing' },
+              ]}
+            />
           </FormField>
 
           <FormField label="Last Used Scene">
@@ -491,19 +493,20 @@ export function CreateLaundryBatchModal({
           </FormField>
 
           <FormField label="Initial Status" required>
-            <select
+            <AppSelect
               value={form.status}
               disabled={isSubmitting}
-              onChange={(e) =>
-                onChange((prev) => ({ ...prev, status: e.target.value as WardrobeLaundryStatus }))
+              ariaLabel="Initial laundry status"
+              onChange={(value) =>
+                onChange((prev) => ({ ...prev, status: value as WardrobeLaundryStatus }))
               }
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="sent">Sent</option>
-              <option value="in_cleaning">In Cleaning</option>
-              <option value="returned">Returned</option>
-              <option value="delayed">Delayed</option>
-            </select>
+              options={[
+                { value: 'sent', label: 'Sent' },
+                { value: 'in_cleaning', label: 'In Cleaning' },
+                { value: 'returned', label: 'Returned' },
+                { value: 'delayed', label: 'Delayed' },
+              ]}
+            />
           </FormField>
         </div>
 
@@ -587,19 +590,20 @@ export function EditLaundryBatchModal({
         <div className="space-y-4">
           <ModalErrorBanner message={errorMessage} />
           <FormField label="Batch Status" required>
-            <select
+            <AppSelect
               value={target.status}
               disabled={isSubmitting}
-              onChange={(e) =>
-                onChange({ ...target, status: e.target.value as WardrobeLaundryStatus })
+              ariaLabel="Batch status"
+              onChange={(value) =>
+                onChange({ ...target, status: value as WardrobeLaundryStatus })
               }
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="sent">Sent</option>
-              <option value="in_cleaning">In Cleaning</option>
-              <option value="returned">Returned</option>
-              <option value="delayed">Delayed</option>
-            </select>
+              options={[
+                { value: 'sent', label: 'Sent' },
+                { value: 'in_cleaning', label: 'In Cleaning' },
+                { value: 'returned', label: 'Returned' },
+                { value: 'delayed', label: 'Delayed' },
+              ]}
+            />
           </FormField>
 
           <FormField label="Actual Return Date">
@@ -688,20 +692,21 @@ export function CreateAccessoryModal({
           </FormField>
 
           <FormField label="Category" required>
-            <select
+            <AppSelect
               value={form.category}
               disabled={isSubmitting}
-              onChange={(e) =>
+              ariaLabel="Accessory category"
+              onChange={(value) =>
                 onChange((prev) => ({
                   ...prev,
-                  category: e.target.value as WardrobeAccessoryCategory,
+                  category: value as WardrobeAccessoryCategory,
                 }))
               }
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="jewellery">Jewellery</option>
-              <option value="accessory">Accessory</option>
-            </select>
+              options={[
+                { value: 'jewellery', label: 'Jewellery' },
+                { value: 'accessory', label: 'Accessory' },
+              ]}
+            />
           </FormField>
         </div>
 
@@ -717,19 +722,20 @@ export function CreateAccessoryModal({
           </FormField>
 
           <FormField label="Custody Status" required>
-            <select
+            <AppSelect
               value={form.status}
               disabled={isSubmitting}
-              onChange={(e) =>
-                onChange((prev) => ({ ...prev, status: e.target.value as WardrobeAccessoryStatus }))
+              ariaLabel="Custody status"
+              onChange={(value) =>
+                onChange((prev) => ({ ...prev, status: value as WardrobeAccessoryStatus }))
               }
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="in_safe">In Safe</option>
-              <option value="on_set">Checked Out to Set</option>
-              <option value="in_use">In Use</option>
-              <option value="missing">Missing</option>
-            </select>
+              options={[
+                { value: 'in_safe', label: 'In Safe' },
+                { value: 'on_set', label: 'Checked Out to Set' },
+                { value: 'in_use', label: 'In Use' },
+                { value: 'missing', label: 'Missing' },
+              ]}
+            />
           </FormField>
         </div>
       </div>
@@ -788,19 +794,20 @@ export function EditAccessoryModal({
         <div className="space-y-4">
           <ModalErrorBanner message={errorMessage} />
           <FormField label="Custody Status" required>
-            <select
+            <AppSelect
               value={target.status}
               disabled={isSubmitting}
-              onChange={(e) =>
-                onChange({ ...target, status: e.target.value as WardrobeAccessoryStatus })
+              ariaLabel="Custody status"
+              onChange={(value) =>
+                onChange({ ...target, status: value as WardrobeAccessoryStatus })
               }
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="in_safe">In Safe</option>
-              <option value="on_set">Checked Out to Set</option>
-              <option value="in_use">In Use</option>
-              <option value="missing">Missing</option>
-            </select>
+              options={[
+                { value: 'in_safe', label: 'In Safe' },
+                { value: 'on_set', label: 'Checked Out to Set' },
+                { value: 'in_use', label: 'In Use' },
+                { value: 'missing', label: 'Missing' },
+              ]}
+            />
           </FormField>
 
           <FormField label="Assigned Character">

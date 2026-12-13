@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { ArrowUpRight, FileSpreadsheet, Plus, Settings2, Trash2, Wallet, X } from 'lucide-react'
+import { AppSelect } from '@/components/shared/AppSelect'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { Surface } from '@/components/shared/Surface'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
@@ -444,28 +445,26 @@ export function ProjectsView() {
 
             <label className="grid gap-1.5">
               <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">Department</span>
-              <select
+              <AppSelect
                 value={joinDepartment}
-                onChange={event => {
-                  const dept = event.target.value as ProjectDepartment
+                onChange={(value) => {
+                  const dept = value as ProjectDepartment
                   setJoinDepartment(dept)
                   setJoinRole(getRoleOptionsForDepartment(dept)[0].id)
                 }}
-                className="project-modal-select"
-              >
-                {DEPARTMENTS.map(dept => (
-                  <option key={dept.id} value={dept.id}>{dept.label}</option>
-                ))}
-              </select>
+                ariaLabel="Department"
+                options={DEPARTMENTS.map(dept => ({ value: dept.id, label: dept.label }))}
+              />
             </label>
 
             <label className="grid gap-1.5">
               <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">Role</span>
-              <select value={joinRole} onChange={event => setJoinRole(event.target.value as ProjectRequestedRole)} className="project-modal-select">
-                {joinRoleOptions.map(role => (
-                  <option key={role} value={role}>{role}</option>
-                ))}
-              </select>
+              <AppSelect
+                value={joinRole}
+                onChange={(value) => setJoinRole(value as ProjectRequestedRole)}
+                ariaLabel="Role"
+                options={joinRoleOptions.map(role => ({ value: role, label: role }))}
+              />
             </label>
           </div>
 

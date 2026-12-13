@@ -4,6 +4,7 @@ import type {
   DashboardKpis,
   ProjectBudgetAllocation,
   ProjectRecord,
+  ReportDepartmentRow,
 } from '@/types'
 
 export type DashboardMetricId =
@@ -76,12 +77,75 @@ export interface RenderedMetric {
   tone?: 'default' | 'warning' | 'critical'
 }
 
+export interface ReconciledDepartmentBudgetRow {
+  department: string
+  label: string
+  allocated: number
+  spent: number
+}
+
+export function reconcileDepartmentBudgetRows({
+  budgetAllocations = [],
+  reportDepartments = [],
+  totalBudget = 0,
+}: {
+  budgetAllocations?: ProjectBudgetAllocation[]
+  reportDepartments?: ReportDepartmentRow[]
+  totalBudget?: number
+}) {
+  const map = new Map<string, ReconciledDepartmentBudgetRow>()
+
+  for (const alloc of budgetAllocations) {
+    const key = String(alloc.department).toLowerCase()
+    const label = alloc.department.charAt(0).toUpperCase() + alloc.department.slice(1)
+    const derivedFromPct =
+      totalBudget > 0 && (alloc.allocatedPercentage ?? 0) > 0
+        ? Number(((alloc.allocatedPercentage / 100) * totalBudget).toFixed(2))
+        : 0
+    const allocated = (alloc.allocatedAmount ?? 0) > 0 ? alloc.allocatedAmount : derivedFromPct
+    map.set(key, {
+      department: key,
+      label,
+      allocated,
+      spent: 0,
+    })
+  }
+
+  for (const row of reportDepartments) {
+    const key = String(row.department).toLowerCase()
+    const existing = map.get(key)
+    const allocated = existing && existing.allocated > 0 ? existing.allocated : Math.max(0, row.budget ?? 0)
+    map.set(key, {
+      department: key,
+      label: row.label || existing?.label || key.charAt(0).toUpperCase() + key.slice(1),
+      allocated,
+      spent: row.spent ?? 0,
+    })
+  }
+
+  const rows = Array.from(map.values()).sort(
+    (a, b) => Math.max(b.allocated, b.spent) - Math.max(a.allocated, a.spent),
+  )
+  const totalAllocated = Number(rows.reduce((sum, item) => sum + item.allocated, 0).toFixed(2))
+  const totalSpent = Number(rows.reduce((sum, item) => sum + item.spent, 0).toFixed(2))
+  const allocatedPct =
+    totalBudget > 0 ? Number(((totalAllocated / totalBudget) * 100).toFixed(1)) : 0
+
+  return {
+    rows,
+    totalAllocated,
+    totalSpent,
+    allocatedPct,
+  }
+}
+
 export function buildDashboardMetrics({
   selectedIds,
   canSeeBudget,
   kpis,
   activeProject,
   budgetAllocations = [],
+  reportDepartments = [],
   pendingApprovalsCount,
   locationsDashboard,
 }: {
@@ -90,14 +154,19 @@ export function buildDashboardMetrics({
   kpis: DashboardKpis
   activeProject: ProjectRecord | null
   budgetAllocations?: ProjectBudgetAllocation[]
+  reportDepartments?: ReportDepartmentRow[]
   pendingApprovalsCount: number
   locationsDashboard?: LocationDashboardRecord
 }): RenderedMetric[] {
   const currency = activeProject?.currency ?? 'INR'
-  const totalBudget = kpis.budgetTotalUSD || activeProject?.budgetUSD || 0
+  const totalBudget = Math.max(activeProject?.budgetUSD ?? 0, kpis.budgetTotalUSD ?? 0)
   const actualSpent = kpis.budgetActualUSD || activeProject?.spentAmount || 0
-  const allocatedSum = budgetAllocations.reduce((sum, item) => sum + (item.allocatedAmount ?? 0), 0)
-  const allocatedPct = totalBudget > 0 ? Math.round((allocatedSum / totalBudget) * 100) : 0
+  const { allocatedPct } = reconcileDepartmentBudgetRows({
+    budgetAllocations,
+    reportDepartments,
+    totalBudget,
+  })
+  const formattedAllocatedPct = allocatedPct.toFixed(1).replace(/\.0$/, '')
   const remaining = totalBudget - actualSpent
   const crewCount = activeProject?.activeCrew ?? kpis.activeCrew ?? 0
 
@@ -106,7 +175,7 @@ export function buildDashboardMetrics({
       id: 'total-budget',
       label: 'Total Budget',
       value: formatCurrency(totalBudget, currency),
-      subLabel: totalBudget > 0 ? `${allocatedPct}% allocated` : 'Not configured yet',
+      subLabel: totalBudget > 0 ? `${formattedAllocatedPct}% allocated` : 'Not configured yet',
     },
     'actual-spent': {
       id: 'actual-spent',

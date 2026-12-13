@@ -13,7 +13,7 @@ export type LocationPermissionType =
   | 'environmental_clearance'
   | 'custom'
 export type LocationPermissionStatus = 'pending' | 'submitted' | 'approved' | 'rejected' | 'expired'
-export type LocationAmenityType = 'hospital' | 'police_station' | 'petrol_bunk'
+export type LocationAmenityType = 'hospital' | 'police_station' | 'petrol_bunk' | 'hotel'
 export type LocationTimelineEventType =
   | 'location_created'
   | 'recce_completed'
@@ -53,6 +53,8 @@ export interface LocationRecord {
   riskLevel: LocationRiskLevel
   status: LocationStatus
   notes: string | null
+  coverMediaId?: string | null
+  coverPhotoUrl?: string | null
   createdBy: string | null
   updatedBy: string | null
   createdAt: string
@@ -122,6 +124,7 @@ export interface LocationPermissionRecord {
   issueDate: string | null
   expiryDate: string | null
   daysRemaining: number | null
+  feeAmount?: number
   notes: string | null
   createdAt: string
   updatedAt: string
@@ -141,6 +144,7 @@ export interface LocationAmenityRecord {
   longitude: number | null
   mapLink: string | null
   source: 'manual' | 'mapbox'
+  pinnedToCallSheet?: boolean
   updatedAt: string
 }
 
