@@ -1,5 +1,11 @@
 import { Router } from 'express'
-import { createFuelLogController, getFuelLogsController, reviewFuelLogController, validateFuelOdometerController } from '../controllers/fuel.controller'
+import {
+  createFuelLogController,
+  getFuelLogsController,
+  parseFuelReceiptOcrController,
+  reviewFuelLogController,
+  validateFuelOdometerController,
+} from '../controllers/fuel.controller'
 import { transportUpload } from '../config/uploads'
 import { requireAuth } from '../middlewares/auth'
 import { requireProjectAccess, requireRole } from '../middlewares/rbac'
@@ -17,6 +23,12 @@ fuelRouter.post(
   asyncHandler(validateFuelOdometerController),
 )
 fuelRouter.post(
+  '/ocr-receipt',
+  requireAuth,
+  ...gateUpload('transport', transportUpload.single('receiptImage'), requireRole('DRIVER', 'TRANSPORT_CAPTAIN', 'LINE_PRODUCER')),
+  asyncHandler(parseFuelReceiptOcrController),
+)
+fuelRouter.post(
   '/',
   requireAuth,
   ...gateUpload('transport', transportUpload.fields([
@@ -26,3 +38,4 @@ fuelRouter.post(
   asyncHandler(createFuelLogController),
 )
 fuelRouter.post('/:id/review', requireAuth, requireProjectAccess, requireModule('transport'), requireRole('TRANSPORT_CAPTAIN', 'LINE_PRODUCER'), asyncHandler(reviewFuelLogController))
+fuelRouter.patch('/:id/review', requireAuth, requireProjectAccess, requireModule('transport'), requireRole('TRANSPORT_CAPTAIN', 'LINE_PRODUCER'), asyncHandler(reviewFuelLogController))

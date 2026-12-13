@@ -93,7 +93,7 @@ export function ModuleTabs<T extends string = string>({
               className={cn(
                 'relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap pb-2.5 pt-1 text-[13.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--app-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-bg)] disabled:pointer-events-none disabled:opacity-45',
                 isActive
-                  ? 'text-[color:var(--app-accent)]'
+                  ? 'text-[color:var(--app-accent-soft-text)]'
                   : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
               )}
             >
@@ -110,8 +110,8 @@ export function ModuleTabs<T extends string = string>({
                   className={cn(
                     'rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums',
                     isActive
-                      ? 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent)]'
-                      : 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-muted)]',
+                      ? 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
+                      : 'bg-[color:var(--app-surface-recessed)] text-[color:var(--app-muted)]',
                   )}
                 >
                   {tab.badge}

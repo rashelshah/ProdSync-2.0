@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express'
 import { ZodError } from 'zod'
 import { fuelCreateBodySchema, fuelListQuerySchema, fuelOdometerOcrSchema, fuelReviewSchema } from '../models/transport.schemas'
-import { createFuelLog, listFuelLogsForActor, reviewFuelLog } from '../services/fuel.service'
+import { createFuelLog, listFuelLogsForActor, parseFuelReceiptOcr, reviewFuelLog } from '../services/fuel.service'
 import { validateOdometerImage } from '../services/transportOcr.service'
 import { getTransportAccessRoles } from '../utils/role'
 
@@ -82,4 +82,21 @@ export async function validateFuelOdometerController(req: Request, res: Response
   })
 
   res.json({ validation })
+}
+
+export async function parseFuelReceiptOcrController(req: Request, res: Response) {
+  const receiptImage = (req.file ?? null) as Express.Multer.File | null
+  if (!receiptImage) {
+    return res.status(400).json({ error: 'Receipt image is required.' })
+  }
+
+  const manualCost = req.body?.manualCost != null && req.body.manualCost !== '' ? Number(req.body.manualCost) : undefined
+  const manualLiters = req.body?.manualLiters != null && req.body.manualLiters !== '' ? Number(req.body.manualLiters) : undefined
+  const ocr = await parseFuelReceiptOcr({
+    file: receiptImage,
+    manualCost: Number.isFinite(manualCost) ? manualCost : undefined,
+    manualLiters: Number.isFinite(manualLiters) ? manualLiters : undefined,
+  })
+
+  res.json({ ocr })
 }

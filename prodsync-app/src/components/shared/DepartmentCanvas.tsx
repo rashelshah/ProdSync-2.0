@@ -16,16 +16,16 @@ export interface OpenKpiItem {
 }
 
 export const CANVAS_THEAD_ROW =
-  'sticky top-0 z-10 border-y border-zinc-200 bg-zinc-50/95 backdrop-blur-sm dark:border-white/[0.08] dark:bg-[#0b0b0d]/95'
+  'sticky top-0 z-10 border-y border-[color:var(--app-border)] bg-[color:var(--app-chrome)]/95 backdrop-blur-sm'
 
 export const CANVAS_TH =
-  'px-3 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-zinc-500 dark:text-neutral-400'
+  'px-3 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-[color:var(--app-muted)]'
 
 export const CANVAS_ROW =
-  'border-b border-zinc-200/70 transition-colors hover:bg-zinc-50/80 dark:border-white/[0.06] dark:hover:bg-white/[0.03]'
+  'border-b border-[color:var(--app-hairline)] transition-colors hover:bg-[color:var(--app-surface-hover)]'
 
 export const CANVAS_SUBROW =
-  'border-b border-zinc-200/70 border-l-2 border-l-orange-500/60 bg-zinc-50/80 dark:border-white/[0.06] dark:bg-white/[0.025]'
+  'border-b border-[color:var(--app-hairline)] border-l-2 border-l-[color:var(--app-accent)] bg-[color:var(--app-surface-recessed)]'
 
 export function OpenKpiStrip({
   items,
@@ -55,22 +55,20 @@ export function OpenKpiStrip({
                 ? 'text-amber-600 dark:text-amber-400'
                 : item.tone === 'success'
                   ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-zinc-500 dark:text-neutral-400'
+                  : 'text-[color:var(--app-muted)]'
 
           const valueToneClass =
             item.tone === 'critical'
               ? 'text-red-600 dark:text-red-400'
-              : 'text-zinc-900 dark:text-neutral-100'
+              : 'text-[color:var(--app-text)]'
 
           return (
             <div
               key={item.id}
               className={cn(
                 'relative flex min-w-0 flex-col justify-between px-3 py-3.5 sm:px-4',
-                isTopRowMobile &&
-                  'border-b border-zinc-200/70 dark:border-white/[0.06] lg:border-b-0',
-                index % 2 === 1 &&
-                  'border-l border-zinc-200/70 dark:border-white/[0.06] lg:border-l-0',
+                isTopRowMobile && 'border-b border-[color:var(--app-hairline)] lg:border-b-0',
+                index % 2 === 1 && 'border-l border-[color:var(--app-hairline)] lg:border-l-0',
               )}
             >
               {!isLastItem ? (
@@ -83,7 +81,7 @@ export function OpenKpiStrip({
               <div className="min-w-0">
                 <p
                   title={item.label}
-                  className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-neutral-400"
+                  className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]"
                 >
                   {item.label}
                 </p>
@@ -101,13 +99,15 @@ export function OpenKpiStrip({
               <div className="mt-2 min-w-0">
                 {item.progress ? (
                   <div
-                    className="mb-1.5 h-[3px] w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-white/[0.08]"
+                    className="mb-1.5 h-[3px] w-full overflow-hidden rounded-full bg-[color:var(--app-hairline)]"
                     aria-hidden="true"
                   >
                     <div
                       className={cn(
                         'h-full rounded-full transition-all duration-300',
-                        item.progress.isExceeded ? 'bg-red-500' : 'bg-orange-500',
+                        item.progress.isExceeded
+                          ? 'bg-red-500'
+                          : 'bg-[color:var(--app-accent)]',
                       )}
                       style={{
                         width: `${Math.max(0, Math.min(100, item.progress.percent))}%`,
@@ -170,7 +170,7 @@ export function OperationalAlertBanner({
         />
         <p
           title={summary}
-          className="truncate text-[13px] font-medium text-zinc-800 dark:text-neutral-200"
+          className="truncate text-[13px] font-medium text-[color:var(--app-text)]"
         >
           {summary}
         </p>

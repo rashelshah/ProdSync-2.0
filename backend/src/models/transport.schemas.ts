@@ -24,6 +24,8 @@ const paginationSchema = z.object({
 export const vehicleListQuerySchema = paginationSchema.extend({
   projectId: uuidSchema,
   status: z.enum(['active', 'idle', 'maintenance', 'exception']).optional(),
+  search: z.string().trim().max(120).optional(),
+  vehicleType: z.string().trim().max(80).optional(),
 })
 
 export const vehicleDriversQuerySchema = z.object({
@@ -35,11 +37,12 @@ export const vehicleCreateSchema = z.object({
   name: z.string().trim().min(2).max(120),
   vehicleType: z.string().trim().min(2).max(80),
   registrationNumber: z.string().trim().max(50).optional(),
-  status: z.enum(['active', 'idle', 'maintenance', 'exception']).default('active'),
+  status: z.enum(['active', 'idle', 'maintenance', 'exception']).default('idle'),
   capacity: z.number().int().min(0).max(500).optional(),
   assignedDriverUserId: uuidSchema.optional().nullable(),
   gpsDeviceId: z.string().trim().max(120).optional(),
   baseLocation: z.string().trim().max(200).optional(),
+  lastOdometer: z.coerce.number().int().min(0).max(10_000_000).optional(),
   notes: z.string().trim().max(1000).optional(),
 })
 
@@ -142,9 +145,22 @@ export const liveLocationUpdateSchema = z.object({
   capturedAt: z.string().datetime().optional(),
 })
 
+export const driverPresenceSchema = z.object({
+  projectId: uuidSchema,
+  vehicleId: uuidSchema,
+  latitude: z.coerce.number().min(-90).max(90).optional(),
+  longitude: z.coerce.number().min(-180).max(180).optional(),
+  heading: z.coerce.number().min(0).max(360).optional().nullable(),
+  speedKph: z.coerce.number().min(0).max(300).optional().nullable(),
+  accuracyMeters: z.coerce.number().min(0).max(5000).optional().nullable(),
+  denied: z.boolean().optional().default(false),
+})
+
 export const fuelListQuerySchema = paginationSchema.extend({
   projectId: uuidSchema,
   auditStatus: z.enum(['verified', 'mismatch', 'pending']).optional(),
+  ocrStatus: z.enum(['verified', 'mismatch', 'unreadable', 'overridden', 'pending']).optional(),
+  search: z.string().trim().max(120).optional(),
   vehicleId: uuidSchema.optional(),
   driverId: uuidSchema.optional(),
   dateFrom: z.string().date().optional(),
@@ -158,18 +174,26 @@ export const fuelCreateBodySchema = z.object({
   logDate: z.string().date().optional(),
   fuelType: z.string().trim().min(2).max(50).default('diesel'),
   liters: z.coerce.number().positive().max(10000),
-  cost: z.coerce.number().min(0).max(100000000).optional(),
-  currencyCode: z.string().trim().min(3).max(8).default('USD'),
+  cost: z.coerce.number().positive().max(100000000).optional(),
+  currencyCode: z.string().trim().min(3).max(8).default('INR'),
   odometerKm: z.coerce.number().min(0).max(10000000).optional(),
+  odometerReading: z.coerce.number().int().min(0).max(10000000).optional(),
   expectedMileage: z.coerce.number().positive().max(200).optional(),
+  ocrStatus: z.enum(['verified', 'mismatch', 'unreadable', 'overridden', 'pending']).optional(),
+  ocrExtractedJson: z.string().max(4000).optional(),
   notes: z.string().trim().max(1000).optional(),
 })
 
 export const fuelReviewSchema = z.object({
   projectId: uuidSchema,
-  auditStatus: z.enum(['verified', 'mismatch']),
+  auditStatus: z.enum(['verified', 'mismatch', 'overridden', 'fraud']).optional(),
+  ocrStatus: z.enum(['verified', 'mismatch', 'unreadable', 'overridden', 'pending']).optional(),
+  status: z.enum(['verified', 'mismatch', 'overridden', 'fraud']).optional(),
   approvalNote: z.string().trim().max(500).optional(),
-})
+}).refine(
+  val => Boolean(val.auditStatus || val.ocrStatus || val.status),
+  { message: 'At least one review status field is required.' },
+)
 
 export const fuelOdometerOcrSchema = z.object({
   projectId: uuidSchema,
@@ -200,6 +224,7 @@ export type LocationResolveQuery = z.infer<typeof locationResolveQuerySchema>
 export type TrackingLiveQuery = z.infer<typeof trackingLiveQuerySchema>
 export type TrackingMapQuery = z.infer<typeof trackingMapQuerySchema>
 export type LiveLocationUpdateInput = z.infer<typeof liveLocationUpdateSchema>
+export type DriverPresenceInput = z.infer<typeof driverPresenceSchema>
 export type FuelListQuery = z.infer<typeof fuelListQuerySchema>
 export type FuelCreateBodyInput = z.infer<typeof fuelCreateBodySchema>
 export type FuelReviewInput = z.infer<typeof fuelReviewSchema>

@@ -6,12 +6,14 @@ import {
   createAllocationController,
   createHotelController,
   deleteAllocationController,
+  dispatchAllocationVehicleController,
   getAccommodationAlertsController,
   getAllocationsController,
   getHotelsController,
   getRemindersController,
   getTravelSyncController,
   updateAllocationController,
+  updateAllocationStatusController,
   updateHotelController,
 } from './accommodation.controller'
 import { requireModule } from '../../utils/projectRoles'
@@ -25,6 +27,8 @@ accommodationRouter.patch('/hotels/:id', authMiddleware, projectAccessMiddleware
 accommodationRouter.get('/allocations', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(getAllocationsController))
 accommodationRouter.post('/allocations', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(createAllocationController))
 accommodationRouter.patch('/allocations/:id', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(updateAllocationController))
+accommodationRouter.patch('/allocations/:id/status', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(updateAllocationStatusController))
+accommodationRouter.post('/allocations/:id/dispatch-vehicle', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(dispatchAllocationVehicleController))
 accommodationRouter.delete('/allocations/:id', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(deleteAllocationController))
 
 accommodationRouter.get('/reminders', authMiddleware, projectAccessMiddleware, requireModule('accommodation'), asyncHandler(getRemindersController))

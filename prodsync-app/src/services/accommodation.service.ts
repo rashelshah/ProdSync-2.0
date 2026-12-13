@@ -2,8 +2,10 @@ import { apiFetch, readApiJson } from '@/lib/api'
 import type {
   AccommodationAlert,
   AccommodationHotel,
+  BookingStatus,
   CreateAccommodationHotelInput,
   CreateHotelAllocationInput,
+  DispatchVehicleInput,
   HotelAllocation,
   HotelReminder,
   TravelSyncItem,
@@ -18,8 +20,8 @@ function withProjectId(projectId: string) {
 export const accommodationService = {
   async getHotels(projectId: string): Promise<AccommodationHotel[]> {
     const response = await apiFetch(`/accommodation/hotels?${withProjectId(projectId)}`)
-    const payload = await readApiJson<{ hotels: AccommodationHotel[] }>(response)
-    return payload.hotels ?? []
+    const payload = await readApiJson<{ hotels?: AccommodationHotel[]; items?: AccommodationHotel[] }>(response)
+    return payload.items ?? payload.hotels ?? []
   },
 
   async createHotel(input: CreateAccommodationHotelInput): Promise<AccommodationHotel> {
@@ -42,8 +44,8 @@ export const accommodationService = {
 
   async getAllocations(projectId: string): Promise<HotelAllocation[]> {
     const response = await apiFetch(`/accommodation/allocations?${withProjectId(projectId)}`)
-    const payload = await readApiJson<{ allocations: HotelAllocation[] }>(response)
-    return payload.allocations ?? []
+    const payload = await readApiJson<{ allocations?: HotelAllocation[]; items?: HotelAllocation[] }>(response)
+    return payload.items ?? payload.allocations ?? []
   },
 
   async createAllocation(input: CreateHotelAllocationInput): Promise<HotelAllocation> {
@@ -62,6 +64,33 @@ export const accommodationService = {
     })
     const payload = await readApiJson<{ allocation: HotelAllocation }>(response)
     return payload.allocation
+  },
+
+  async updateAllocationStatus(
+    id: string,
+    input: { projectId: string; bookingStatus: BookingStatus; remarks?: string },
+  ): Promise<HotelAllocation> {
+    const response = await apiFetch(`/accommodation/allocations/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    })
+    const payload = await readApiJson<{ allocation: HotelAllocation }>(response)
+    return payload.allocation
+  },
+
+  async dispatchVehicle(
+    allocationId: string,
+    input: DispatchVehicleInput,
+  ): Promise<{
+    allocation: HotelAllocation
+    trip: { id: string; vehicle_id: string; origin: string | null; destination: string | null; status: string }
+    vehicle: { id: string; name: string; registrationNumber: string | null }
+  }> {
+    const response = await apiFetch(`/accommodation/allocations/${encodeURIComponent(allocationId)}/dispatch-vehicle`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return readApiJson(response)
   },
 
   async deleteAllocation(projectId: string, id: string): Promise<void> {
