@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Eye, X } from 'lucide-react'
 import { Sidebar } from './Sidebar'
@@ -18,10 +18,6 @@ export function AppLayout({ children }: { children?: ReactNode }) {
   const { previewMember, exitPreview } = usePreviewModeStore()
   const { currentNavItem, isCurrentRouteHiddenByPhase, phase } = useProjectWorkflow()
   const isPreviewBannerVisible = Boolean(previewMember && previewMember.projectId === activeProjectId)
-  const phaseNotice = useMemo(() => {
-    const state = location.state as { phaseNotice?: string } | null
-    return state?.phaseNotice ?? null
-  }, [location.state])
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false
     return window.localStorage.getItem('prodsync.sidebar.collapsed') === 'true'
@@ -98,12 +94,14 @@ export function AppLayout({ children }: { children?: ReactNode }) {
               </button>
             </div>
           )}
-          {(phaseNotice || isCurrentRouteHiddenByPhase) && (
+          {isCurrentRouteHiddenByPhase && (
             <div className="mx-5 mt-4 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2.5 text-[13px] text-orange-700 dark:border-orange-500/20 dark:bg-orange-500/10 dark:text-orange-300 lg:mx-7">
-              {phaseNotice ?? `${currentNavItem?.label ?? 'This area'} is not part of the primary ${phase.replace(/_/g, ' ')} workflow right now.`}
+              {`${currentNavItem?.label ?? 'This area'} is not part of the primary ${phase.replace(/_/g, ' ')} workflow right now.`}
             </div>
           )}
-          {children ?? <Outlet />}
+          {/* Switching project remounts the page, so forms, filters and open records never carry over to the other project.
+              The /projects pages are left alone: they are not tied to the active project. */}
+          {children ?? <Outlet key={location.pathname.startsWith('/projects') ? 'projects' : activeProjectId} />}
         </main>
       </div>
 

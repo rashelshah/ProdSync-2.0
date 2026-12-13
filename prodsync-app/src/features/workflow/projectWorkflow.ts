@@ -4,7 +4,7 @@ import { APP_NAV_ITEMS, canAccessRoute, type AppRouteId } from '@/features/auth/
 import { isProducerUser } from '@/features/auth/role-capabilities'
 import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
-import type { ProjectPhase, ProjectUser } from '@/types'
+import type { ProjectPhase, ProjectRecord, ProjectUser } from '@/types'
 
 export type WorkflowModuleId = AppRouteId
 
@@ -193,6 +193,23 @@ export function getPhaseNavItems(user: ProjectUser | null, phase: ProjectPhase |
 export function getDefaultWorkspacePath(user: ProjectUser | null, phase: ProjectPhase | null | undefined) {
   const visible = new Set(getPhaseNavItems(user, phase).map(item => item.routeId))
   return APP_NAV_ITEMS.find(item => item.routeId !== 'projects' && visible.has(item.routeId))?.path ?? '/projects'
+}
+
+/** Where to be after picking another project in the header: the same page when that project allows it. */
+export function getPathAfterProjectSwitch(
+  pathname: string,
+  project: Pick<ProjectRecord, 'id' | 'projectPhase' | 'budgetHidden'>,
+  user: ProjectUser | null,
+  isOwner: boolean,
+) {
+  if (pathname === '/projects') return pathname
+  if (pathname.startsWith('/projects/')) {
+    const canPlan = !project.budgetHidden && (isOwner || canManageProjectWorkflowClient(user))
+    return canPlan ? `/projects/${project.id}/planning` : getDefaultWorkspacePath(user, project.projectPhase)
+  }
+  // Sub-pages show a record of the old project, so go up to the module itself.
+  const module = APP_NAV_ITEMS.find(item => pathname === item.path || pathname.startsWith(`${item.path}/`))
+  return module && canAccessRoute(user, module.routeId) ? module.path : getDefaultWorkspacePath(user, project.projectPhase)
 }
 
 export function useProjectWorkflow() {
