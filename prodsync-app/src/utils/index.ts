@@ -13,12 +13,13 @@ const currencyLocaleMap: Record<ProjectCurrency, string> = {
   EUR: 'de-DE',
 }
 
-export function formatCurrency(amount: number, currency = useProjectsStore.getState().activeProjectCurrency) {
+export function formatCurrency(amount: number, currency = useProjectsStore.getState().activeProjectCurrency, decimals = 0) {
   const resolvedCurrency = currencyLocaleMap[currency as ProjectCurrency] ? (currency as ProjectCurrency) : 'INR'
   return new Intl.NumberFormat(currencyLocaleMap[resolvedCurrency], {
     style: 'currency',
     currency: resolvedCurrency,
-    maximumFractionDigits: 0,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   }).format(Number.isFinite(amount) ? amount : 0)
 }
 

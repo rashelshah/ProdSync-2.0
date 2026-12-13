@@ -1852,3 +1852,249 @@
 .prodsync-leaflet-dark .leaflet-container {
   background: #08080a;
 }
+
+/* ==============================
+   Budget planning spreadsheet
+   ============================== */
+@layer components {
+  .sheet-scroll {
+    --sheet-bg: var(--app-surface-strong);
+    --sheet-estimate: #0e7490;
+    --sheet-actual: #15803d;
+    --sheet-tint: 9%;
+    --sheet-total: #3730a3;
+    --sheet-acct: 84px;
+    --sheet-name: 150px;
+    max-height: max(22rem, calc(100vh - 21rem));
+    overflow: auto;
+    /* keeps the cell you move to clear of the sticky header and totals rows */
+    scroll-padding: 2.5rem 1rem 3rem;
+    background: var(--sheet-bg);
+  }
+
+  .dark .sheet-scroll {
+    --sheet-estimate: #4cc3d9;
+    --sheet-actual: #4cc97f;
+    --sheet-tint: 15%;
+    --sheet-total: #3a30a8;
+  }
+
+  .sheet-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  .sheet-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--app-text);
+  }
+
+  .sheet-table th,
+  .sheet-table td {
+    position: relative;
+    height: 36px;
+    padding: 0 12px;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 400;
+    background: var(--sheet-bg);
+    border-right: 1px solid var(--app-border);
+    border-bottom: 1px solid var(--app-border);
+  }
+
+  .sheet-table tr > :last-child {
+    border-right: 0;
+  }
+
+  .sheet-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    height: 38px;
+    font-weight: 500;
+    color: var(--app-text-secondary);
+  }
+
+  .sheet-table .sheet-num {
+    text-align: right;
+  }
+
+  .sheet-table td.is-zero {
+    color: var(--app-muted);
+  }
+
+  .sheet-table .tone-estimate {
+    color: var(--sheet-estimate);
+    background: color-mix(in srgb, var(--sheet-estimate) var(--sheet-tint), var(--sheet-bg));
+  }
+
+  .sheet-table .tone-actual {
+    color: var(--sheet-actual);
+    background: color-mix(in srgb, var(--sheet-actual) var(--sheet-tint), var(--sheet-bg));
+  }
+
+  .sheet-table thead .tone-estimate,
+  .sheet-table thead .tone-actual {
+    color: var(--app-text-secondary);
+    background: var(--sheet-bg);
+    box-shadow: inset 0 -2px 0 var(--sheet-estimate);
+  }
+
+  .sheet-table thead .tone-actual {
+    box-shadow: inset 0 -2px 0 var(--sheet-actual);
+  }
+
+  .sheet-table .sheet-section td {
+    font-weight: 600;
+  }
+
+  .sheet-table .sheet-total td {
+    color: #fff;
+    font-weight: 500;
+    background: var(--sheet-total);
+    border-right-color: transparent;
+  }
+
+  .sheet-table tfoot td {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    height: 42px;
+    font-weight: 600;
+    border-top: 1px solid var(--app-border);
+    border-bottom: 0;
+  }
+
+  .sheet-table td[data-line] {
+    cursor: cell;
+    outline: none;
+  }
+
+  .sheet-table td.is-active {
+    z-index: 1;
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 2px var(--app-text);
+  }
+
+  .sheet-table td.is-filling {
+    box-shadow: inset 0 0 0 1px var(--app-text-secondary);
+  }
+
+  .sheet-handle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 9px;
+    height: 9px;
+    cursor: crosshair;
+    touch-action: none;
+    background: var(--app-text);
+    border-top-left-radius: 2px;
+  }
+
+  .sheet-input {
+    position: absolute;
+    inset: 2px;
+    width: calc(100% - 4px);
+    padding: 0 10px;
+    font: inherit;
+    text-align: inherit;
+    color: var(--app-text);
+    background: var(--sheet-bg);
+    outline: none;
+  }
+
+  .sheet-icon-btn {
+    @apply inline-flex size-7 shrink-0 items-center justify-center rounded-md text-[color:var(--app-muted)] transition-colors hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--app-accent)]/50 disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .sheet-tool {
+    @apply inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--app-accent)]/50 disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  /* Row tools stay out of the way until the row is pointed at, focused or holds the active cell. */
+  .sheet-row-tools {
+    opacity: 0;
+  }
+
+  .sheet-table tr:hover .sheet-row-tools,
+  .sheet-table tr:focus-within .sheet-row-tools,
+  .sheet-table .sheet-row-tools:focus-visible {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .sheet-row-tools {
+      opacity: 1;
+    }
+  }
+
+  /* Acct and Description stay put while the rest scrolls sideways. */
+  @media (min-width: 768px) {
+    .sheet-scroll {
+      --sheet-acct: 104px;
+      --sheet-name: 230px;
+    }
+
+    .sheet-table .sheet-pin-1,
+    .sheet-table .sheet-pin-2 {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+    }
+
+    .sheet-table .sheet-pin-2 {
+      left: var(--sheet-acct);
+    }
+
+    .sheet-table thead .sheet-pin-1,
+    .sheet-table thead .sheet-pin-2,
+    .sheet-table tfoot .sheet-pin-1,
+    .sheet-table tfoot .sheet-pin-2 {
+      z-index: 4;
+    }
+  }
+}
+
+/* The workbook fills the window and only its cells scroll. Unlayered so it wins over the layout's padding utilities.
+   Phones and very short windows keep normal page scrolling: the header would leave too little room for rows. */
+.sheet-page {
+  padding-bottom: 0;
+}
+
+@media (min-width: 768px) and (min-height: 560px) {
+  main:has(> .sheet-page) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding-bottom: 0;
+  }
+
+  .sheet-page {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    padding-bottom: 1rem;
+  }
+
+  .sheet-book,
+  .sheet-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .sheet-body > .sheet-scroll {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overscroll-behavior: contain;
+  }
+}
