@@ -10,6 +10,7 @@ import { BudgetSheet } from '@/modules/projects/components/BudgetSheet'
 import { BudgetTopsheet } from '@/modules/projects/components/BudgetTopsheet'
 import { ExistingProjectBudgetImport } from '@/modules/projects/components/ExistingProjectBudgetImport'
 import { ErrorState, PageLoader } from '@/components/system/SystemStates'
+import { useAssistantWidgetStore } from '@/features/assistant/assistantWidget.store'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useProjectsStore } from '@/features/projects/projects.store'
 import { showError, showSuccess } from '@/lib/toast'
@@ -675,7 +676,7 @@ function ProjectPlanningEditor({ projectId }: { projectId: string }) {
           onContinue={() => void runAction('save-continue', () => saveStep({ completed: true, advance: stepIndex < steps.length - 1, finish: stepIndex === steps.length - 1 }))}
           continueLabel={stepIndex === steps.length - 1 ? 'Finish Planning' : 'Save & Continue'}
         >
-          {sheetSummary ? <span>{sheetSummary}</span> : null}
+          {sheetSummary ? <span className="@max-6xl:hidden">{sheetSummary}</span> : null}
           {currentStep.id === 'project_information' ? null : <SheetAmount label="Grand Total, all sheets" amount={grandTotal} currency={currency} />}
           {currentStep.id === 'budget_review' && projectBudget > 0 ? (
             <>
@@ -744,20 +745,27 @@ function SheetFooter({ backLabel, backDisabled = false, onBack, action, onSaveDr
   continueLabel: string
   children?: ReactNode
 }) {
+  const assistantDocked = useAssistantWidgetStore(state => state.mascotDocked)
   return (
-    // The right padding keeps the buttons clear of the assistant mascot, which floats over this corner.
-    <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-t border-[color:var(--app-border)] py-2 pl-3 pr-3 text-[13px] tabular-nums text-[color:var(--app-text-secondary)] md:pr-28">
-      <button type="button" className="btn-soft" disabled={backDisabled} onClick={onBack}>{backLabel}</button>
-      {children}
-      <div className="ml-auto flex gap-2">
-        <button type="button" className="btn-ghost" disabled={action === 'save-draft'} onClick={onSaveDraft}>
-          {action === 'save-draft' ? <span className="ui-spinner" /> : null}
-          {action === 'save-draft' ? 'Saving...' : 'Save Draft'}
-        </button>
-        <button type="button" className="btn-primary" disabled={action === 'save-continue'} onClick={onContinue}>
-          {action === 'save-continue' ? <span className="ui-spinner" /> : null}
-          {action === 'save-continue' ? 'Saving...' : continueLabel}
-        </button>
+    // The assistant's Ask anything box floats over the middle of this bar, so leave a gap for it there,
+    // or a strip below the buttons when the bar is too narrow for both.
+    <div className="@container shrink-0 border-t border-[color:var(--app-border)]">
+      <div className={cn('flex items-center gap-x-4 gap-y-2 px-3 py-2 text-xs leading-4 tabular-nums text-[color:var(--app-text-secondary)] max-md:flex-wrap', !assistantDocked && 'md:@max-5xl:pb-16')}>
+        <div className="flex min-w-0 flex-1 items-center gap-3 max-md:basis-full">
+          <button type="button" className="btn-soft shrink-0" disabled={backDisabled} onClick={onBack}>{backLabel}</button>
+          <div className="flex min-w-0 flex-wrap gap-x-4">{children}</div>
+        </div>
+        {assistantDocked ? null : <div className="w-[380px] shrink-0 @max-5xl:hidden" />}
+        <div className="flex flex-1 justify-end gap-2">
+          <button type="button" className="btn-ghost" disabled={action === 'save-draft'} onClick={onSaveDraft}>
+            {action === 'save-draft' ? <span className="ui-spinner" /> : null}
+            {action === 'save-draft' ? 'Saving...' : 'Save Draft'}
+          </button>
+          <button type="button" className="btn-primary" disabled={action === 'save-continue'} onClick={onContinue}>
+            {action === 'save-continue' ? <span className="ui-spinner" /> : null}
+            {action === 'save-continue' ? 'Saving...' : continueLabel}
+          </button>
+        </div>
       </div>
     </div>
   )

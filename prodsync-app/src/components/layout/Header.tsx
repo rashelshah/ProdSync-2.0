@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Sparkles } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { BotAvatar } from 'bot-avatars'
 import { useAssistantWidgetStore } from '@/features/assistant/assistantWidget.store'
 import { useProjectAlerts } from '@/features/alerts/useProjectAlerts'
 import { useActiveProjectRole } from '@/features/projects/useActiveProjectRole'
@@ -87,7 +86,7 @@ export function Header({
               aria-label="Open ProdSync assistant"
               title="Open ProdSync assistant"
             >
-              <BotAvatar type="cat" state={assistantBusy ? 'working' : 'default'} size={24} paused={!chatOpen} aria-hidden="true" />
+              <Sparkles className={cn('h-4 w-4 text-[color:var(--app-accent)]', assistantBusy && 'animate-pulse')} strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
 
