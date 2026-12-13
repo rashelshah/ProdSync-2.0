@@ -1,7 +1,8 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Loader2, Search, X } from 'lucide-react'
-import { Surface } from '@/components/shared/Surface'
+import { AppDrawer } from '@/components/shared/AppModal'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import {
   getEnabledModuleCount,
   loadMemberPermissions,
@@ -223,7 +224,9 @@ export function TeamMembers({ projectId }: { projectId: string; mobile?: boolean
     setSelectedUserId(member.userId)
     setPanelError(null)
     setLastAttemptedAction(null)
-    setMobileDrawerOpen(true)
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setMobileDrawerOpen(true)
+    }
   }, [])
 
   const handleSavePermissions = useCallback(
@@ -294,13 +297,13 @@ export function TeamMembers({ projectId }: { projectId: string; mobile?: boolean
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Panel: Searchable Unit Roster */}
-        <Surface variant="table" padding="none" className="lg:col-span-4 overflow-hidden flex flex-col">
-          <div className="border-b border-zinc-200/80 p-3.5 dark:border-zinc-800">
+      <div className="relative grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left Panel: Searchable Unit Roster (Boxless) */}
+        <div className="relative flex min-w-0 flex-col overflow-hidden lg:col-span-4 lg:pr-5">
+          <div className="border-b border-[color:var(--app-border)] pb-3">
             {!hasEmptyTeam ? (
               <div className={cn(SETTINGS_SHELL_BASE, 'h-9 w-full')}>
-                <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                <Search className="h-3.5 w-3.5 shrink-0 text-[color:var(--app-muted)]" aria-hidden="true" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -313,17 +316,17 @@ export function TeamMembers({ projectId }: { projectId: string; mobile?: boolean
                   }}
                   placeholder="Search name, role, or email..."
                   aria-label="Search team members"
-                  className="min-w-0 flex-1 bg-transparent text-[13px] text-inherit placeholder:text-zinc-400 focus:outline-none dark:placeholder:text-zinc-500"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-inherit placeholder:text-[color:var(--app-muted)] focus:outline-none"
                 />
                 {isSearching ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-zinc-400" aria-label="Searching team" />
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[color:var(--app-muted)]" aria-label="Searching team" />
                 ) : (
                   searchQuery && (
                     <button
                       type="button"
                       onClick={clearSearch}
                       aria-label="Clear search"
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[color:var(--app-muted)] transition-colors hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)]"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -331,7 +334,7 @@ export function TeamMembers({ projectId }: { projectId: string; mobile?: boolean
                 )}
               </div>
             ) : (
-              <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Unit Roster</p>
+              <p className="text-xs font-medium text-[color:var(--app-muted)]">Unit Roster</p>
             )}
           </div>
 
@@ -339,14 +342,14 @@ export function TeamMembers({ projectId }: { projectId: string; mobile?: boolean
             {isLoading && <TeamSkeletonRows />}
 
             {!isLoading && isError && (
-              <div className="m-3 flex flex-col items-center justify-center gap-2.5 rounded-lg border border-red-200 bg-red-50/80 px-3 py-6 text-center dark:border-red-500/20 dark:bg-red-500/10">
-                <p className="text-xs text-red-700 dark:text-red-300">
+              <div className="my-3 flex flex-col items-center justify-center gap-2.5 border-l-2 border-red-500 bg-red-500/[0.08] px-3 py-5 text-center">
+                <p className="text-xs text-red-600 dark:text-red-300">
                   {errorMessage || "Couldn't load team results. Check your connection and try again."}
                 </p>
                 <button
                   type="button"
                   onClick={retry}
-                  className="rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-500/30 dark:bg-zinc-900 dark:text-red-300 dark:hover:bg-red-500/20"
+                  className="rounded-md border border-red-500/40 px-3 py-1 text-xs font-semibold text-red-600 hover:bg-red-500/15 dark:text-red-300"
                 >
                   Retry
                 </button>
@@ -357,7 +360,7 @@ export function TeamMembers({ projectId }: { projectId: string; mobile?: boolean
 
             {!isLoading && !isError && !isSearching && sortedMembers.length === 0 && isFiltering && (
               <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-10 text-center">
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-[color:var(--app-muted)]">
                   No crew members match &lsquo;{debouncedQuery.trim()}&rsquo;
                 </p>
                 <button type="button" onClick={clearSearch} className="btn-soft h-8 px-3 text-xs">
@@ -367,7 +370,7 @@ export function TeamMembers({ projectId }: { projectId: string; mobile?: boolean
             )}
 
             {!isLoading && !isError && !isSearching && sortedMembers.length === 0 && !isFiltering && (
-              <div className="px-4 py-10 text-center text-xs text-zinc-500 dark:text-zinc-400">
+              <div className="px-4 py-10 text-center text-xs text-[color:var(--app-muted)]">
                 No active crew members yet.
               </div>
             )}
@@ -375,7 +378,7 @@ export function TeamMembers({ projectId }: { projectId: string; mobile?: boolean
             {!isLoading && !isError && sortedMembers.length > 0 && (
               <ul
                 className={cn(
-                  'divide-y divide-zinc-200/70 transition-opacity duration-150 dark:divide-zinc-800/80',
+                  'divide-y divide-[color:var(--app-hairline)] transition-opacity duration-150',
                   isSearching && 'opacity-60',
                 )}
               >
@@ -391,10 +394,15 @@ export function TeamMembers({ projectId }: { projectId: string; mobile?: boolean
               </ul>
             )}
           </BoundedScrollArea>
-        </Surface>
 
-        {/* Right Panel (Desktop): Role & Granular Module Access Matrix */}
-        <Surface variant="table" padding="md" className="hidden lg:block lg:col-span-8">
+          <TaperedDivider
+            orientation="vertical"
+            className="pointer-events-none absolute bottom-0 right-0 top-0 hidden lg:block"
+          />
+        </div>
+
+        {/* Right Panel (Desktop): Boxless Role & Granular Module Access Matrix */}
+        <div className="hidden min-w-0 lg:block lg:col-span-8">
           {activeMember ? (
             <MemberAccessMatrixPanel
               key={`${projectId}:${activeMember.userId}:${activeMember.role}`}
@@ -410,52 +418,36 @@ export function TeamMembers({ projectId }: { projectId: string; mobile?: boolean
               isReadOnlyPreview={isReadOnlyPreview}
             />
           ) : (
-            <div className="flex h-full min-h-[260px] items-center justify-center text-[13px] text-zinc-500 dark:text-zinc-400">
+            <div className="flex h-full min-h-[260px] items-center justify-center text-[13px] text-[color:var(--app-muted)]">
               Select a team member from the roster to inspect or configure access permissions.
             </div>
           )}
-        </Surface>
+        </div>
       </div>
 
-      {/* Mobile Drawer for Selected Member Access Matrix */}
-      {mobileDrawerOpen && activeMember && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm lg:hidden"
-          onClick={() => setMobileDrawerOpen(false)}
-        >
-          <div
-            className="max-h-[88vh] w-full overflow-y-auto rounded-t-2xl border-t border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="mb-3 flex items-center justify-between border-b border-zinc-200/80 pb-2.5 dark:border-zinc-800">
-              <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">
-                Access Controls
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobileDrawerOpen(false)}
-                aria-label="Close access panel"
-                className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <MemberAccessMatrixPanel
-              key={`mobile:${projectId}:${activeMember.userId}:${activeMember.role}`}
-              projectId={projectId}
-              member={activeMember}
-              roles={roles}
-              isSaving={savePermissionsMutation.isPending}
-              isRemoving={remove.isPending}
-              errorMessage={panelError}
-              onRetry={handleRetryAction}
-              onSavePermissions={handleSavePermissions}
-              onRemoveMember={handleRemoveMember}
-              isReadOnlyPreview={isReadOnlyPreview}
-            />
-          </div>
-        </div>
-      )}
+      {/* Mobile Drawer for Selected Member Access Matrix (Portalized) */}
+      <AppDrawer
+        open={Boolean(mobileDrawerOpen && activeMember)}
+        onClose={() => setMobileDrawerOpen(false)}
+        title={activeMember?.name ?? 'Member Access'}
+        subtitle={activeMember ? `${activeMember.role} · Access Controls` : undefined}
+      >
+        {activeMember ? (
+          <MemberAccessMatrixPanel
+            key={`mobile:${projectId}:${activeMember.userId}:${activeMember.role}`}
+            projectId={projectId}
+            member={activeMember}
+            roles={roles}
+            isSaving={savePermissionsMutation.isPending}
+            isRemoving={remove.isPending}
+            errorMessage={panelError}
+            onRetry={handleRetryAction}
+            onSavePermissions={handleSavePermissions}
+            onRemoveMember={handleRemoveMember}
+            isReadOnlyPreview={isReadOnlyPreview}
+          />
+        ) : null}
+      </AppDrawer>
     </div>
   )
 }

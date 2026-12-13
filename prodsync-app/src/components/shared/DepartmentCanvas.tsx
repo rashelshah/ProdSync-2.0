@@ -66,7 +66,7 @@ export function OpenKpiStrip({
             <div
               key={item.id}
               className={cn(
-                'relative flex min-w-0 flex-col justify-between px-3 py-3.5 sm:px-4',
+                'relative flex min-w-0 flex-col justify-between px-4 py-2.5',
                 isTopRowMobile && 'border-b border-[color:var(--app-hairline)] lg:border-b-0',
                 index % 2 === 1 && 'border-l border-[color:var(--app-hairline)] lg:border-l-0',
               )}
@@ -74,7 +74,7 @@ export function OpenKpiStrip({
               {!isLastItem ? (
                 <TaperedDivider
                   orientation="vertical"
-                  className="pointer-events-none absolute inset-y-2.5 right-0 hidden lg:block"
+                  className="pointer-events-none absolute inset-y-2 right-0 hidden lg:block"
                 />
               ) : null}
 
@@ -88,7 +88,7 @@ export function OpenKpiStrip({
                 <p
                   title={item.value}
                   className={cn(
-                    'mt-1.5 truncate text-xl font-semibold tabular-nums tracking-tight sm:text-2xl',
+                    'mt-1 truncate text-xl font-semibold tabular-nums tracking-tight sm:text-2xl',
                     valueToneClass,
                   )}
                 >
@@ -96,7 +96,7 @@ export function OpenKpiStrip({
                 </p>
               </div>
 
-              <div className="mt-2 min-w-0">
+              <div className="mt-1.5 min-w-0">
                 {item.progress ? (
                   <div
                     className="mb-1.5 h-[3px] w-full overflow-hidden rounded-full bg-[color:var(--app-hairline)]"

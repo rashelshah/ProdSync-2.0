@@ -17,19 +17,19 @@ import type { ProjectCurrency } from '@/types'
 import { formatGroupedNumber, getCurrencySymbol, sanitizeDecimalInput } from '../types'
 
 export const SETTINGS_LABEL_CLASS =
-  'text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400'
+  'text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]'
 
 export const SETTINGS_INPUT_CLASS =
-  'min-h-[42px] w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm leading-5 text-zinc-900 placeholder:text-zinc-400 transition-colors focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/25 disabled:cursor-not-allowed disabled:bg-zinc-100 disabled:text-zinc-500 disabled:opacity-75 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-orange-500 dark:focus:bg-zinc-950 dark:focus:ring-orange-500/25 dark:disabled:bg-zinc-900/50 dark:disabled:text-zinc-400'
+  'h-9 w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 text-[13px] text-[color:var(--app-text)] placeholder:text-[color:var(--app-muted)] transition-colors focus:border-[color:var(--app-accent)] focus:outline-none focus:ring-2 focus:ring-[color:var(--app-accent)]/20 disabled:cursor-not-allowed disabled:bg-[color:var(--app-surface-recessed)] disabled:text-[color:var(--app-muted)] disabled:opacity-75'
 
 export const SETTINGS_SHELL_BASE =
-  'flex min-h-[42px] w-full items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-900 transition-colors focus-within:border-orange-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-orange-500/25 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus-within:border-orange-500 dark:focus-within:bg-zinc-950 dark:focus-within:ring-orange-500/25'
+  'flex h-9 w-full items-center gap-2 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 text-[13px] text-[color:var(--app-text)] transition-colors focus-within:border-[color:var(--app-accent)] focus-within:ring-2 focus-within:ring-[color:var(--app-accent)]/20'
 
 export const SETTINGS_SHELL_DISABLED =
-  'cursor-not-allowed bg-zinc-100 text-zinc-500 opacity-75 dark:bg-zinc-900/50 dark:text-zinc-400'
+  'cursor-not-allowed bg-[color:var(--app-surface-recessed)] text-[color:var(--app-muted)] opacity-75'
 
 export const SETTINGS_READONLY_CLASS =
-  'flex min-h-[42px] w-full items-center justify-between gap-2 rounded-lg border border-zinc-200/80 bg-zinc-100/70 px-3.5 py-2.5 text-sm text-zinc-600 dark:border-zinc-800/80 dark:bg-zinc-900/45 dark:text-zinc-300'
+  'flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] px-3 text-[13px] text-[color:var(--app-text-secondary)]'
 
 export function SettingsField({
   label,
@@ -103,7 +103,7 @@ export function SettingsSelect({
       options={options}
       disabled={disabled}
       ariaLabel={ariaLabel}
-      triggerClassName={cn('min-h-[42px]', className)}
+      triggerClassName={cn('h-9', className)}
       onChange={(nextValue) => {
         if (!onChange) return
         const syntheticEvent = {
@@ -270,13 +270,13 @@ export function CopyableField({
   return (
     <div className="flex flex-col gap-2">
       <span className={SETTINGS_LABEL_CLASS}>{label}</span>
-      <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 py-1.5 pl-3.5 pr-1.5 dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="flex h-9 items-center justify-between gap-2 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] py-1 pl-3 pr-1">
         {monospace ? (
-          <code className="min-w-0 flex-1 truncate font-mono text-sm font-semibold tracking-[0.2em] text-zinc-900 dark:text-white">
+          <code className="min-w-0 flex-1 truncate font-mono text-[13px] font-semibold tracking-[0.18em] text-[color:var(--app-text)]">
             {value}
           </code>
         ) : (
-          <p className="min-w-0 flex-1 truncate text-sm text-zinc-600 dark:text-zinc-300" title={value}>
+          <p className="min-w-0 flex-1 truncate text-[13px] text-[color:var(--app-text-secondary)]" title={value}>
             {value}
           </p>
         )}
@@ -285,10 +285,10 @@ export function CopyableField({
           onClick={() => void handleCopy()}
           aria-live="polite"
           className={cn(
-            'inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40',
+            'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--app-accent)]/40',
             copied
-              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400'
-              : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white',
+              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+              : 'border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] text-[color:var(--app-text-secondary)] hover:border-[color:var(--app-border-strong)] hover:text-[color:var(--app-text)]',
           )}
         >
           {copied ? (
@@ -312,7 +312,7 @@ export function BoundedScrollArea({
   children,
   className,
   viewportClassName,
-  fadeFromClassName = 'from-white via-white/85 dark:from-[#111111] dark:via-[#111111]/85',
+  fadeFromClassName = 'from-[color:var(--app-bg)] via-[color:var(--app-bg)]/85',
 }: {
   children: ReactNode
   className?: string

@@ -113,6 +113,7 @@ const createJoinRequestSchema = z.object({
 
 const reviewJoinRequestSchema = z.object({
   status: z.enum(['approved', 'rejected']),
+  roleRequested: frontendProjectRoleSchema.optional(),
   reviewNote: z.string().trim().max(500).optional(),
 })
 
@@ -541,7 +542,7 @@ async function listRelevantJoinRequests(userId: string) {
   const [projectsById, usersResponse] = await Promise.all([
     buildProjectPayloads(projectIds),
     requesterIds.length > 0
-      ? adminClient.from('users').select('id, full_name').in('id', requesterIds)
+      ? adminClient.from('users').select('id, full_name, email').in('id', requesterIds)
       : Promise.resolve({ data: [], error: null }),
   ])
 
@@ -549,15 +550,19 @@ async function listRelevantJoinRequests(userId: string) {
     throw usersResponse.error
   }
 
-  const userNamesById = new Map<string, string>()
-  for (const row of (usersResponse.data ?? []) as UserRow[]) {
-    userNamesById.set(row.id, row.full_name ?? 'ProdSync User')
+  const userById = new Map<string, { fullName: string; email?: string }>()
+  for (const row of (usersResponse.data ?? []) as Array<UserRow & { email?: string | null }>) {
+    userById.set(row.id, {
+      fullName: row.full_name ?? 'ProdSync User',
+      email: row.email ?? undefined,
+    })
   }
 
   return dedupedRows.map(row => ({
     id: row.id,
     userId: row.user_id,
-    userName: userNamesById.get(row.user_id) ?? 'ProdSync User',
+    userName: userById.get(row.user_id)?.fullName ?? 'ProdSync User',
+    userEmail: userById.get(row.user_id)?.email,
     projectId: row.project_id,
     projectName: projectsById.get(row.project_id)?.name ?? 'Project',
     projectDetails: toPendingProject(projectsById.get(row.project_id)),
@@ -590,7 +595,7 @@ projectsRouter.get(
     
     const { data: projectRow, error } = await adminClient
       .from('projects')
-      .select('id, name, location, status, start_date, end_date')
+      .select('id, name, location, status, project_phase, owner_id, start_date, end_date')
       .eq('is_archived', false)
       .eq('invite_enabled', true)
       .or(`project_code.eq.${codeOrToken.toUpperCase()},invite_token.eq.${codeOrToken.toLowerCase()}`)
@@ -600,20 +605,26 @@ projectsRouter.get(
       throw new HttpError(404, 'Invalid or expired project code / link')
     }
 
-    const [{ data: departmentRows }, { data: crewCountRows }] = await Promise.all([
+    const [{ data: departmentRows }, { data: crewCountRows }, { data: ownerRow }] = await Promise.all([
       adminClient.from('project_departments').select('department').eq('project_id', projectRow.id).eq('enabled', true),
       adminClient.from('project_summary').select('active_crew_count').eq('project_id', projectRow.id),
+      projectRow.owner_id
+        ? adminClient.from('users').select('full_name').eq('id', projectRow.owner_id).maybeSingle()
+        : Promise.resolve({ data: null }),
     ])
 
     const departments = (departmentRows ?? []).map(row => row.department)
     const activeCrew = Number(crewCountRows?.[0]?.active_crew_count ?? 0)
+    const ownerName = (ownerRow as { full_name?: string | null } | null)?.full_name ?? 'Project Owner'
 
     res.json({
       project: {
         id: projectRow.id, // We expose ID so the frontend can check if they are already members
         name: projectRow.name,
+        ownerName,
         location: projectRow.location ?? 'Location pending',
         status: dbProjectStatusToFrontend[projectRow.status] ?? 'pre-production',
+        projectPhase: (projectRow as { project_phase?: string | null }).project_phase ?? 'planning',
         startDate: projectRow.start_date ?? '',
         endDate: projectRow.end_date ?? '',
         enabledDepartments: departments,
@@ -1690,9 +1701,18 @@ projectsRouter.patch(
       throw new HttpError(403, 'You do not have permission to review this join request.')
     }
 
+    const roleUpdates: Record<string, string> = {}
+    if (payload.roleRequested) {
+      const requested = payload.roleRequested as FrontendProjectRole
+      roleUpdates.role_requested = frontendRoleToDbRole[requested]
+      roleUpdates.access_role_requested = frontendRoleToAccessRole[requested]
+      roleUpdates.department = frontendRoleToDepartment[requested]
+    }
+
     const { data: updatedJoinRequest, error: updateError } = await adminClient
       .from('project_join_requests')
       .update({
+        ...roleUpdates,
         status: payload.status,
         review_note: payload.reviewNote?.trim() || null,
         reviewed_by: reviewerId,
@@ -1711,6 +1731,44 @@ projectsRouter.patch(
 
     console.log('[projects][joinRequests][review] db result', { requestId, reviewerId, status: payload.status })
     res.json({ request })
+  }),
+)
+
+projectsRouter.delete(
+  '/join-requests/:requestId',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
+    const userId = req.authUser?.id
+    const requestId = String(req.params.requestId ?? '')
+
+    if (!userId) {
+      throw new HttpError(401, 'Authenticated user context is missing.')
+    }
+
+    const { data: existing, error: fetchError } = await adminClient
+      .from('project_join_requests')
+      .select('id, user_id, status')
+      .eq('id', requestId)
+      .maybeSingle()
+
+    if (fetchError) throw fetchError
+    if (!existing) throw new HttpError(404, 'Join request not found.')
+    if (String((existing as { user_id: string }).user_id) !== userId) {
+      throw new HttpError(403, 'You can only withdraw your own join requests.')
+    }
+    if ((existing as { status: string }).status !== 'pending') {
+      throw new HttpError(409, 'Only pending join requests can be withdrawn.')
+    }
+
+    const { error: deleteError } = await adminClient
+      .from('project_join_requests')
+      .delete()
+      .eq('id', requestId)
+      .eq('user_id', userId)
+
+    if (deleteError) throw deleteError
+
+    res.json({ ok: true })
   }),
 )
 

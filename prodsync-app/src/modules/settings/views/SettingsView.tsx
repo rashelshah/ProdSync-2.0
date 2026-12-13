@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { History, SlidersHorizontal, Users, Wallet, type LucideIcon } from 'lucide-react'
 import { ModuleTabs } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
-import { Surface } from '@/components/shared/Surface'
+import { useProjectsStore } from '@/features/projects/projects.store'
 import { useProject } from '@/context/ProjectContext'
 import { invalidateProjectData } from '@/context/project-sync'
 import { useProjectUser } from '@/features/projects/useProjectUser'
@@ -35,7 +35,9 @@ import {
 
 export function SettingsView() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  const setActiveProject = useProjectsStore(state => state.setActiveProject)
   const user = useProjectUser()
   const {
     project: activeProject,
@@ -367,13 +369,54 @@ export function SettingsView() {
     }
   }
 
+  const [isArchivingProject, setIsArchivingProject] = useState(false)
+
+  const handleExportProjectSnapshot = () => {
+    if (!activeProject || !projectForm) return
+    const snapshot = {
+      exportedAt: new Date().toISOString(),
+      project: {
+        ...activeProject,
+        ...projectForm,
+        budgetAllocations: budgetAllocationsQ.data ?? [],
+      },
+    }
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' })
+    const url = window.URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `${(activeProject.name || 'prodsync-project').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-snapshot.json`
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    window.URL.revokeObjectURL(url)
+    showSuccess('Project snapshot downloaded.')
+  }
+
+  const handleArchiveProject = async () => {
+    if (!activeProjectId) return
+    setIsArchivingProject(true)
+    showLoading('Archiving project...', { id: 'archive-project' })
+    try {
+      await projectsService.deleteProject(activeProjectId)
+      await invalidateProjectData(queryClient, { projectId: activeProjectId, userId: user?.id })
+      setActiveProject(null, 'INR')
+      showSuccess('Project archived.', { id: 'archive-project' })
+      navigate('/projects')
+    } catch (error) {
+      showError(resolveErrorMessage(error, 'Could not archive project.'), { id: 'archive-project' })
+    } finally {
+      setIsArchivingProject(false)
+    }
+  }
+
   if (isLoadingProjectContext && !activeProject) {
     return <PageLoader open message="Loading project settings..." />
   }
 
   if (isErrorProjectContext && !activeProject) {
     return (
-      <div className="page-shell page-shell-narrow max-md:pt-16">
+      <div className="page-shell page-shell-narrow">
         <ErrorState message="Could not load project settings." />
       </div>
     )
@@ -381,23 +424,24 @@ export function SettingsView() {
 
   if (!activeProject || !projectForm) {
     return (
-      <div className="page-shell page-shell-narrow max-md:pt-16">
-        <Surface variant="table" padding="lg">
+      <div className="page-shell page-shell-narrow">
+        <div className="py-12">
           <EmptyState
             icon="settings"
             title="No active project selected"
-            description="Choose a project in the Projects Hub before editing project settings."
+            description="Choose a project in the Project Workspace before editing project settings."
           />
-        </Surface>
+        </div>
       </div>
     )
   }
 
   const spentAmount = projectProgress?.spent ?? activeProject.spentAmount ?? 0
   const progressPercent = projectProgress?.progress ?? activeProject.progressPercent ?? 0
+  const isProjectOwner = Boolean(activeProject.ownerId && user?.id && activeProject.ownerId === user.id)
 
   return (
-    <div className="page-shell page-shell-narrow min-h-[calc(100dvh-6rem)] max-md:min-h-[calc(100dvh-1rem)] max-md:pb-28">
+    <div className="page-shell page-shell-narrow">
       <PageHeader
         eyebrow="Project Settings"
         title="Settings"
@@ -424,15 +468,23 @@ export function SettingsView() {
         id={`settings-panel-${activeTab}`}
         role="tabpanel"
         aria-labelledby={`settings-tab-${activeTab}`}
-        className="flex-1"
+        className="flex-1 pt-0.5"
       >
         {activeTab === 'general' && (
           <GeneralTab
             form={projectForm}
             activeCrewCount={activeProject.activeCrew ?? 0}
             canEditProject={canEditProject}
+            isOwner={isProjectOwner}
+            ownerName={activeProject.ownerName}
+            inviteInfo={inviteInfoQ.data}
+            currency={projectForm.currency}
+            projectPhase={projectForm.projectPhase}
+            isArchiving={isArchivingProject}
             onFieldChange={updateProjectField}
             onToggleDepartment={toggleDepartment}
+            onExportSnapshot={handleExportProjectSnapshot}
+            onArchiveProject={handleArchiveProject}
           />
         )}
 

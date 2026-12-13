@@ -27,21 +27,20 @@ export function PageHeader({
     >
       <div className="min-w-0 flex-1">
         {eyebrow ? (
-          <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
+          <div className="mb-0.5 text-[11px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
             {eyebrow}
           </div>
         ) : null}
         <h1
           className={cn(
-            'truncate text-xl font-semibold tracking-tight text-[color:var(--app-text)] sm:text-[22px]',
-            eyebrow ? 'mt-1' : '',
+            'mb-0.5 truncate text-xl font-semibold leading-tight tracking-tight text-[color:var(--app-text)] sm:text-[22px]',
             titleClassName,
           )}
         >
           {title}
         </h1>
         {subtitle ? (
-          <p className="mt-1 max-w-2xl text-[13.5px] leading-relaxed text-[color:var(--app-muted)]">
+          <p className="mb-0 max-w-2xl text-[13px] leading-relaxed text-[color:var(--app-muted)]">
             {subtitle}
           </p>
         ) : null}

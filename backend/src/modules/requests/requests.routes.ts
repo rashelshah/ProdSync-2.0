@@ -54,6 +54,17 @@ function normalizeRole(value?: string | null) {
   return value?.trim().toUpperCase().replace(/[\s-]+/g, '_') ?? null
 }
 
+function isExecutiveProducerOrOwner(req: Request) {
+  const membershipRole = normalizeRole(req.projectAccess?.membershipRole)
+  const projectRole = normalizeRole(req.projectAccess?.projectRole)
+
+  return Boolean(
+    req.projectAccess?.isOwner
+      || membershipRole === 'EP'
+      || projectRole === 'EXECUTIVE_PRODUCER',
+  )
+}
+
 function canManageApprovals(req: Request) {
   const membershipRole = normalizeRole(req.projectAccess?.membershipRole)
   const projectRole = normalizeRole(req.projectAccess?.projectRole)
@@ -341,10 +352,12 @@ requestsRouter.get('/:projectId', authMiddleware, projectAccessMiddleware, requi
     const requests = pendingApprovals.map(row => {
       const requester = userMap.get(row.requested_by)
       const requesterName = requester?.full_name ?? 'Requester'
+      const metadata = asObject(row.metadata)
       return {
         id: row.id,
         type: row.request_title || row.type,
         department: formatDepartment(row.department),
+        departmentKey: row.department,
         requestedBy: requesterName,
         requestedByInitials: makeInitials(requesterName || 'R'),
         amountINR: Number(row.amount ?? 0),
@@ -354,8 +367,16 @@ requestsRouter.get('/:projectId', authMiddleware, projectAccessMiddleware, requi
         workflowStatus: approvalWorkflowStatus(row),
         stageLabel: stageLabelForPendingApproval(row),
         canAct: canActOnPendingApproval(req, row),
+        canOverride: isExecutiveProducerOrOwner(req),
         notes: pendingApprovalNote(row, userMap),
+        description: row.request_description ?? undefined,
         sourceModule: row.source_module ?? null,
+        approvableTable: row.approvable_table ?? null,
+        approvableId: row.approvable_id ?? null,
+        receiptUrl: asString(metadata.receiptUrl) ?? asString(metadata.receipt_url) ?? null,
+        ocrStatus: asString(metadata.ocrStatus) ?? asString(metadata.ocr_status) ?? null,
+        artDirectorReviewedAt: asString(metadata.artDirectorReviewedAt),
+        isEscalatedOverride: Boolean(metadata.escalatedOverride),
       }
     })
 
@@ -393,14 +414,23 @@ requestsRouter.get('/:projectId/history', authMiddleware, projectAccessMiddlewar
         : (workflowStatus(row) === 'rejected' ? 'rejected' : 'approved')
       const metadata = asObject(row.metadata)
       return {
+        id: row.id,
         requestId: row.request_title || row.id,
+        department: formatDepartment(row.department),
+        departmentKey: row.department,
+        sourceModule: row.source_module ?? null,
+        amountINR: Number(row.amount ?? 0),
         approvedBy: actor?.full_name ?? 'ProdSync',
         role: actor?.role ?? 'Approver',
         timestamp: row.approved_at ?? row.rejected_at ?? asString(metadata.updatedAt) ?? row.updated_at ?? row.submitted_at,
         auditNote: action === 'rejected'
           ? row.rejection_reason ?? asString(metadata.notes) ?? row.request_description ?? ''
-          : asString(metadata.notes) ?? row.request_description ?? '',
+          : asString(metadata.overrideReason) ?? asString(metadata.notes) ?? row.request_description ?? '',
         action,
+        isEscalatedOverride: Boolean(metadata.escalatedOverride),
+        overrideReason: asString(metadata.overrideReason),
+        receiptUrl: asString(metadata.receiptUrl) ?? asString(metadata.receipt_url) ?? null,
+        description: row.request_description ?? undefined,
       }
     })
 
@@ -762,6 +792,141 @@ requestsRouter.post('/:projectId/:requestId/reject', authMiddleware, projectAcce
     })
 
     console.log('[requests][reject] db result', { projectId, requestId })
+    res.json({ ok: true })
+  } catch (error) {
+    next(error)
+  }
+})
+
+requestsRouter.post('/:projectId/:requestId/override', authMiddleware, projectAccessMiddleware, async (req, res, next) => {
+  try {
+    const projectId = String(req.params.projectId ?? '')
+    const requestId = String(req.params.requestId ?? '')
+    const reviewerId = req.authUser?.id
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
+
+    if (!isExecutiveProducerOrOwner(req)) {
+      throw new HttpError(403, 'Only Project Owners and Executive Producers can escalate or override pending stages.')
+    }
+
+    if (reason.length < 3) {
+      throw new HttpError(400, 'Please provide a brief override reason (at least 3 characters).')
+    }
+
+    const approvals = await getApprovalsForProject(projectId)
+    const approval = approvals.find(row => row.id === requestId)
+
+    if (!approval) {
+      throw new HttpError(404, 'Approval request not found.')
+    }
+
+    if (isCompletedApproval(approval)) {
+      throw new HttpError(409, 'This request has already been decided.')
+    }
+
+    const metadata = asObject(approval.metadata)
+    const now = new Date().toISOString()
+
+    if (isArtExpenseApproval(approval)) {
+      await resolveArtExpenseApprovalDecision({
+        projectId,
+        expenseId: approval.approvable_id,
+        approvalId: requestId,
+        reviewerId: reviewerId ?? null,
+        stage: 'producer',
+        decision: 'approved',
+        reason,
+      })
+
+      const { data, error } = await adminClient
+        .from('approvals')
+        .update({
+          approved_by: reviewerId,
+          approved_at: now,
+          rejected_at: null,
+          rejection_reason: null,
+          metadata: {
+            ...metadata,
+            workflowStatus: 'approved',
+            decision: 'approved',
+            escalatedOverride: true,
+            overrideReason: reason,
+            overrideBy: reviewerId,
+            overrideAt: now,
+            notes: `EP Override: ${reason}`,
+            producerReviewedBy: reviewerId,
+            producerReviewedAt: now,
+            updatedAt: now,
+            actedBy: reviewerId,
+          },
+        })
+        .eq('project_id', projectId)
+        .eq('id', requestId)
+        .select('id')
+        .maybeSingle()
+
+      if (error) throw error
+      if (!data) throw new HttpError(404, 'Approval request not found.')
+
+      res.json({ ok: true })
+      return
+    }
+
+    const { data, error } = await adminClient
+      .from('approvals')
+      .update({
+        status: isCameraApproval(approval) ? approval.status : 'approved',
+        approved_by: reviewerId,
+        approved_at: now,
+        rejected_at: null,
+        rejection_reason: null,
+        metadata: {
+          ...metadata,
+          workflowStatus: 'approved',
+          escalatedOverride: true,
+          overrideReason: reason,
+          overrideBy: reviewerId,
+          overrideAt: now,
+          notes: `EP Override: ${reason}`,
+          updatedAt: now,
+          actedBy: reviewerId,
+        },
+      })
+      .eq('project_id', projectId)
+      .eq('id', requestId)
+      .select('id')
+      .maybeSingle()
+
+    if (error) throw error
+    if (!data) throw new HttpError(409, 'This request was just decided by someone else.')
+
+    if (approval.approvable_table === 'wage_payouts' && approval.approvable_id) {
+      await resolveBattaApprovalDecision({ projectId, payoutId: approval.approvable_id, decision: 'approved', actorUserId: reviewerId ?? null })
+    }
+
+    await resolveTransportApprovalDecision({
+      projectId,
+      reviewerId: reviewerId ?? null,
+      decision: 'approved',
+      reason,
+      metadata,
+    })
+
+    const approvalAmount = Number(approval.amount ?? 0)
+    if (approvalAmount > 0) {
+      await recordBudgetHistory({
+        projectId,
+        eventType: 'expense_approved',
+        department: approval.department || 'production',
+        previousAmount: 0,
+        newAmount: approvalAmount,
+        deltaAmount: approvalAmount,
+        reason: `EP Override: ${approval.request_title || 'Approved expenditure'} — ${reason}`,
+        changedBy: reviewerId ?? null,
+        changedByRole: req.projectAccess?.projectRole ?? null,
+      })
+    }
+
     res.json({ ok: true })
   } catch (error) {
     next(error)

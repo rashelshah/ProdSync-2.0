@@ -479,7 +479,7 @@ export function LocationsView() {
   }
 
   return (
-    <div className="page-shell page-shell-narrow pb-24 space-y-5">
+    <div className="page-shell page-shell-narrow">
       {!selectedLocationId ? (
         <>
           <PageHeader
@@ -527,7 +527,7 @@ export function LocationsView() {
       ) : (
         <>
           {/* Detail Header + Breadcrumb */}
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <button
               type="button"
               onClick={handleBackToIndex}

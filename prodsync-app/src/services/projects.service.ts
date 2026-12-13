@@ -46,8 +46,10 @@ interface ProjectsResponse {
 export interface ProjectPreview {
   id: string
   name: string
+  ownerName?: string
   location: string
   status: ProjectRecord['status']
+  projectPhase?: ProjectRecord['projectPhase']
   startDate: string
   endDate: string
   enabledDepartments: ProjectDepartment[]
@@ -378,15 +380,29 @@ export const projectsService = {
     return readApiJson<{ ok: boolean }>(response)
   },
 
-  async reviewJoinRequest(requestId: string, status: 'approved' | 'rejected') {
-    console.log('[projectsService] reviewing join request', { requestId, status })
+  async reviewJoinRequest(
+    requestId: string,
+    status: 'approved' | 'rejected',
+    roleRequested?: ProjectRequestedRole,
+  ) {
+    console.log('[projectsService] reviewing join request', { requestId, status, roleRequested })
     const response = await apiFetch(`/projects/join-requests/${encodeURIComponent(requestId)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(roleRequested ? { roleRequested } : {}),
+      }),
     })
     const payload = await readApiJson<{ request: ProjectJoinRequest | null }>(response)
     console.log('[projectsService] join request review response', { requestId, status })
     return payload.request
+  },
+
+  async withdrawJoinRequest(requestId: string) {
+    const response = await apiFetch(`/projects/join-requests/${encodeURIComponent(requestId)}`, {
+      method: 'DELETE',
+    })
+    return readApiJson<{ ok: boolean }>(response)
   },
 }
 

@@ -292,7 +292,7 @@ export function TransportView() {
 
   if (isLoadingProjectContext || isLoading) {
     return (
-      <div className="page-shell space-y-5 pb-24">
+      <div className="page-shell">
         <div className="h-14 animate-pulse rounded-xl bg-[color:var(--app-surface-recessed)]" />
         <div className="h-24 animate-pulse rounded-xl bg-[color:var(--app-surface-recessed)]" />
         <div className="h-96 animate-pulse rounded-xl bg-[color:var(--app-surface-recessed)]" />
@@ -331,7 +331,7 @@ export function TransportView() {
     null
 
   return (
-    <div className="page-shell space-y-5 pb-24">
+    <div className="page-shell">
       <PageHeader
         eyebrow="Fleet Operations"
         title="Transport & Logistics"
@@ -437,7 +437,7 @@ export function TransportView() {
             id={`transport-tab-panel-${activeTab}`}
             role="tabpanel"
             aria-labelledby={`transport-tab-${activeTab}`}
-            className="pt-1"
+            className="pt-0.5"
           >
             {activeTab === 'live' ? (
               <LiveMapAndFleetTab

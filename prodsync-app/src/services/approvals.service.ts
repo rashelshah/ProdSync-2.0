@@ -66,4 +66,17 @@ export const approvalsService = {
       console.log('[approvalsService] request rejected', { projectId, id })
     }
   },
+  async overrideItem(projectId: string, id: string, reason: string): Promise<void> {
+    if (shouldLog) {
+      console.log('[approvalsService] overriding request stage', { projectId, id })
+    }
+    const response = await apiFetch(`/requests/${withProjectId(projectId)}/${encodeURIComponent(id)}/override`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    })
+    await readApiJson<{ ok: boolean }>(response)
+    if (shouldLog) {
+      console.log('[approvalsService] request stage overridden', { projectId, id })
+    }
+  },
 }
