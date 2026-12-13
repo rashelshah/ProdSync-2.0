@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Hammer, Package, Plus, Receipt } from 'lucide-react'
 import { ActionFeedbackToast } from '@/components/shared/ActionFeedbackToast'
+import { AppSelect } from '@/components/shared/AppSelect'
 import {
   OpenKpiStrip,
   OperationalAlertBanner,
@@ -243,17 +244,18 @@ function ExpenseModal({
         </ModalField>
 
         <ModalField label="Category">
-          <select
+          <AppSelect
             value={form.category}
-            onChange={event => onTextChange('category', event.target.value)}
-            className="project-modal-select"
+            onChange={value => onTextChange('category', value)}
             disabled={isSubmitting}
-          >
-            <option value="construction">Construction</option>
-            <option value="props">Props</option>
-            <option value="materials">Materials</option>
-            <option value="misc">Misc</option>
-          </select>
+            ariaLabel="Expense category"
+            options={[
+              { value: 'construction', label: 'Construction' },
+              { value: 'props', label: 'Props' },
+              { value: 'materials', label: 'Materials' },
+              { value: 'misc', label: 'Misc' },
+            ]}
+          />
         </ModalField>
 
         <ModalField label="Amount">
@@ -454,31 +456,33 @@ function PropModal({
             </ModalField>
 
             <ModalField label="Sourcing Type">
-              <select
+              <AppSelect
                 value={form.sourcingType}
-                onChange={event => onChange('sourcingType', event.target.value)}
-                className="project-modal-select"
+                onChange={value => onChange('sourcingType', value)}
                 disabled={isSubmitting}
-              >
-                <option value="sourced">Sourced</option>
-                <option value="hired">Hired</option>
-              </select>
+                ariaLabel="Sourcing Type"
+                options={[
+                  { value: 'sourced', label: 'Sourced' },
+                  { value: 'hired', label: 'Hired' },
+                ]}
+              />
             </ModalField>
           </>
         )}
 
         <ModalField label="Status">
-          <select
+          <AppSelect
             value={form.status}
-            onChange={event => onChange('status', event.target.value)}
-            className="project-modal-select"
+            onChange={value => onChange('status', value)}
             disabled={isSubmitting}
-          >
-            <option value="in_storage">In Storage</option>
-            <option value="in_use">In Use</option>
-            <option value="returned">Returned</option>
-            <option value="missing">Missing</option>
-          </select>
+            ariaLabel="Prop status"
+            options={[
+              { value: 'in_storage', label: 'In Storage' },
+              { value: 'in_use', label: 'In Use' },
+              { value: 'returned', label: 'Returned' },
+              { value: 'missing', label: 'Missing' },
+            ]}
+          />
         </ModalField>
 
         <ModalField label="Vendor">
@@ -574,16 +578,17 @@ function SetModal({
         </ModalField>
 
         <ModalField label="Status">
-          <select
+          <AppSelect
             value={form.status}
-            onChange={event => onChange('status', event.target.value)}
-            className="project-modal-select"
+            onChange={value => onChange('status', value)}
             disabled={isSubmitting}
-          >
-            <option value="planned">Planned</option>
-            <option value="in_progress">In Progress</option>
-            <option value="completed">Completed</option>
-          </select>
+            ariaLabel="Set status"
+            options={[
+              { value: 'planned', label: 'Planned' },
+              { value: 'in_progress', label: 'In Progress' },
+              { value: 'completed', label: 'Completed' },
+            ]}
+          />
         </ModalField>
 
         <ModalField label="Progress %">

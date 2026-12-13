@@ -60,6 +60,37 @@
     background: rgba(161, 161, 170, 0.55);
   }
 
+  .sidebar-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .sidebar-scrollbar:hover {
+    scrollbar-color: rgba(113, 113, 122, 0.35) transparent;
+  }
+
+  .sidebar-scrollbar::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+
+  .sidebar-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .sidebar-scrollbar::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 999px;
+  }
+
+  .sidebar-scrollbar:hover::-webkit-scrollbar-thumb {
+    background: rgba(113, 113, 122, 0.32);
+  }
+
+  .sidebar-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(113, 113, 122, 0.55);
+  }
+
   .tapered-divider-h {
     background: linear-gradient(
       90deg,
@@ -121,6 +152,7 @@
     --app-surface: #EFECE6;
     --app-surface-strong: #FCFBF9;
     --app-surface-muted: #ECEAE4;
+    --app-surface-hover: rgba(24, 24, 27, 0.05);
     --app-surface-recessed: rgba(24, 24, 27, 0.03);
     --app-text: #1A1A1D;
     --app-text-secondary: #52525B;
@@ -151,6 +183,7 @@
     --app-surface: #08080A;
     --app-surface-strong: #0C0C0E;
     --app-surface-muted: #131316;
+    --app-surface-hover: rgba(255, 255, 255, 0.045);
     --app-surface-recessed: rgba(255, 255, 255, 0.025);
     --app-text: #EDEDEF;
     --app-text-secondary: #9A9AA2;

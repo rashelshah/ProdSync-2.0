@@ -113,6 +113,8 @@ export function SettingsView() {
   } | null>(null)
   const [isSavingAllocations, setIsSavingAllocations] = useState(false)
   const [allocationSaveError, setAllocationSaveError] = useState<string | null>(null)
+  const [budgetChangeReason, setBudgetChangeReason] = useState('')
+  const [allocationReason, setAllocationReason] = useState('')
 
   const [isSaving, setIsSaving] = useState(false)
 
@@ -203,6 +205,7 @@ export function SettingsView() {
     setEditingAllocationsProjectId(null)
     setAllocationsDraftState(null)
     setAllocationSaveError(null)
+    setAllocationReason('')
   }
 
   function updateAllocationAmount(department: BudgetAllocationDepartment, value: string) {
@@ -237,6 +240,7 @@ export function SettingsView() {
 
   function discardChanges() {
     setProjectDraftState(null)
+    setBudgetChangeReason('')
   }
 
   function handleImportedBudget() {
@@ -290,6 +294,7 @@ export function SettingsView() {
           allocatedAmount: Number(row.allocatedAmount) || 0,
           allocatedPercentage: Number(row.allocatedPercentage) || 0,
         })),
+        allocationReason,
       )
 
       await invalidateProjectData(queryClient, {
@@ -299,6 +304,7 @@ export function SettingsView() {
 
       setEditingAllocationsProjectId(null)
       setAllocationsDraftState(null)
+      setAllocationReason('')
       showSuccess('Department allocations updated.', { id: 'budget-allocations-save' })
     } catch (error) {
       const message = resolveErrorMessage(error, 'Could not save department allocations.')
@@ -342,6 +348,7 @@ export function SettingsView() {
         endDate: projectForm.endDate,
         enabledDepartments: projectForm.enabledDepartments,
         otRulesLabel: projectForm.otRulesLabel.trim(),
+        budgetReason: budgetChangeReason.trim() || undefined,
       })
 
       await invalidateProjectData(queryClient, {
@@ -434,9 +441,11 @@ export function SettingsView() {
             currency={projectForm.currency}
             budget={projectForm.budget}
             budgetValue={budgetValue}
+            budgetChangeReason={budgetChangeReason}
             spentAmount={spentAmount}
             progressPercent={progressPercent}
             allocationRows={allocationRows}
+            allocationReason={allocationReason}
             allocationTotalAmount={allocationTotalAmount}
             allocationTotalPercentage={allocationTotalPercentage}
             allocationRemaining={allocationRemaining}
@@ -450,6 +459,8 @@ export function SettingsView() {
             canEditProject={canEditProject}
             onCurrencyChange={nextCurrency => updateProjectField('currency', nextCurrency)}
             onBudgetChange={handleBudgetChange}
+            onBudgetReasonChange={setBudgetChangeReason}
+            onAllocationReasonChange={setAllocationReason}
             onAllocationAmountChange={updateAllocationAmount}
             onAllocationPercentageChange={updateAllocationPercentage}
             onRetryAllocations={() => void budgetAllocationsQ.refetch()}

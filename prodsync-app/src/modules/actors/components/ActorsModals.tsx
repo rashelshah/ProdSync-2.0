@@ -1,12 +1,12 @@
 import { Loader2, Plus, X } from 'lucide-react'
 import { ActorAutocomplete, type AutocompleteSuggestion } from '@/components/shared/ActorAutocomplete'
 import { AppDrawer, AppModal, FormField } from '@/components/shared/AppModal'
+import { AppSelect } from '@/components/shared/AppSelect'
 import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
 import {
   FORM_BTN_PRIMARY,
   FORM_BTN_SECONDARY,
   FORM_INPUT_CLASS,
-  FORM_SELECT_CLASS,
   FORM_TEXTAREA_CLASS,
 } from '@/components/shared/formClasses'
 import type {
@@ -166,42 +166,43 @@ export function CreateCallSheetDrawer({
           </FormField>
 
           <FormField label="Project Location" required>
-            <select
+            <AppSelect
               value={form.locationId}
               disabled={isSubmitting}
-              onChange={(e) => {
-                const loc = projectLocations.find((item) => item.id === e.target.value)
+              ariaLabel="Project Location"
+              onChange={(value) => {
+                const loc = projectLocations.find((item) => item.id === value)
                 onFormChange((prev) => ({
                   ...prev,
                   locationId: loc?.id ?? '',
                   location: loc?.name ?? '',
                 }))
               }}
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="">Select project location</option>
-              {projectLocations.map((location) => (
-                <option key={location.id} value={location.id}>
-                  {location.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: 'Select project location' },
+                ...projectLocations.map((location) => ({
+                  value: location.id,
+                  label: location.name,
+                })),
+              ]}
+            />
           </FormField>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField label="Call Type" required>
-            <select
+            <AppSelect
               value={form.callType}
               disabled={isSubmitting}
-              onChange={(e) => onCallTypeChange(e.target.value as ActorCallSheetType)}
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="standard">Standard Shift</option>
-              <option value="one_and_half">1.5 Shift</option>
-              <option value="double">Double Shift</option>
-              <option value="custom">Custom Time</option>
-            </select>
+              ariaLabel="Call Type"
+              onChange={(value) => onCallTypeChange(value as ActorCallSheetType)}
+              options={[
+                { value: 'standard', label: 'Standard Shift' },
+                { value: 'one_and_half', label: '1.5 Shift' },
+                { value: 'double', label: 'Double Shift' },
+                { value: 'custom', label: 'Custom Time' },
+              ]}
+            />
           </FormField>
 
           {form.callType === 'custom' ? (
@@ -235,18 +236,16 @@ export function CreateCallSheetDrawer({
             </div>
           ) : (
             <FormField label="Shift Window" required>
-              <select
-                value={presetIndex}
+              <AppSelect
+                value={String(presetIndex)}
                 disabled={isSubmitting}
-                onChange={(e) => onPresetChange(Number(e.target.value))}
-                className={FORM_SELECT_CLASS}
-              >
-                {activePresets.map((preset, index) => (
-                  <option key={preset.label} value={index}>
-                    {preset.label}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Shift Window"
+                onChange={(value) => onPresetChange(Number(value))}
+                options={activePresets.map((preset, index) => ({
+                  value: String(index),
+                  label: preset.label,
+                }))}
+              />
             </FormField>
           )}
         </div>
@@ -260,17 +259,18 @@ export function CreateCallSheetDrawer({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Role Group">
-              <select
+              <AppSelect
                 value={assignmentType}
                 disabled={isSubmitting}
-                onChange={(e) =>
-                  onAssignmentTypeChange(e.target.value as ActorCallSheetAssignmentType)
+                ariaLabel="Role Group"
+                onChange={(value) =>
+                  onAssignmentTypeChange(value as ActorCallSheetAssignmentType)
                 }
-                className={FORM_SELECT_CLASS}
-              >
-                <option value="actor">Actor / Cast</option>
-                <option value="crew">Crew Member</option>
-              </select>
+                options={[
+                  { value: 'actor', label: 'Actor / Cast' },
+                  { value: 'crew', label: 'Crew Member' },
+                ]}
+              />
             </FormField>
 
             {assignmentType === 'actor' ? (
@@ -294,19 +294,19 @@ export function CreateCallSheetDrawer({
               </FormField>
             ) : (
               <FormField label="Crew Member" required>
-                <select
+                <AppSelect
                   value={crewDraftId}
                   disabled={isSubmitting}
-                  onChange={(e) => onCrewDraftChange(e.target.value)}
-                  className={FORM_SELECT_CLASS}
-                >
-                  <option value="">Select crew member</option>
-                  {crewMembers.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.name} · {member.department} ({member.designation})
-                    </option>
-                  ))}
-                </select>
+                  ariaLabel="Crew Member"
+                  onChange={onCrewDraftChange}
+                  options={[
+                    { value: '', label: 'Select crew member' },
+                    ...crewMembers.map((member) => ({
+                      value: member.id,
+                      label: `${member.name} · ${member.department} (${member.designation})`,
+                    })),
+                  ]}
+                />
               </FormField>
             )}
           </div>
@@ -599,20 +599,21 @@ export function AddActorPaymentModal({
           </FormField>
 
           <FormField label="Payment Type" required>
-            <select
+            <AppSelect
               value={form.paymentType}
               disabled={isSubmitting}
-              onChange={(e) =>
+              ariaLabel="Payment Type"
+              onChange={(value) =>
                 onChange((prev) => ({
                   ...prev,
-                  paymentType: e.target.value as ActorPaymentType,
+                  paymentType: value as ActorPaymentType,
                 }))
               }
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="batta">Batta (daily allowance)</option>
-              <option value="remuneration">Remuneration (contract payment)</option>
-            </select>
+              options={[
+                { value: 'batta', label: 'Batta (daily allowance)' },
+                { value: 'remuneration', label: 'Remuneration (contract payment)' },
+              ]}
+            />
           </FormField>
         </div>
 

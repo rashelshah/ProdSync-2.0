@@ -1,5 +1,5 @@
 import { apiFetch, readApiJson } from '@/lib/api'
-import type { BudgetAllocationDepartment, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, ProjectSearchResult, PlanningSectionType, ProjectTeamMember } from '@/types'
+import type { BudgetAllocationDepartment, PaginatedBudgetHistory, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, ProjectSearchResult, PlanningSectionType, ProjectTeamMember } from '@/types'
 
 interface BackendProject {
   id: string
@@ -94,6 +94,8 @@ interface JoinRequestCreateInput {
 
 interface UpdateProjectInput extends CreateProjectInput {
   projectId: string
+  reason?: string
+  budgetReason?: string
 }
 
 function toProjectRecord(project: BackendProject): ProjectRecord {
@@ -297,11 +299,14 @@ export const projectsService = {
     department: BudgetAllocationDepartment
     allocatedAmount: number
     allocatedPercentage: number
-  }>) {
+  }>, reason?: string) {
     console.log('[projectsService] saving budget allocations', { projectId, count: allocations.length })
     const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/budget-allocation`, {
       method: 'POST',
-      body: JSON.stringify({ allocations }),
+      body: JSON.stringify({
+        allocations,
+        ...(reason?.trim() ? { reason: reason.trim() } : {}),
+      }),
     })
     return readApiJson<{
       allocations: ProjectBudgetAllocation[]
@@ -312,6 +317,27 @@ export const projectsService = {
         budget: number
       }
     }>(response)
+  },
+
+  async getBudgetHistory(
+    projectId: string,
+    params?: {
+      page?: number
+      pageSize?: number
+      eventType?: string
+      department?: string
+    },
+  ) {
+    const query = new URLSearchParams()
+    if (params?.page) query.set('page', String(params.page))
+    if (params?.pageSize) query.set('pageSize', String(params.pageSize))
+    if (params?.eventType && params.eventType !== 'all') query.set('eventType', params.eventType)
+    if (params?.department && params.department !== 'all') query.set('department', params.department)
+    const qs = query.toString()
+    const response = await apiFetch(
+      `/projects/${encodeURIComponent(projectId)}/budget-history${qs ? `?${qs}` : ''}`,
+    )
+    return readApiJson<PaginatedBudgetHistory>(response)
   },
 
   async createJoinRequest(input: JoinRequestCreateInput) {

@@ -13,7 +13,7 @@ export type LocationPermissionType =
   | 'environmental_clearance'
   | 'custom'
 export type LocationPermissionStatus = 'pending' | 'submitted' | 'approved' | 'rejected' | 'expired'
-export type LocationAmenityType = 'hospital' | 'police_station' | 'petrol_bunk'
+export type LocationAmenityType = 'hospital' | 'police_station' | 'petrol_bunk' | 'hotel'
 export type LocationCostType = 'rent' | 'permit_fee' | 'security_fee' | 'other'
 
 export interface LocationReadinessRecord {
@@ -40,6 +40,8 @@ export interface LocationRecord {
   riskLevel: LocationRiskLevel
   status: LocationStatus
   notes: string | null
+  coverMediaId?: string | null
+  coverPhotoUrl?: string | null
   createdBy: string | null
   updatedBy: string | null
   createdAt: string
@@ -109,6 +111,7 @@ export interface LocationPermissionRecord {
   issueDate: string | null
   expiryDate: string | null
   daysRemaining: number | null
+  feeAmount?: number
   notes: string | null
   createdAt: string
   updatedAt: string
@@ -128,6 +131,7 @@ export interface LocationAmenityRecord {
   longitude: number | null
   mapLink: string | null
   source: 'manual' | 'mapbox'
+  pinnedToCallSheet?: boolean
   updatedAt: string
 }
 
@@ -306,6 +310,8 @@ export interface CreateLocationInput {
 
 export interface UpdateLocationInput extends Partial<Omit<CreateLocationInput, 'projectId'>> {
   projectId: string
+  coverMediaId?: string | null
+  coverPhotoUrl?: string | null
 }
 
 export interface CreateLocationPermissionInput {
@@ -317,11 +323,13 @@ export interface CreateLocationPermissionInput {
   status: LocationPermissionStatus
   issueDate?: string
   expiryDate?: string
+  feeAmount?: number
   notes?: string
 }
 
 export interface UpsertLocationAmenityInput {
   projectId: string
+  id?: string
   amenityType: LocationAmenityType
   name?: string | null
   address?: string | null
@@ -330,6 +338,7 @@ export interface UpsertLocationAmenityInput {
   latitude?: number
   longitude?: number
   mapLink?: string | null
+  pinnedToCallSheet?: boolean
   source?: 'manual' | 'mapbox'
 }
 

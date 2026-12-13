@@ -1,10 +1,22 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BarChart3, Check, ChevronRight, PieChart, RotateCcw, Settings2, SlidersHorizontal } from 'lucide-react'
-import { Surface } from '@/components/shared/Surface'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  BarChart3,
+  Check,
+  ChevronRight,
+  History,
+  PieChart,
+  RotateCcw,
+  Settings2,
+  SlidersHorizontal,
+} from 'lucide-react'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { cn, formatCurrency, formatDate, timeAgo } from '@/utils'
 import {
   MIN_DASHBOARD_METRICS,
+  reconcileDepartmentBudgetRows,
   type DashboardMetricDefinition,
   type DashboardMetricId,
   type RenderedMetric,
@@ -17,6 +29,50 @@ import type {
   ProjectRecord,
   ReportDepartmentRow,
 } from '@/types'
+import { BudgetAuditModal, BudgetHistoryTable } from './BudgetHistorySection'
+
+function resolveAlertRoute(source?: string): string {
+  switch (source) {
+    case 'transport':
+      return '/transport'
+    case 'crew':
+      return '/crew'
+    case 'locations':
+      return '/locations'
+    case 'food_beverages':
+      return '/food-beverages'
+    case 'camera':
+      return '/camera'
+    case 'expenses':
+      return '/expenses'
+    case 'approvals':
+      return '/approvals'
+    case 'wardrobe':
+      return '/wardrobe'
+    case 'actors':
+      return '/actors'
+    case 'accommodation':
+      return '/accommodation'
+    default:
+      return '/settings'
+  }
+}
+
+function resolveActivityRoute(moduleName?: string): string {
+  const normalized = (moduleName ?? '').toLowerCase()
+  if (normalized.includes('location')) return '/locations'
+  if (normalized.includes('transport') || normalized.includes('trip') || normalized.includes('fuel')) return '/transport'
+  if (normalized.includes('crew') || normalized.includes('wage') || normalized.includes('attendance')) return '/crew'
+  if (normalized.includes('food') || normalized.includes('cater') || normalized.includes('meal')) return '/food-beverages'
+  if (normalized.includes('camera') || normalized.includes('asset')) return '/camera'
+  if (normalized.includes('art') || normalized.includes('expense') || normalized.includes('prop')) return '/expenses'
+  if (normalized.includes('wardrobe') || normalized.includes('costume')) return '/wardrobe'
+  if (normalized.includes('actor') || normalized.includes('junior') || normalized.includes('cast')) return '/actors'
+  if (normalized.includes('accom') || normalized.includes('hotel')) return '/accommodation'
+  if (normalized.includes('approv')) return '/approvals'
+  if (normalized.includes('budget') || normalized.includes('phase') || normalized.includes('setting')) return '/settings'
+  return '/reports'
+}
 
 export function CustomizeKpisPopover({
   availableMetrics,
@@ -67,26 +123,26 @@ export function CustomizeKpisPopover({
         <div
           role="dialog"
           aria-label="Customize dashboard KPIs"
-          className="absolute right-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-800 dark:bg-zinc-950"
+          className="absolute right-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-strong)] p-4 shadow-xl"
         >
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-200/80 dark:border-zinc-800">
+          <div className="flex items-center justify-between gap-2 border-b border-[color:var(--app-border)] pb-3">
             <div>
-              <p className="text-[13px] font-semibold text-zinc-900 dark:text-white">Visible KPIs</p>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
+              <p className="text-[13px] font-semibold text-[color:var(--app-text)]">Visible KPIs</p>
+              <p className="text-[11px] text-[color:var(--app-muted)] tabular-nums">
                 {selectedIds.length} of {availableMetrics.length} metrics shown · Min {MIN_DASHBOARD_METRICS}
               </p>
             </div>
             <button
               type="button"
               onClick={onReset}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-orange-600 transition-colors hover:bg-orange-500/10 dark:text-orange-400"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[color:var(--app-accent-soft-text)] transition-colors hover:bg-[color:var(--app-accent-soft)]"
             >
               <RotateCcw className="h-3 w-3" />
               Reset
             </button>
           </div>
 
-          <div className="mt-2 max-h-72 space-y-1 overflow-y-auto settings-scrollbar pr-1">
+          <div className="mt-2 max-h-72 space-y-1 overflow-y-auto pr-1 settings-scrollbar">
             {availableMetrics.map(metric => {
               const isSelected = selectedIds.includes(metric.id)
               const isLocked = isSelected && selectedIds.length <= MIN_DASHBOARD_METRICS
@@ -99,21 +155,21 @@ export function CustomizeKpisPopover({
                   className={cn(
                     'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors',
                     isSelected
-                      ? 'bg-orange-500/10 text-zinc-900 dark:text-white'
-                      : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900',
+                      ? 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-text)]'
+                      : 'text-[color:var(--app-text-secondary)] hover:bg-[color:var(--app-surface-muted)]',
                     isLocked && 'cursor-not-allowed opacity-70',
                   )}
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-medium">{metric.label}</p>
-                    <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">{metric.description}</p>
+                    <p className="truncate text-[11px] text-[color:var(--app-muted)]">{metric.description}</p>
                   </div>
                   <span
                     className={cn(
                       'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
                       isSelected
-                        ? 'border-orange-500 bg-orange-500 text-black'
-                        : 'border-zinc-300 dark:border-zinc-700',
+                        ? 'border-[color:var(--app-accent)] bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)]'
+                        : 'border-[color:var(--app-border-strong)]',
                     )}
                   >
                     {isSelected ? <Check className="h-3 w-3" strokeWidth={2.5} /> : null}
@@ -146,16 +202,16 @@ export function DashboardKpiStrip({ metrics }: { metrics: RenderedMetric[] }) {
         {metrics.map((metric, idx) => (
           <div key={metric.id} className="relative flex min-w-0 items-stretch gap-5">
             {idx > 0 && count <= 5 && (
-              <TaperedDivider orientation="vertical" className="hidden lg:block -ml-3" />
+              <TaperedDivider orientation="vertical" className="-ml-3 hidden lg:block" />
             )}
             <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
               <p
                 title={metric.label}
-                className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400"
+                className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]"
               >
                 {metric.label}
               </p>
-              <p className="truncate text-xl font-semibold tracking-tight text-zinc-900 tabular-nums dark:text-white sm:text-2xl">
+              <p className="truncate text-xl font-semibold tracking-tight text-[color:var(--app-text)] tabular-nums sm:text-2xl">
                 {metric.value}
               </p>
               <p
@@ -164,8 +220,8 @@ export function DashboardKpiStrip({ metrics }: { metrics: RenderedMetric[] }) {
                   metric.tone === 'critical'
                     ? 'text-red-500 dark:text-red-400'
                     : metric.tone === 'warning'
-                      ? 'text-orange-600 dark:text-orange-400'
-                      : 'text-zinc-500 dark:text-zinc-400',
+                      ? 'text-[color:var(--app-accent-soft-text)]'
+                      : 'text-[color:var(--app-muted)]',
                 )}
               >
                 {metric.subLabel}
@@ -177,13 +233,6 @@ export function DashboardKpiStrip({ metrics }: { metrics: RenderedMetric[] }) {
       <TaperedDivider />
     </div>
   )
-}
-
-interface DepartmentBarDatum {
-  department: string
-  label: string
-  allocated: number
-  spent: number
 }
 
 export function DepartmentBudgetChart({
@@ -201,41 +250,26 @@ export function DepartmentBudgetChart({
   locationsDashboard?: LocationDashboardRecord
   onConfigureBudget: () => void
 }) {
-  const [mode, setMode] = useState<'breakdown' | 'readiness'>(canSeeBudget ? 'breakdown' : 'readiness')
+  const [mode, setMode] = useState<'breakdown' | 'readiness' | 'history'>(
+    canSeeBudget ? 'breakdown' : 'readiness',
+  )
   const [hoveredDept, setHoveredDept] = useState<string | null>(null)
+  const [auditModalOpen, setAuditModalOpen] = useState(false)
   const currency = activeProject?.currency ?? 'INR'
+  const projectBudget = activeProject?.budgetUSD ?? 0
 
-  const rows: DepartmentBarDatum[] = useMemo(() => {
-    const map = new Map<string, DepartmentBarDatum>()
+  const reconciled = useMemo(
+    () =>
+      reconcileDepartmentBudgetRows({
+        budgetAllocations,
+        reportDepartments,
+        totalBudget: projectBudget,
+      }),
+    [budgetAllocations, projectBudget, reportDepartments],
+  )
 
-    for (const alloc of budgetAllocations) {
-      const key = String(alloc.department).toLowerCase()
-      const label = alloc.department.charAt(0).toUpperCase() + alloc.department.slice(1)
-      map.set(key, {
-        department: key,
-        label,
-        allocated: alloc.allocatedAmount ?? 0,
-        spent: 0,
-      })
-    }
-
-    for (const row of reportDepartments) {
-      const key = String(row.department).toLowerCase()
-      const existing = map.get(key)
-      map.set(key, {
-        department: key,
-        label: row.label || existing?.label || key,
-        allocated: row.budget > 0 ? row.budget : existing?.allocated ?? 0,
-        spent: row.spent ?? 0,
-      })
-    }
-
-    return Array.from(map.values()).sort((a, b) => Math.max(b.allocated, b.spent) - Math.max(a.allocated, a.spent))
-  }, [budgetAllocations, reportDepartments])
-
-  const totalAllocated = rows.reduce((sum, item) => sum + item.allocated, 0)
-  const totalSpent = rows.reduce((sum, item) => sum + item.spent, 0)
-  const projectBudget = activeProject?.budgetUSD ?? totalAllocated
+  const { rows, totalAllocated, totalSpent, allocatedPct } = reconciled
+  const effectiveBudget = projectBudget > 0 ? projectBudget : totalAllocated
   const maxBarValue = rows.reduce((max, item) => Math.max(max, item.allocated, item.spent), 0)
   const hasFinancialRows = rows.some(r => r.allocated > 0 || r.spent > 0)
 
@@ -244,33 +278,39 @@ export function DepartmentBudgetChart({
   const readinessPct = readinessTotal > 0 ? Math.round((readinessReady / readinessTotal) * 100) : 0
 
   return (
-    <Surface variant="raised" padding="none" className="p-5 flex flex-col justify-between">
+    <div className="flex min-w-0 flex-col justify-between">
       <div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="section-title">
-              {mode === 'breakdown' && canSeeBudget ? 'Department Budget vs. Actuals' : 'Operational Readiness & Spend Mix'}
+            <h2 className="text-[15px] font-semibold tracking-tight text-[color:var(--app-text)]">
+              {mode === 'history'
+                ? 'Budget Revision History'
+                : mode === 'breakdown' && canSeeBudget
+                  ? 'Department Budget vs. Actuals'
+                  : 'Operational Readiness & Spend Mix'}
             </h2>
-            <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-              {mode === 'breakdown' && canSeeBudget
-                ? 'Allocated budgets compared against recorded actual spend.'
-                : 'Budget utilization and location permission status.'}
+            <p className="mt-0.5 text-[12.5px] text-[color:var(--app-muted)]">
+              {mode === 'history'
+                ? 'Audited changes to project cap, department allocations, and expenses.'
+                : mode === 'breakdown' && canSeeBudget
+                  ? `${allocatedPct.toFixed(1).replace(/\.0$/, '')}% allocated · ${formatCurrency(totalAllocated, currency)} across departments`
+                  : 'Budget utilization and location permission status.'}
             </p>
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="flex items-center gap-0.5 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-0.5">
             {canSeeBudget && (
               <button
                 type="button"
                 onClick={() => setMode('breakdown')}
                 className={cn(
-                  'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors',
+                  'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-medium transition-colors',
                   mode === 'breakdown'
-                    ? 'bg-orange-500 text-black font-semibold'
-                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white',
+                    ? 'bg-[color:var(--app-accent)] font-semibold text-[color:var(--app-accent-fg)]'
+                    : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
                 )}
               >
-                <BarChart3 className="h-3.5 w-3.5" />
+                <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
                 Breakdown
               </button>
             )}
@@ -278,28 +318,50 @@ export function DepartmentBudgetChart({
               type="button"
               onClick={() => setMode('readiness')}
               className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors',
+                'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-medium transition-colors',
                 mode === 'readiness'
-                  ? 'bg-orange-500 text-black font-semibold'
-                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white',
+                  ? 'bg-[color:var(--app-accent)] font-semibold text-[color:var(--app-accent-fg)]'
+                  : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
               )}
             >
-              <PieChart className="h-3.5 w-3.5" />
+              <PieChart className="h-3.5 w-3.5" aria-hidden="true" />
               Summary
             </button>
+            {canSeeBudget && (
+              <button
+                type="button"
+                onClick={() => setMode('history')}
+                className={cn(
+                  'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-medium transition-colors',
+                  mode === 'history'
+                    ? 'bg-[color:var(--app-accent)] font-semibold text-[color:var(--app-accent-fg)]'
+                    : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
+                )}
+              >
+                <History className="h-3.5 w-3.5" aria-hidden="true" />
+                Budget History
+              </button>
+            )}
           </div>
         </div>
 
         <TaperedDivider className="my-4" />
 
-        {mode === 'breakdown' && canSeeBudget ? (
+        {mode === 'history' && canSeeBudget ? (
+          <BudgetHistoryTable
+            projectId={activeProject?.id}
+            currency={currency}
+            defaultPageSize={5}
+            onOpenFullAudit={() => setAuditModalOpen(true)}
+          />
+        ) : mode === 'breakdown' && canSeeBudget ? (
           !hasFinancialRows ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] text-[color:var(--app-muted)]">
                 <BarChart3 className="h-5 w-5" strokeWidth={1.75} />
               </div>
-              <p className="mt-3 text-sm font-medium text-zinc-900 dark:text-white">No department spend recorded yet</p>
-              <p className="mt-1 max-w-sm text-[13px] text-zinc-500 dark:text-zinc-400">
+              <p className="mt-3 text-sm font-medium text-[color:var(--app-text)]">No department spend recorded yet</p>
+              <p className="mt-1 max-w-sm text-[13px] text-[color:var(--app-muted)]">
                 Allocate department budgets in Settings to track planned caps against live production expenses.
               </p>
               <button
@@ -312,7 +374,7 @@ export function DepartmentBudgetChart({
               </button>
             </div>
           ) : (
-            <div className="max-h-[340px] space-y-3.5 overflow-y-auto pr-1 settings-scrollbar">
+            <div className="max-h-[360px] space-y-3 overflow-y-auto pr-1 settings-scrollbar">
               {rows.map(row => {
                 const base = maxBarValue > 0 ? maxBarValue : 1
                 const allocWidth = Math.max(0, Math.min((row.allocated / base) * 100, 100))
@@ -327,28 +389,28 @@ export function DepartmentBudgetChart({
                     onMouseLeave={() => setHoveredDept(null)}
                     className={cn(
                       'rounded-lg px-2 py-1.5 transition-colors',
-                      hoveredDept === row.department && 'bg-zinc-100/70 dark:bg-white/[0.03]',
+                      hoveredDept === row.department && 'bg-[color:var(--app-surface-recessed)]',
                     )}
                     title={`${row.label}: ${formatCurrency(row.spent, currency)} spent of ${formatCurrency(row.allocated, currency)} allocated (${ratio}%)`}
                   >
                     <div className="flex items-center justify-between gap-3 text-[13px]">
-                      <span className="truncate font-medium text-zinc-900 dark:text-white">{row.label}</span>
+                      <span className="truncate font-medium text-[color:var(--app-text)]">{row.label}</span>
                       <div className="flex shrink-0 items-center gap-2.5 tabular-nums">
-                        <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                        <span className="text-xs text-[color:var(--app-muted)]">
                           {formatCurrency(row.spent, currency)} / {formatCurrency(row.allocated, currency)}
                         </span>
-                        <span className={cn('w-10 text-right text-xs font-semibold', isOver ? 'text-red-500' : 'text-zinc-900 dark:text-white')}>
+                        <span className={cn('w-10 text-right text-xs font-semibold', isOver ? 'text-red-500' : 'text-[color:var(--app-text)]')}>
                           {ratio}%
                         </span>
                       </div>
                     </div>
-                    <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-200/80 dark:bg-zinc-800">
+                    <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-[color:var(--app-surface-muted)]">
                       <div
-                        className="absolute inset-y-0 left-0 rounded-full bg-orange-500/25"
+                        className="absolute inset-y-0 left-0 rounded-full bg-[color:var(--app-accent)]/25"
                         style={{ width: `${allocWidth}%` }}
                       />
                       <div
-                        className={cn('relative h-full rounded-full transition-[width] duration-300', isOver ? 'bg-red-500' : 'bg-orange-500')}
+                        className={cn('relative h-full rounded-full transition-[width] duration-300', isOver ? 'bg-red-500' : 'bg-[color:var(--app-accent)]')}
                         style={{ width: `${spentWidth}%` }}
                       />
                     </div>
@@ -362,18 +424,18 @@ export function DepartmentBudgetChart({
             {canSeeBudget && (
               <div>
                 <div className="flex items-center justify-between text-[13px]">
-                  <span className="font-medium text-zinc-900 dark:text-white">Spend vs. Total Budget</span>
-                  <span className="tabular-nums text-xs text-zinc-500 dark:text-zinc-400">
-                    {formatCurrency(totalSpent, currency)} / {formatCurrency(projectBudget, currency)}
+                  <span className="font-medium text-[color:var(--app-text)]">Spend vs. Total Budget</span>
+                  <span className="tabular-nums text-xs text-[color:var(--app-muted)]">
+                    {formatCurrency(totalSpent, currency)} / {formatCurrency(effectiveBudget, currency)}
                   </span>
                 </div>
-                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[color:var(--app-surface-muted)]">
                   <div
                     className={cn(
                       'h-full rounded-full transition-[width]',
-                      totalSpent > projectBudget && projectBudget > 0 ? 'bg-red-500' : 'bg-orange-500',
+                      totalSpent > effectiveBudget && effectiveBudget > 0 ? 'bg-red-500' : 'bg-[color:var(--app-accent)]',
                     )}
-                    style={{ width: `${projectBudget > 0 ? Math.min(100, Math.round((totalSpent / projectBudget) * 100)) : 0}%` }}
+                    style={{ width: `${effectiveBudget > 0 ? Math.min(100, Math.round((totalSpent / effectiveBudget) * 100)) : 0}%` }}
                   />
                 </div>
               </div>
@@ -381,29 +443,29 @@ export function DepartmentBudgetChart({
 
             <div>
               <div className="flex items-center justify-between text-[13px]">
-                <span className="font-medium text-zinc-900 dark:text-white">Location Readiness</span>
-                <span className="tabular-nums text-xs font-semibold text-zinc-900 dark:text-white">
+                <span className="font-medium text-[color:var(--app-text)]">Location Readiness</span>
+                <span className="tabular-nums text-xs font-semibold text-[color:var(--app-text)]">
                   {readinessReady} / {readinessTotal} Shoot Ready ({readinessPct}%)
                 </span>
               </div>
-              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[color:var(--app-surface-muted)]">
                 <div
-                  className="h-full rounded-full bg-orange-500 transition-[width]"
+                  className="h-full rounded-full bg-[color:var(--app-accent)] transition-[width]"
                   style={{ width: `${readinessPct}%` }}
                 />
               </div>
-              <div className="mt-3 grid grid-cols-3 divide-x divide-zinc-200/70 text-xs dark:divide-zinc-800">
+              <div className="mt-3 grid grid-cols-3 divide-x divide-[color:var(--app-hairline)] text-xs">
                 <div className="pr-3">
-                  <span className="text-zinc-500 dark:text-zinc-400">Active Sets</span>
-                  <p className="mt-0.5 font-semibold text-zinc-900 tabular-nums dark:text-white">{readinessTotal}</p>
+                  <span className="text-[color:var(--app-muted)]">Active Sets</span>
+                  <p className="mt-0.5 font-semibold text-[color:var(--app-text)] tabular-nums">{readinessTotal}</p>
                 </div>
                 <div className="px-3">
-                  <span className="text-zinc-500 dark:text-zinc-400">Pending Permits</span>
-                  <p className="mt-0.5 font-semibold text-zinc-900 tabular-nums dark:text-white">{locationsDashboard?.pendingPermissions ?? 0}</p>
+                  <span className="text-[color:var(--app-muted)]">Pending Permits</span>
+                  <p className="mt-0.5 font-semibold text-[color:var(--app-text)] tabular-nums">{locationsDashboard?.pendingPermissions ?? 0}</p>
                 </div>
                 <div className="pl-3">
-                  <span className="text-zinc-500 dark:text-zinc-400">Expiring (7d)</span>
-                  <p className={cn('mt-0.5 font-semibold tabular-nums', (locationsDashboard?.expiringPermissions7Days ?? 0) > 0 ? 'text-orange-500' : 'text-zinc-900 dark:text-white')}>
+                  <span className="text-[color:var(--app-muted)]">Expiring (7d)</span>
+                  <p className={cn('mt-0.5 font-semibold tabular-nums', (locationsDashboard?.expiringPermissions7Days ?? 0) > 0 ? 'text-[color:var(--app-accent)]' : 'text-[color:var(--app-text)]')}>
                     {locationsDashboard?.expiringPermissions7Days ?? 0}
                   </p>
                 </div>
@@ -413,29 +475,37 @@ export function DepartmentBudgetChart({
         )}
       </div>
 
-      {canSeeBudget && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-3 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+      {canSeeBudget && mode !== 'history' && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[color:var(--app-hairline)] pt-3 text-xs text-[color:var(--app-muted)]">
           <div className="flex items-center gap-4">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-orange-500" />
+              <span className="h-2 w-2 rounded-full bg-[color:var(--app-accent)]" />
               Actual Spent
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-orange-500/35" />
+              <span className="h-2 w-2 rounded-full bg-[color:var(--app-accent)]/35" />
               Allocated Cap
             </span>
           </div>
           <button
             type="button"
             onClick={onConfigureBudget}
-            className="inline-flex items-center gap-1 font-medium text-orange-600 transition-colors hover:text-orange-500 dark:text-orange-400"
+            className="inline-flex items-center gap-1 font-medium text-[color:var(--app-accent-soft-text)] transition-colors hover:opacity-85"
           >
             Manage Budget
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
-    </Surface>
+
+      <BudgetAuditModal
+        open={auditModalOpen}
+        onClose={() => setAuditModalOpen(false)}
+        projectId={activeProject?.id}
+        projectName={activeProject?.name}
+        currency={currency}
+      />
+    </div>
   )
 }
 
@@ -448,6 +518,7 @@ export function LiveSignalsFeed({
   events: ActivityEvent[]
   locationEvents?: LocationTimelineRecord[]
 }) {
+  const navigate = useNavigate()
   const [tab, setTab] = useState<'alerts' | 'activity'>(alerts.length > 0 ? 'alerts' : 'activity')
 
   const combinedActivity = useMemo(() => {
@@ -457,6 +528,7 @@ export function LiveSignalsFeed({
         title: event.title,
         description: event.description,
         meta: `${event.module} · ${timeAgo(new Date(event.timestamp))}`,
+        href: resolveActivityRoute(event.module),
         sortAt: new Date(event.timestamp).getTime(),
       })),
       ...locationEvents.map(event => ({
@@ -464,6 +536,7 @@ export function LiveSignalsFeed({
         title: event.title,
         description: event.description,
         meta: `Locations · ${formatDate(event.eventAt)}`,
+        href: '/locations',
         sortAt: new Date(event.eventAt).getTime(),
       })),
     ]
@@ -471,18 +544,24 @@ export function LiveSignalsFeed({
   }, [events, locationEvents])
 
   return (
-    <Surface variant="raised" padding="none" className="flex flex-col overflow-hidden">
-      <div className="flex items-center justify-between gap-3 border-b border-zinc-200/80 px-5 py-3.5 dark:border-zinc-800">
-        <h2 className="section-title">Live Signals</h2>
-        <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="flex min-w-0 flex-col">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[15px] font-semibold tracking-tight text-[color:var(--app-text)]">Live Signals</h2>
+          <p className="mt-0.5 text-[12.5px] text-[color:var(--app-muted)]">
+            Operational warnings and cross-department milestones.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-0.5 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-0.5">
           <button
             type="button"
             onClick={() => setTab('alerts')}
             className={cn(
-              'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors',
+              'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-medium transition-colors',
               tab === 'alerts'
-                ? 'bg-orange-500 text-black font-semibold'
-                : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white',
+                ? 'bg-[color:var(--app-accent)] font-semibold text-[color:var(--app-accent-fg)]'
+                : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
             )}
           >
             Alerts
@@ -492,10 +571,10 @@ export function LiveSignalsFeed({
             type="button"
             onClick={() => setTab('activity')}
             className={cn(
-              'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors',
+              'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-medium transition-colors',
               tab === 'activity'
-                ? 'bg-orange-500 text-black font-semibold'
-                : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white',
+                ? 'bg-[color:var(--app-accent)] font-semibold text-[color:var(--app-accent-fg)]'
+                : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
             )}
           >
             Activity
@@ -504,62 +583,88 @@ export function LiveSignalsFeed({
         </div>
       </div>
 
-      <div className="max-h-[420px] divide-y divide-zinc-200/70 overflow-y-auto px-5 settings-scrollbar dark:divide-zinc-800/80">
+      <TaperedDivider className="my-4" />
+
+      <div className="max-h-[420px] divide-y divide-[color:var(--app-hairline)] overflow-y-auto pr-1 settings-scrollbar">
         {tab === 'alerts' ? (
           alerts.length === 0 ? (
-            <div className="py-12 text-center text-[13px] text-zinc-500 dark:text-zinc-400">
+            <div className="py-12 text-center text-[13px] text-[color:var(--app-muted)]">
               No active priority alerts.
             </div>
           ) : (
             alerts.map(alert => (
-              <div key={alert.id} className="flex items-start gap-3 py-3.5">
+              <button
+                key={alert.id}
+                type="button"
+                onClick={() => navigate(resolveAlertRoute(alert.source))}
+                className="group flex w-full items-start gap-3 px-2 py-3 text-left transition-colors hover:bg-[color:var(--app-surface-recessed)]"
+              >
                 <span
                   className={cn(
                     'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
                     alert.severity === 'critical'
-                      ? 'bg-red-500/10 text-red-500'
-                      : 'bg-orange-500/10 text-orange-500',
+                      ? 'bg-[color:var(--app-danger-soft)] text-red-500 dark:text-red-400'
+                      : 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]',
                   )}
                 >
-                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.75} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-[13.5px] font-medium text-zinc-900 dark:text-white">{alert.title}</p>
-                    <span
-                      className={cn(
-                        'shrink-0 text-[10.5px] font-semibold uppercase tracking-wider',
-                        alert.severity === 'critical' ? 'text-red-500' : 'text-orange-500',
-                      )}
-                    >
-                      {alert.severity}
-                    </span>
+                    <p className="truncate text-[13px] font-medium text-[color:var(--app-text)]">
+                      {alert.title}
+                    </p>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'text-[10.5px] font-semibold uppercase tracking-wider',
+                          alert.severity === 'critical'
+                            ? 'text-red-500 dark:text-red-400'
+                            : 'text-[color:var(--app-accent-soft-text)]',
+                        )}
+                      >
+                        {alert.severity}
+                      </span>
+                      <ArrowUpRight className="h-3.5 w-3.5 text-[color:var(--app-muted)] opacity-0 transition-opacity group-hover:opacity-100" />
+                    </div>
                   </div>
-                  <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{alert.message}</p>
+                  <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-[color:var(--app-muted)]">
+                    {alert.message}
+                  </p>
                 </div>
-              </div>
+              </button>
             ))
           )
         ) : combinedActivity.length === 0 ? (
-          <div className="py-12 text-center text-[13px] text-zinc-500 dark:text-zinc-400">
+          <div className="py-12 text-center text-[13px] text-[color:var(--app-muted)]">
             No project activity recorded yet.
           </div>
         ) : (
           combinedActivity.map(item => (
-            <Fragment key={item.id}>
-              <div className="py-3.5">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="truncate text-[13.5px] font-medium text-zinc-900 dark:text-white">{item.title}</p>
-                  <span className="shrink-0 text-[11px] text-zinc-500 dark:text-zinc-400">{item.meta}</span>
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigate(item.href)}
+              className="group block w-full px-2 py-3 text-left transition-colors hover:bg-[color:var(--app-surface-recessed)]"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <p className="truncate text-[13px] font-medium text-[color:var(--app-text)]">
+                  {item.title}
+                </p>
+                <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-[color:var(--app-muted)]">
+                  <span>{item.meta}</span>
+                  <ArrowUpRight className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
                 </div>
-                {item.description && (
-                  <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{item.description}</p>
-                )}
               </div>
-            </Fragment>
+              {item.description ? (
+                <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-[color:var(--app-muted)]">
+                  {item.description}
+                </p>
+              ) : null}
+            </button>
           ))
         )}
       </div>
-    </Surface>
+    </div>
   )
 }

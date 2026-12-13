@@ -27,7 +27,8 @@ import {
   CANVAS_TH,
   CANVAS_THEAD_ROW,
 } from '@/components/shared/DepartmentCanvas'
-import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_SELECT_CLASS } from '@/components/shared/formClasses'
+import { AppSelect } from '@/components/shared/AppSelect'
+import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import type {
@@ -1638,36 +1639,38 @@ export function CrewGeofenceRulesTab({
             <label className="mb-1 block text-[11.5px] font-medium text-zinc-700 dark:text-neutral-300">
               OT Multiplier
             </label>
-            <select
+            <AppSelect
               value={String(shiftRules.otMultiplier)}
-              onChange={(e) =>
-                onUpdateShiftRules({ ...shiftRules, otMultiplier: Number(e.target.value) || 1.5 })
+              ariaLabel="OT Multiplier"
+              onChange={(value) =>
+                onUpdateShiftRules({ ...shiftRules, otMultiplier: Number(value) || 1.5 })
               }
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="1.25">1.25× Hourly</option>
-              <option value="1.5">1.5× Standard FEFSI</option>
-              <option value="2">2.0× Double Call</option>
-            </select>
+              options={[
+                { value: '1.25', label: '1.25× Hourly' },
+                { value: '1.5', label: '1.5× Standard FEFSI' },
+                { value: '2', label: '2.0× Double Call' },
+              ]}
+            />
           </div>
           <div className="sm:col-span-3 lg:col-span-2">
             <label className="mb-1 block text-[11.5px] font-medium text-zinc-700 dark:text-neutral-300">
               GPS Accuracy Threshold
             </label>
-            <select
+            <AppSelect
               value={String(shiftRules.gpsAccuracyThresholdMeters)}
-              onChange={(e) =>
+              ariaLabel="GPS Accuracy Threshold"
+              onChange={(value) =>
                 onUpdateShiftRules({
                   ...shiftRules,
-                  gpsAccuracyThresholdMeters: Number(e.target.value) || 75,
+                  gpsAccuracyThresholdMeters: Number(value) || 75,
                 })
               }
-              className={FORM_SELECT_CLASS}
-            >
-              <option value="50">Strict (±50m outdoor GPS)</option>
-              <option value="75">Recommended (±75m reject IP/tower)</option>
-              <option value="120">Relaxed (±120m semi-indoor)</option>
-            </select>
+              options={[
+                { value: '50', label: 'Strict (±50m outdoor GPS)' },
+                { value: '75', label: 'Recommended (±75m reject IP/tower)' },
+                { value: '120', label: 'Relaxed (±120m semi-indoor)' },
+              ]}
+            />
           </div>
         </div>
 

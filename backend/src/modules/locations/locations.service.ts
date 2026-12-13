@@ -71,6 +71,17 @@ function asBoolean(value: unknown) {
   return value === true
 }
 
+function isMissingColumnError(error: unknown) {
+  if (!error || typeof error !== 'object') return false
+  const code = (error as { code?: string }).code
+  return code === '42703' || code === 'PGRST204'
+}
+
+function isUniqueViolationError(error: unknown) {
+  if (!error || typeof error !== 'object') return false
+  return (error as { code?: string }).code === '23505'
+}
+
 function asObject(value: unknown): DbRow {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as DbRow : {}
 }
@@ -319,7 +330,12 @@ function mapLocationRow(
     commentCount: number
     totalCost: number
   },
+  resolvedCoverUrl?: string | null,
 ): LocationRecord {
+  const meta = asObject(row.metadata)
+  const coverMediaId = asString(row.cover_media_id) ?? asString(meta.coverMediaId)
+  const coverPhotoUrl = resolvedCoverUrl ?? asString(row.cover_photo_url) ?? asString(meta.coverPhotoUrl)
+
   return {
     id: String(row.id ?? ''),
     projectId: String(row.project_id ?? ''),
@@ -333,6 +349,8 @@ function mapLocationRow(
     riskLevel: (asString(row.risk_level) ?? 'medium') as LocationRecord['riskLevel'],
     status: (asString(row.status) ?? 'draft') as LocationStatus,
     notes: asString(row.notes),
+    coverMediaId,
+    coverPhotoUrl,
     createdBy: asString(row.created_by),
     updatedBy: asString(row.updated_by),
     createdAt: asIsoTimestamp(row.created_at),
@@ -347,6 +365,8 @@ function mapPermissionRow(row: DbRow): LocationPermissionRecord {
   const normalizedStatus = isExpired(expiryDate)
     ? 'expired'
     : (asString(row.status) ?? 'pending')
+  const meta = asObject(row.metadata)
+  const feeAmount = toCurrencyAmount(row.fee_amount ?? meta.feeAmount ?? 0)
 
   return {
     id: String(row.id ?? ''),
@@ -359,6 +379,7 @@ function mapPermissionRow(row: DbRow): LocationPermissionRecord {
     issueDate: asDateOnly(row.issue_date),
     expiryDate,
     daysRemaining: daysRemaining(expiryDate),
+    feeAmount,
     notes: asString(row.notes),
     createdAt: asIsoTimestamp(row.created_at),
     updatedAt: asIsoTimestamp(row.updated_at),
@@ -368,6 +389,7 @@ function mapPermissionRow(row: DbRow): LocationPermissionRecord {
 }
 
 function mapAmenityRow(row: DbRow): LocationAmenityRecord {
+  const meta = asObject(row.metadata)
   return {
     id: String(row.id ?? ''),
     locationId: String(row.location_id ?? ''),
@@ -380,6 +402,7 @@ function mapAmenityRow(row: DbRow): LocationAmenityRecord {
     longitude: asNumber(row.longitude),
     mapLink: asString(row.map_link),
     source: (asString(row.source) ?? 'manual') as LocationAmenityRecord['source'],
+    pinnedToCallSheet: Boolean(row.pinned_to_call_sheet ?? meta.pinnedToCallSheet ?? false),
     updatedAt: asIsoTimestamp(row.updated_at),
   }
 }
@@ -494,6 +517,57 @@ async function loadReadinessMap(projectId: string, locationIds: string[]) {
   )
 }
 
+async function loadLocationCoverUrls(projectId: string, locationRows: DbRow[]) {
+  const locationIds = locationRows.map(row => String(row.id ?? '')).filter(Boolean)
+  const coverUrlMap = new Map<string, string>()
+  if (locationIds.length === 0) return coverUrlMap
+
+  const { data: mediaData, error: mediaError } = await adminClient
+    .from('location_media')
+    .select('id, location_id, storage_path, media_kind, created_at')
+    .eq('project_id', projectId)
+    .in('location_id', locationIds)
+    .eq('media_kind', 'image')
+    .order('created_at', { ascending: false })
+
+  if (mediaError) {
+    return coverUrlMap
+  }
+
+  const rowsById = new Map<string, DbRow>()
+  const firstImageByLocation = new Map<string, DbRow>()
+  for (const media of (mediaData ?? []) as DbRow[]) {
+    const id = String(media.id ?? '')
+    const locId = String(media.location_id ?? '')
+    if (id) rowsById.set(id, media)
+    if (locId && !firstImageByLocation.has(locId)) {
+      firstImageByLocation.set(locId, media)
+    }
+  }
+
+  const pathsToSign: string[] = []
+  const chosenPathByLocation = new Map<string, string>()
+  for (const locRow of locationRows) {
+    const locId = String(locRow.id ?? '')
+    const meta = asObject(locRow.metadata)
+    const explicitMediaId = asString(locRow.cover_media_id) ?? asString(meta.coverMediaId)
+    const targetMedia = (explicitMediaId ? rowsById.get(explicitMediaId) : undefined) ?? firstImageByLocation.get(locId)
+    const storagePath = targetMedia ? asString(targetMedia.storage_path) : null
+    if (storagePath) {
+      chosenPathByLocation.set(locId, storagePath)
+      pathsToSign.push(storagePath)
+    }
+  }
+
+  if (pathsToSign.length === 0) return coverUrlMap
+  const signed = await signedFileUrls(pathsToSign)
+  for (const [locId, storagePath] of chosenPathByLocation.entries()) {
+    const url = signed.get(storagePath)
+    if (url) coverUrlMap.set(locId, url)
+  }
+  return coverUrlMap
+}
+
 async function loadLocationMetrics(projectId: string, locationIds: string[]) {
   const metrics = new Map<string, {
     mediaCount: number
@@ -518,7 +592,7 @@ async function loadLocationMetrics(projectId: string, locationIds: string[]) {
   const [mediaRows, documentRows, permissionRows, commentRows, costRows] = await Promise.all([
     adminClient.from('location_media').select('location_id').eq('project_id', projectId).in('location_id', locationIds),
     adminClient.from('location_documents').select('location_id').eq('project_id', projectId).in('location_id', locationIds),
-    adminClient.from('location_permissions').select('location_id, status, expiry_date, deleted_at').eq('project_id', projectId).in('location_id', locationIds),
+    adminClient.from('location_permissions').select('*').eq('project_id', projectId).in('location_id', locationIds),
     adminClient.from('location_comments').select('location_id').eq('project_id', projectId).in('location_id', locationIds),
     adminClient.from('location_costs').select('location_id, amount').eq('project_id', projectId).in('location_id', locationIds),
   ])
@@ -549,6 +623,9 @@ async function loadLocationMetrics(projectId: string, locationIds: string[]) {
     entry.permissionCount += 1
     if (permission.status === 'approved') {
       entry.approvedPermissionCount += 1
+    }
+    if ((permission.feeAmount ?? 0) > 0) {
+      entry.totalCost = Number((entry.totalCost + (permission.feeAmount ?? 0)).toFixed(2))
     }
   }
 
@@ -774,9 +851,10 @@ export async function listLocations(query: LocationsListQuery): Promise<Paginate
 
   const locationRows = (data ?? []) as DbRow[]
   const locationIds = locationRows.map(row => String(row.id ?? ''))
-  const [readinessMap, metricsMap] = await Promise.all([
+  const [readinessMap, metricsMap, coverUrlMap] = await Promise.all([
     loadReadinessMap(query.projectId, locationIds),
     loadLocationMetrics(query.projectId, locationIds),
+    loadLocationCoverUrls(query.projectId, locationRows),
   ])
 
   const locations = locationRows.map(row => mapLocationRow(
@@ -790,6 +868,7 @@ export async function listLocations(query: LocationsListQuery): Promise<Paginate
       commentCount: 0,
       totalCost: 0,
     },
+    coverUrlMap.get(String(row.id ?? '')) ?? null,
   ))
 
   return toPaginatedResult(locations, count ?? locations.length, pagination)
@@ -798,9 +877,10 @@ export async function listLocations(query: LocationsListQuery): Promise<Paginate
 export async function getLocationDetail(projectId: string, locationId: string, scope: LocationVisibilityScope = { viewerUserId: null, canViewAll: true }): Promise<LocationDetailRecord> {
   const locationRow = await ensureLocation(projectId, locationId)
 
-  const [readinessMap, metricsMap, permissionsResult, amenitiesResult, timelineResult, commentsResult, costsResult] = await Promise.all([
+  const [readinessMap, metricsMap, coverUrlMap, permissionsResult, amenitiesResult, timelineResult, commentsResult, costsResult] = await Promise.all([
     loadReadinessMap(projectId, [locationId]),
     loadLocationMetrics(projectId, [locationId]),
+    loadLocationCoverUrls(projectId, [locationRow]),
     adminClient.from('location_permissions').select('*').eq('project_id', projectId).eq('location_id', locationId).order('created_at', { ascending: false }),
     adminClient.from('location_amenities').select('*').eq('project_id', projectId).eq('location_id', locationId).order('amenity_type'),
     adminClient.from('location_timeline').select('*').eq('project_id', projectId).eq('location_id', locationId).order('event_at', { ascending: false }),
@@ -840,6 +920,7 @@ export async function getLocationDetail(projectId: string, locationId: string, s
         commentCount: 0,
         totalCost: 0,
       },
+      coverUrlMap.get(locationId) ?? null,
     ),
     permissions: permissionRows.map(mapPermissionRow),
     amenities: amenityRows.map(mapAmenityRow),
@@ -925,6 +1006,7 @@ export async function updateLocation(locationId: string, input: UpdateLocationIn
     nextAddress = await getCachedReverseAddress(input.projectId, nextLatitude, nextLongitude)
   }
 
+  const currentMeta = asObject(current.metadata)
   const updatePayload: DbRow = {
     updated_by: actorUserId,
   }
@@ -938,14 +1020,37 @@ export async function updateLocation(locationId: string, input: UpdateLocationIn
   if (input.riskLevel !== undefined) updatePayload.risk_level = input.riskLevel
   if (input.status !== undefined) updatePayload.status = input.status
   if (input.notes !== undefined) updatePayload.notes = input.notes ?? null
+  if (input.coverMediaId !== undefined || input.coverPhotoUrl !== undefined) {
+    updatePayload.metadata = {
+      ...currentMeta,
+      ...(input.coverMediaId !== undefined ? { coverMediaId: input.coverMediaId ?? null } : {}),
+      ...(input.coverPhotoUrl !== undefined ? { coverPhotoUrl: input.coverPhotoUrl ?? null } : {}),
+    }
+    if (input.coverMediaId !== undefined) updatePayload.cover_media_id = input.coverMediaId ?? null
+    if (input.coverPhotoUrl !== undefined) updatePayload.cover_photo_url = input.coverPhotoUrl ?? null
+  }
 
-  const { data, error } = await adminClient
+  let { data, error } = await adminClient
     .from('locations')
     .update(updatePayload)
     .eq('project_id', input.projectId)
     .eq('id', locationId)
     .select('*')
     .single()
+
+  if (error && isMissingColumnError(error)) {
+    delete updatePayload.cover_media_id
+    delete updatePayload.cover_photo_url
+    const retry = await adminClient
+      .from('locations')
+      .update(updatePayload)
+      .eq('project_id', input.projectId)
+      .eq('id', locationId)
+      .select('*')
+      .single()
+    data = retry.data
+    error = retry.error
+  }
 
   if (error) throw error
 
@@ -1320,27 +1425,42 @@ export async function listLocationPermissions(projectId: string, locationId: str
 export async function createLocationPermission(projectId: string, locationId: string, input: CreateLocationPermissionInput, actorUserId: string | null) {
   const location = await ensureLocation(projectId, locationId)
   const normalizedStatus = input.expiryDate && isExpired(input.expiryDate) ? 'expired' : input.status
+  const feeAmount = input.feeAmount ?? 0
 
-  const { data, error } = await adminClient
+  const insertPayload: DbRow = {
+    id: randomUUID(),
+    project_id: projectId,
+    location_id: locationId,
+    permission_type: input.permissionType,
+    custom_label: input.customLabel ?? null,
+    authority_name: input.authorityName ?? null,
+    authority_contact: input.authorityContact ?? null,
+    status: normalizedStatus,
+    issue_date: input.issueDate ?? null,
+    expiry_date: input.expiryDate ?? null,
+    fee_amount: feeAmount,
+    notes: input.notes ?? null,
+    created_by: actorUserId,
+    updated_by: actorUserId,
+    metadata: { feeAmount },
+  }
+
+  let { data, error } = await adminClient
     .from('location_permissions')
-    .insert({
-      id: randomUUID(),
-      project_id: projectId,
-      location_id: locationId,
-      permission_type: input.permissionType,
-      custom_label: input.customLabel ?? null,
-      authority_name: input.authorityName ?? null,
-      authority_contact: input.authorityContact ?? null,
-      status: normalizedStatus,
-      issue_date: input.issueDate ?? null,
-      expiry_date: input.expiryDate ?? null,
-      notes: input.notes ?? null,
-      created_by: actorUserId,
-      updated_by: actorUserId,
-      metadata: {},
-    })
+    .insert(insertPayload)
     .select('*')
     .single()
+
+  if (error && isMissingColumnError(error)) {
+    delete insertPayload.fee_amount
+    const retry = await adminClient
+      .from('location_permissions')
+      .insert(insertPayload)
+      .select('*')
+      .single()
+    data = retry.data
+    error = retry.error
+  }
 
   if (error) throw error
 
@@ -1386,6 +1506,7 @@ export async function updateLocationPermission(projectId: string, locationId: st
   if (!current) throw new HttpError(404, 'Permission entry not found.')
 
   const currentRow = current as DbRow
+  const currentMeta = asObject(currentRow.metadata)
   const nextStatus = input.expiryDate && isExpired(input.expiryDate)
     ? 'expired'
     : input.status ?? asString(currentRow.status) ?? 'pending'
@@ -1401,8 +1522,15 @@ export async function updateLocationPermission(projectId: string, locationId: st
   if (input.issueDate !== undefined) updatePayload.issue_date = input.issueDate ?? null
   if (input.expiryDate !== undefined) updatePayload.expiry_date = input.expiryDate ?? null
   if (input.notes !== undefined) updatePayload.notes = input.notes ?? null
+  if (input.feeAmount !== undefined) {
+    updatePayload.fee_amount = input.feeAmount
+    updatePayload.metadata = {
+      ...currentMeta,
+      feeAmount: input.feeAmount,
+    }
+  }
 
-  const { data, error } = await adminClient
+  let { data, error } = await adminClient
     .from('location_permissions')
     .update(updatePayload)
     .eq('project_id', projectId)
@@ -1410,6 +1538,20 @@ export async function updateLocationPermission(projectId: string, locationId: st
     .eq('id', permissionId)
     .select('*')
     .single()
+
+  if (error && isMissingColumnError(error)) {
+    delete updatePayload.fee_amount
+    const retry = await adminClient
+      .from('location_permissions')
+      .update(updatePayload)
+      .eq('project_id', projectId)
+      .eq('location_id', locationId)
+      .eq('id', permissionId)
+      .select('*')
+      .single()
+    data = retry.data
+    error = retry.error
+  }
 
   if (error) throw error
 
@@ -1505,18 +1647,37 @@ export async function listLocationAmenities(projectId: string, locationId: strin
 
 export async function upsertLocationAmenity(projectId: string, locationId: string, input: UpsertLocationAmenityInput, actorUserId: string | null) {
   await ensureLocation(projectId, locationId)
-  const { data: existing, error: existingError } = await adminClient
-    .from('location_amenities')
-    .select('*')
-    .eq('project_id', projectId)
-    .eq('location_id', locationId)
-    .eq('amenity_type', input.amenityType)
-    .maybeSingle()
 
-  if (existingError) throw existingError
+  let existing: DbRow | null = null
+  if (input.id) {
+    const { data, error } = await adminClient
+      .from('location_amenities')
+      .select('*')
+      .eq('project_id', projectId)
+      .eq('location_id', locationId)
+      .eq('id', input.id)
+      .maybeSingle()
+    if (error) throw error
+    existing = (data as DbRow | null) ?? null
+  } else if (input.name?.trim()) {
+    const { data, error } = await adminClient
+      .from('location_amenities')
+      .select('*')
+      .eq('project_id', projectId)
+      .eq('location_id', locationId)
+      .eq('amenity_type', input.amenityType)
+      .ilike('name', input.name.trim())
+      .maybeSingle()
+    if (error) throw error
+    existing = (data as DbRow | null) ?? null
+  }
 
-  const payload = {
-    id: existing?.id ?? randomUUID(),
+  const existingMeta = asObject(existing?.metadata)
+  const pinned = input.pinnedToCallSheet ?? Boolean(existing?.pinned_to_call_sheet ?? existingMeta.pinnedToCallSheet ?? false)
+  const rowId = String(existing?.id ?? randomUUID())
+
+  const basePayload: DbRow = {
+    id: rowId,
     project_id: projectId,
     location_id: locationId,
     amenity_type: input.amenityType,
@@ -1528,16 +1689,68 @@ export async function upsertLocationAmenity(projectId: string, locationId: strin
     longitude: input.longitude ?? null,
     map_link: input.mapLink ?? null,
     source: input.source,
-    created_by: asString(asObject(existing).created_by) ?? actorUserId,
+    pinned_to_call_sheet: pinned,
+    created_by: asString(existing?.created_by) ?? actorUserId,
     updated_by: actorUserId,
-    metadata: {},
+    metadata: {
+      ...existingMeta,
+      pinnedToCallSheet: pinned,
+    },
   }
 
-  const { data, error } = await adminClient
-    .from('location_amenities')
-    .upsert(payload, { onConflict: 'location_id,amenity_type' })
-    .select('*')
-    .single()
+  const writeQuery = existing
+    ? adminClient
+        .from('location_amenities')
+        .update(basePayload)
+        .eq('project_id', projectId)
+        .eq('location_id', locationId)
+        .eq('id', rowId)
+        .select('*')
+        .single()
+    : adminClient
+        .from('location_amenities')
+        .insert(basePayload)
+        .select('*')
+        .single()
+
+  let { data, error } = await writeQuery
+
+  if (error && isMissingColumnError(error)) {
+    delete basePayload.pinned_to_call_sheet
+    const retryQuery = existing
+      ? adminClient
+          .from('location_amenities')
+          .update(basePayload)
+          .eq('project_id', projectId)
+          .eq('location_id', locationId)
+          .eq('id', rowId)
+          .select('*')
+          .single()
+      : adminClient
+          .from('location_amenities')
+          .insert(basePayload)
+          .select('*')
+          .single()
+    const retry = await retryQuery
+    data = retry.data
+    error = retry.error
+  }
+
+  if (error && isUniqueViolationError(error)) {
+    const fallbackPayload = { ...basePayload }
+    delete fallbackPayload.id
+    delete fallbackPayload.pinned_to_call_sheet
+    const retry = await adminClient
+      .from('location_amenities')
+      .update(fallbackPayload)
+      .eq('project_id', projectId)
+      .eq('location_id', locationId)
+      .eq('amenity_type', input.amenityType)
+      .select('*')
+      .single()
+    data = retry.data
+    error = retry.error
+  }
 
   if (error) throw error
   await syncLocationReadiness(projectId, locationId, actorUserId)
@@ -1553,6 +1766,83 @@ export async function upsertLocationAmenity(projectId: string, locationId: strin
     metadata: { module: 'locations' },
   })
   return mapAmenityRow(data as DbRow)
+}
+
+export async function updateLocationAmenity(
+  projectId: string,
+  locationId: string,
+  amenityId: string,
+  input: { pinnedToCallSheet?: boolean },
+  actorUserId: string | null,
+) {
+  await ensureLocation(projectId, locationId)
+  const { data: current, error: currentError } = await adminClient
+    .from('location_amenities')
+    .select('*')
+    .eq('project_id', projectId)
+    .eq('location_id', locationId)
+    .eq('id', amenityId)
+    .maybeSingle()
+
+  if (currentError) throw currentError
+  if (!current) throw new HttpError(404, 'Amenity record not found.')
+
+  const currentRow = current as DbRow
+  const currentMeta = asObject(currentRow.metadata)
+  const nextPinned = input.pinnedToCallSheet ?? Boolean(currentRow.pinned_to_call_sheet ?? currentMeta.pinnedToCallSheet ?? false)
+
+  const updatePayload: DbRow = {
+    updated_by: actorUserId,
+    pinned_to_call_sheet: nextPinned,
+    metadata: {
+      ...currentMeta,
+      pinnedToCallSheet: nextPinned,
+    },
+  }
+
+  let { data, error } = await adminClient
+    .from('location_amenities')
+    .update(updatePayload)
+    .eq('project_id', projectId)
+    .eq('location_id', locationId)
+    .eq('id', amenityId)
+    .select('*')
+    .single()
+
+  if (error && isMissingColumnError(error)) {
+    delete updatePayload.pinned_to_call_sheet
+    const retry = await adminClient
+      .from('location_amenities')
+      .update(updatePayload)
+      .eq('project_id', projectId)
+      .eq('location_id', locationId)
+      .eq('id', amenityId)
+      .select('*')
+      .single()
+    data = retry.data
+    error = retry.error
+  }
+
+  if (error) throw error
+  return mapAmenityRow(data as DbRow)
+}
+
+export async function deleteLocationAmenity(
+  projectId: string,
+  locationId: string,
+  amenityId: string,
+  actorUserId: string | null,
+) {
+  await ensureLocation(projectId, locationId)
+  const { error } = await adminClient
+    .from('location_amenities')
+    .delete()
+    .eq('project_id', projectId)
+    .eq('location_id', locationId)
+    .eq('id', amenityId)
+
+  if (error) throw error
+  await syncLocationReadiness(projectId, locationId, actorUserId)
 }
 
 export async function createLocationTimelineEvent(projectId: string, locationId: string, input: CreateLocationTimelineInput, actorUserId: string | null) {

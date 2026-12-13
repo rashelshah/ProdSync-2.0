@@ -14,6 +14,7 @@ import {
   locationsListQuerySchema,
   locationsProjectQuerySchema,
   updateLocationCostSchema,
+  updateLocationAmenitySchema,
   updateLocationPermissionSchema,
   updateLocationSchema,
   upsertLocationAmenitySchema,
@@ -25,6 +26,7 @@ import {
   createLocationPermission,
   createLocationTimelineEvent,
   deleteLocation,
+  deleteLocationAmenity,
   deleteLocationCost,
   deleteLocationDocument,
   deleteLocationMedia,
@@ -41,6 +43,7 @@ import {
   listLocationTimeline,
   listLocationAmenities,
   updateLocation,
+  updateLocationAmenity,
   updateLocationCost,
   updateLocationPermission,
   uploadLocationDocument,
@@ -216,6 +219,20 @@ export async function upsertLocationAmenityController(req: Request, res: Respons
   const payload = upsertLocationAmenitySchema.parse(req.body)
   const amenity = await upsertLocationAmenity(payload.projectId, String(req.params.id ?? ''), payload, req.authUser?.id ?? null)
   res.json({ amenity })
+}
+
+export async function updateLocationAmenityController(req: Request, res: Response) {
+  requireManageAccess(req)
+  const payload = updateLocationAmenitySchema.parse(req.body)
+  const amenity = await updateLocationAmenity(payload.projectId, String(req.params.id ?? ''), String(req.params.amenityId ?? ''), payload, req.authUser?.id ?? null)
+  res.json({ amenity })
+}
+
+export async function deleteLocationAmenityController(req: Request, res: Response) {
+  requireManageAccess(req)
+  const query = locationsProjectQuerySchema.parse(req.query)
+  await deleteLocationAmenity(query.projectId, String(req.params.id ?? ''), String(req.params.amenityId ?? ''), req.authUser?.id ?? null)
+  res.json({ ok: true })
 }
 
 export async function listLocationTimelineController(req: Request, res: Response) {

@@ -8,6 +8,7 @@ import {
   createLocationCostController,
   createLocationPermissionController,
   createLocationTimelineController,
+  deleteLocationAmenityController,
   deleteLocationController,
   deleteLocationCostController,
   deleteLocationDocumentController,
@@ -24,6 +25,7 @@ import {
   listLocationPermissionsController,
   listLocationsController,
   listLocationTimelineController,
+  updateLocationAmenityController,
   updateLocationController,
   updateLocationCostController,
   updateLocationPermissionController,
@@ -61,6 +63,8 @@ locationsRouter.delete('/:id/permissions/:permissionId', authMiddleware, project
 
 locationsRouter.get('/:id/amenities', authMiddleware, projectAccessMiddleware, asyncHandler(listLocationAmenitiesController))
 locationsRouter.post('/:id/amenities', authMiddleware, projectAccessMiddleware, asyncHandler(upsertLocationAmenityController))
+locationsRouter.patch('/:id/amenities/:amenityId', authMiddleware, projectAccessMiddleware, asyncHandler(updateLocationAmenityController))
+locationsRouter.delete('/:id/amenities/:amenityId', authMiddleware, projectAccessMiddleware, asyncHandler(deleteLocationAmenityController))
 
 locationsRouter.get('/:id/timeline', authMiddleware, projectAccessMiddleware, asyncHandler(listLocationTimelineController))
 locationsRouter.post('/:id/timeline', authMiddleware, projectAccessMiddleware, asyncHandler(createLocationTimelineController))

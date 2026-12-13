@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from 'react'
-import { Check, ChevronDown, Copy } from 'lucide-react'
+import {
+  Children,
+  isValidElement,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+  type SelectHTMLAttributes,
+} from 'react'
+import { Check, Copy } from 'lucide-react'
+import { AppSelect, type AppSelectOption } from '@/components/shared/AppSelect'
 import { showError, showSuccess } from '@/lib/toast'
 import { cn } from '@/utils'
 import type { ProjectCurrency } from '@/types'
@@ -41,28 +52,67 @@ export function SettingsField({
   )
 }
 
+function extractTextLabel(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(extractTextLabel).join('')
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractTextLabel(node.props.children)
+  }
+  return ''
+}
+
+function extractSelectOptions(children: ReactNode): AppSelectOption[] {
+  const result: AppSelectOption[] = []
+  Children.forEach(children, (child) => {
+    if (!isValidElement<{ value?: string | number; disabled?: boolean; children?: ReactNode }>(child)) {
+      return
+    }
+    if (child.type === 'option') {
+      const label = extractTextLabel(child.props.children).trim()
+      const value = child.props.value !== undefined ? String(child.props.value) : label
+      result.push({
+        value,
+        label: label || value,
+        disabled: Boolean(child.props.disabled),
+      })
+      return
+    }
+    if (child.props.children) {
+      result.push(...extractSelectOptions(child.props.children))
+    }
+  })
+  return result
+}
+
 export function SettingsSelect({
   className,
   children,
-  ...props
+  value,
+  onChange,
+  disabled,
+  id,
+  'aria-label': ariaLabel,
 }: SelectHTMLAttributes<HTMLSelectElement>) {
+  const options = extractSelectOptions(children)
+  const stringValue = value !== undefined && value !== null ? String(value) : ''
+
   return (
-    <div className="relative">
-      <select
-        className={cn(
-          SETTINGS_INPUT_CLASS,
-          'appearance-none pr-10 [color-scheme:light] dark:[color-scheme:dark]',
-          className,
-        )}
-        {...props}
-      >
-        {children}
-      </select>
-      <ChevronDown
-        className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
-        aria-hidden="true"
-      />
-    </div>
+    <AppSelect
+      id={id}
+      value={stringValue}
+      options={options}
+      disabled={disabled}
+      ariaLabel={ariaLabel}
+      triggerClassName={cn('min-h-[42px]', className)}
+      onChange={(nextValue) => {
+        if (!onChange) return
+        const syntheticEvent = {
+          target: { value: nextValue },
+          currentTarget: { value: nextValue },
+        } as unknown as ChangeEvent<HTMLSelectElement>
+        onChange(syntheticEvent)
+      }}
+    />
   )
 }
 

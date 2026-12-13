@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, FileSpreadsheet, Upload, X } from 'lucide-react'
+import { AppSelect } from '@/components/shared/AppSelect'
 import { useScrollLock } from '@/hooks/useScrollLock'
 import { showError, showSuccess } from '@/lib/toast'
 import { projectsService } from '@/services/projects.service'
@@ -319,15 +320,16 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
                 </label>
                 <label className="space-y-1 text-xs">
                   <span className="font-medium text-zinc-500">Currency</span>
-                  <select
+                  <AppSelect
                     value={preview.currency}
-                    onChange={e => setPreview({ ...preview, currency: e.target.value as ProjectCurrency })}
-                    className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white"
-                  >
-                    <option value="INR">INR (₹)</option>
-                    <option value="USD">USD ($)</option>
-                    <option value="EUR">EUR (€)</option>
-                  </select>
+                    onChange={(val) => setPreview({ ...preview, currency: val as ProjectCurrency })}
+                    ariaLabel="Import currency"
+                    options={[
+                      { value: 'INR', label: 'INR (₹)' },
+                      { value: 'USD', label: 'USD ($)' },
+                      { value: 'EUR', label: 'EUR (€)' },
+                    ]}
+                  />
                 </label>
               </div>}
 
@@ -441,26 +443,28 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
                         <td className="px-3 py-2 font-medium text-zinc-900 dark:text-zinc-100">{line.particulars}</td>
                         <td className="px-3 py-2 text-zinc-500">{line.sourceSection}</td>
                         <td className="px-3 py-2">
-                          <select
+                          <AppSelect
+                            size="sm"
                             value={line.bucket}
-                            onChange={e => updateLine(line.id, { bucket: e.target.value as ImportBucket })}
-                            className="rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-900"
-                          >
-                            <option value="crew">Crew</option>
-                            <option value="cast">Cast</option>
-                            <option value="expense">Expense</option>
-                          </select>
+                            onChange={(val) => updateLine(line.id, { bucket: val as ImportBucket })}
+                            ariaLabel={`Bucket for ${line.particulars}`}
+                            className="min-w-[104px]"
+                            options={[
+                              { value: 'crew', label: 'Crew' },
+                              { value: 'cast', label: 'Cast' },
+                              { value: 'expense', label: 'Expense' },
+                            ]}
+                          />
                         </td>
                         <td className="px-3 py-2">
-                          <select
+                          <AppSelect
+                            size="sm"
                             value={line.departmentId}
-                            onChange={e => updateLine(line.id, { departmentId: e.target.value })}
-                            className="rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-900"
-                          >
-                            {DEPARTMENT_OPTIONS.map(d => (
-                              <option key={d.id} value={d.id}>{d.name}</option>
-                            ))}
-                          </select>
+                            onChange={(val) => updateLine(line.id, { departmentId: val })}
+                            ariaLabel={`Department for ${line.particulars}`}
+                            className="min-w-[152px]"
+                            options={DEPARTMENT_OPTIONS.map(d => ({ value: d.id, label: d.name }))}
+                          />
                         </td>
                         <td className="px-2 py-2 text-right">
                           <input

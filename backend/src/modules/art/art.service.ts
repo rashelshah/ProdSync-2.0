@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
 import { getProjectCurrencyCode } from '../../services/projectFinance.service'
+import { recordBudgetHistory } from '../../services/budgetHistory.service'
 import { HttpError } from '../../utils/httpError'
 import type {
   ArtExpenseCreateInput,
@@ -711,7 +712,7 @@ export async function resolveArtExpenseApprovalDecision(params: {
 
   const { data, error } = await adminClient
     .from('expenses')
-    .select('metadata')
+    .select('amount, description, metadata')
     .eq('project_id', params.projectId)
     .eq('id', expenseId)
     .eq('department', 'art')
@@ -766,6 +767,21 @@ export async function resolveArtExpenseApprovalDecision(params: {
 
   if (updateResult.error) {
     throw updateResult.error
+  }
+
+  if (nextApprovalStatus === 'approved') {
+    const expenseAmount = Number((data as { amount?: number | string | null }).amount ?? 0)
+    await recordBudgetHistory({
+      projectId: params.projectId,
+      eventType: 'expense_approved',
+      department: 'art',
+      previousAmount: 0,
+      newAmount: expenseAmount,
+      deltaAmount: expenseAmount,
+      reason: asString((data as { description?: string | null }).description) ?? 'Art expense approved',
+      changedBy: params.reviewerId,
+      changedByRole: params.stage === 'art_director' ? 'Art Director' : 'Executive Producer',
+    })
   }
 
   if (params.approvalId) {
@@ -1185,6 +1201,17 @@ export async function createArtExpense(
     mismatchLabel: asString(nextMetadata.mismatchLabel),
   })
 
+  await recordBudgetHistory({
+    projectId: input.projectId,
+    eventType: 'expense_logged',
+    department: 'art',
+    previousAmount: 0,
+    newAmount: input.manualAmount,
+    deltaAmount: input.manualAmount,
+    reason: input.description,
+    changedBy: createdBy,
+  })
+
   nextMetadata = {
     ...nextMetadata,
     approvalId: approval.id,
@@ -1327,6 +1354,17 @@ export async function deleteArtExpense(projectId: string, expenseId: string): Pr
   }
 
   await deleteArtExpenseMirror(projectId, expenseId)
+
+  const removedAmount = Number(expense.amount ?? 0)
+  await recordBudgetHistory({
+    projectId,
+    eventType: 'expense_removed',
+    department: 'art',
+    previousAmount: removedAmount,
+    newAmount: 0,
+    deltaAmount: -removedAmount,
+    reason: asString(expense.description) ?? 'Art expense removed',
+  })
 }
 
 export async function listArtProps(projectId: string): Promise<ArtPropRecord[]> {

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { invalidateProjectData } from '@/context/project-sync'
 import { approvalsService } from '@/services/approvals.service'
+import { AppSelect } from '@/components/shared/AppSelect'
 import { KpiCard } from '@/components/shared/KpiCard'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { StatusBadge } from '@/components/shared/StatusBadge'
@@ -165,20 +166,33 @@ export function ApprovalsView() {
           </label>
           <label className="auth-field">
             <span className="auth-field-label">Category</span>
-            <select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)} className="project-modal-select">
-              <option value="all">All categories</option>
-              {approvalCategories.map(category => <option key={category} value={category}>{category.replace(/_/g, ' ')}</option>)}
-            </select>
+            <AppSelect
+              value={categoryFilter}
+              onChange={setCategoryFilter}
+              ariaLabel="Filter by category"
+              options={[
+                { value: 'all', label: 'All categories' },
+                ...approvalCategories.map(category => ({
+                  value: category,
+                  label: category.replace(/_/g, ' '),
+                })),
+              ]}
+            />
           </label>
           <label className="auth-field">
             <span className="auth-field-label">Priority</span>
-            <select value={priorityFilter} onChange={event => setPriorityFilter(event.target.value)} className="project-modal-select">
-              <option value="all">All priorities</option>
-              <option value="emergency">High Priority</option>
-              <option value="high">Urgent</option>
-              <option value="normal">Normal</option>
-              <option value="low">Low</option>
-            </select>
+            <AppSelect
+              value={priorityFilter}
+              onChange={setPriorityFilter}
+              ariaLabel="Filter by priority"
+              options={[
+                { value: 'all', label: 'All priorities' },
+                { value: 'emergency', label: 'High Priority' },
+                { value: 'high', label: 'Urgent' },
+                { value: 'normal', label: 'Normal' },
+                { value: 'low', label: 'Low' },
+              ]}
+            />
           </label>
         </div>
       </Surface>

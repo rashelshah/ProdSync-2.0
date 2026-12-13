@@ -17,6 +17,7 @@ export async function invalidateProjectData(
       ['project-planning', projectId],
       ['project-phase-history', projectId],
       ['budget-allocations', projectId],
+      ['budget-history', projectId],
       ['report-summary', projectId],
       ['reports-summary', projectId],
       ['reports-burn-chart', projectId],

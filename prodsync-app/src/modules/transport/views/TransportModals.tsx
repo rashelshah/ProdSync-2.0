@@ -14,6 +14,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { FormField as AppFormField, AppModal } from '@/components/shared/AppModal'
+import { AppSelect } from '@/components/shared/AppSelect'
 import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import {
@@ -21,7 +22,6 @@ import {
   FORM_BTN_PRIMARY,
   FORM_BTN_SECONDARY,
   FORM_INPUT_CLASS as FORM_INPUT,
-  FORM_SELECT_CLASS as FORM_SELECT,
   FORM_TEXTAREA_CLASS as FORM_TEXTAREA,
 } from '@/components/shared/formClasses'
 import type {
@@ -162,31 +162,29 @@ function VehicleModalInner({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <AppFormField label="Vehicle Type" required>
-          <select
+          <AppSelect
             value={selectedType}
-            onChange={(e) => setSelectedType(e.target.value)}
-            className={FORM_SELECT}
-          >
-            {VEHICLE_TYPE_PRESETS.map((preset) => (
-              <option key={preset.value} value={preset.value}>
-                {preset.label}
-              </option>
-            ))}
-            <option value="__custom__">Custom type...</option>
-          </select>
+            onChange={setSelectedType}
+            ariaLabel="Vehicle Type"
+            options={[
+              ...VEHICLE_TYPE_PRESETS.map((preset) => ({ value: preset.value, label: preset.label })),
+              { value: '__custom__', label: 'Custom type...' },
+            ]}
+          />
         </AppFormField>
 
         <AppFormField label="Operational Status">
-          <select
+          <AppSelect
             value={status}
-            onChange={(e) => setStatus(e.target.value as VehicleStatus)}
-            className={FORM_SELECT}
-          >
-            <option value="idle">Idle (Standby)</option>
-            <option value="active">Active On Set</option>
-            <option value="maintenance">In Maintenance</option>
-            <option value="exception">Exception / Hold</option>
-          </select>
+            onChange={(value) => setStatus(value as VehicleStatus)}
+            ariaLabel="Operational Status"
+            options={[
+              { value: 'idle', label: 'Idle (Standby)' },
+              { value: 'active', label: 'Active On Set' },
+              { value: 'maintenance', label: 'In Maintenance' },
+              { value: 'exception', label: 'Exception / Hold' },
+            ]}
+          />
         </AppFormField>
       </div>
 
@@ -204,18 +202,15 @@ function VehicleModalInner({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <AppFormField label="Assigned Driver">
-          <select
+          <AppSelect
             value={assignedDriverUserId}
-            onChange={(e) => setAssignedDriverUserId(e.target.value)}
-            className={FORM_SELECT}
-          >
-            <option value="">Unassigned</option>
-            {drivers.map((d) => (
-              <option key={d.userId} value={d.userId}>
-                {d.fullName}
-              </option>
-            ))}
-          </select>
+            onChange={setAssignedDriverUserId}
+            ariaLabel="Assigned Driver"
+            options={[
+              { value: '', label: 'Unassigned' },
+              ...drivers.map((d) => ({ value: d.userId, label: d.fullName })),
+            ]}
+          />
         </AppFormField>
 
         <AppFormField label="Current Odometer (km)">
@@ -450,10 +445,9 @@ function StartTripModalInner({
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <AppFormField label="Vehicle" required>
-          <select
+          <AppSelect
             value={vehicleId}
-            onChange={(e) => {
-              const id = e.target.value
+            onChange={(id) => {
               setVehicleId(id)
               const matched = vehicles.find((v) => v.id === id)
               if (matched) {
@@ -461,30 +455,25 @@ function StartTripModalInner({
                 if (matched.lastOdometer) setOdometerKm(String(matched.lastOdometer))
               }
             }}
-            className={FORM_SELECT}
-          >
-            {vehicles.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name} {v.registrationNumber ? `(${v.registrationNumber})` : ''}
-              </option>
-            ))}
-          </select>
+            ariaLabel="Vehicle"
+            options={vehicles.map((v) => ({
+              value: v.id,
+              label: `${v.name}${v.registrationNumber ? ` (${v.registrationNumber})` : ''}`,
+            }))}
+          />
         </AppFormField>
 
         {!isDriver ? (
           <AppFormField label="Driver">
-            <select
+            <AppSelect
               value={driverId}
-              onChange={(e) => setDriverId(e.target.value)}
-              className={FORM_SELECT}
-            >
-              <option value="">Assigned or Self</option>
-              {drivers.map((d) => (
-                <option key={d.userId} value={d.userId}>
-                  {d.fullName}
-                </option>
-              ))}
-            </select>
+              onChange={setDriverId}
+              ariaLabel="Driver"
+              options={[
+                { value: '', label: 'Assigned or Self' },
+                ...drivers.map((d) => ({ value: d.userId, label: d.fullName })),
+              ]}
+            />
           </AppFormField>
         ) : (
           <AppFormField label="Opening Odometer (km)">
@@ -570,17 +559,12 @@ function StartTripModalInner({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <AppFormField label="Trip Purpose">
-          <select
+          <AppSelect
             value={purpose}
-            onChange={(e) => setPurpose(e.target.value)}
-            className={FORM_SELECT}
-          >
-            {TRIP_PURPOSE_PRESETS.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
+            onChange={setPurpose}
+            ariaLabel="Trip Purpose"
+            options={TRIP_PURPOSE_PRESETS.map((p) => ({ value: p, label: p }))}
+          />
         </AppFormField>
 
         {!isDriver ? (
@@ -1002,28 +986,30 @@ function LogFuelModalInner({
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <AppFormField label="Vehicle" required hint={lastOdometer > 0 ? `Last: ${lastOdometer.toLocaleString()} km` : undefined}>
-          <select
+          <AppSelect
             value={vehicleId}
-            onChange={(e) => setVehicleId(e.target.value)}
-            className={FORM_SELECT}
-          >
-            {vehicles.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name} {v.registrationNumber ? `(${v.registrationNumber})` : ''}
-              </option>
-            ))}
-          </select>
+            onChange={setVehicleId}
+            ariaLabel="Vehicle"
+            options={vehicles.map((v) => ({
+              value: v.id,
+              label: `${v.name}${v.registrationNumber ? ` (${v.registrationNumber})` : ''}`,
+            }))}
+          />
         </AppFormField>
 
         <AppFormField label="Linked Trip (Optional)">
-          <select value={tripId} onChange={(e) => setTripId(e.target.value)} className={FORM_SELECT}>
-            <option value="">General Fuel Refill</option>
-            {vehicleTrips.map((t) => (
-              <option key={t.id} value={t.id}>
-                {formatDate(t.startTime)} · {t.origin ?? 'Trip'} ({t.status})
-              </option>
-            ))}
-          </select>
+          <AppSelect
+            value={tripId}
+            onChange={setTripId}
+            ariaLabel="Linked Trip"
+            options={[
+              { value: '', label: 'General Fuel Refill' },
+              ...vehicleTrips.map((t) => ({
+                value: t.id,
+                label: `${formatDate(t.startTime)} · ${t.origin ?? 'Trip'} (${t.status})`,
+              })),
+            ]}
+          />
         </AppFormField>
       </div>
 
@@ -1125,12 +1111,17 @@ function LogFuelModalInner({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <AppFormField label="Fuel Type">
-          <select value={fuelType} onChange={(e) => setFuelType(e.target.value)} className={FORM_SELECT}>
-            <option value="diesel">Diesel</option>
-            <option value="petrol">Petrol</option>
-            <option value="cng">CNG</option>
-            <option value="ev">EV Charge</option>
-          </select>
+          <AppSelect
+            value={fuelType}
+            onChange={setFuelType}
+            ariaLabel="Fuel Type"
+            options={[
+              { value: 'diesel', label: 'Diesel' },
+              { value: 'petrol', label: 'Petrol' },
+              { value: 'cng', label: 'CNG' },
+              { value: 'ev', label: 'EV Charge' },
+            ]}
+          />
         </AppFormField>
 
         <AppFormField label="Fill Date">

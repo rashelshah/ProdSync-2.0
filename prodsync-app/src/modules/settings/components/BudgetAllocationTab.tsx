@@ -15,9 +15,11 @@ interface BudgetAllocationTabProps {
   currency: ProjectCurrency
   budget: string
   budgetValue: number
+  budgetChangeReason: string
   spentAmount: number
   progressPercent: number
   allocationRows: AllocationRowState[]
+  allocationReason: string
   allocationTotalAmount: number
   allocationTotalPercentage: number
   allocationRemaining: number
@@ -31,6 +33,8 @@ interface BudgetAllocationTabProps {
   canEditProject: boolean
   onCurrencyChange: (currency: ProjectCurrency) => void
   onBudgetChange: (budget: string) => void
+  onBudgetReasonChange: (reason: string) => void
+  onAllocationReasonChange: (reason: string) => void
   onAllocationAmountChange: (department: BudgetAllocationDepartment, value: string) => void
   onAllocationPercentageChange: (department: BudgetAllocationDepartment, value: string) => void
   onRetryAllocations: () => void
@@ -49,9 +53,11 @@ export function BudgetAllocationTab({
   currency,
   budget,
   budgetValue,
+  budgetChangeReason,
   spentAmount,
   progressPercent,
   allocationRows,
+  allocationReason,
   allocationTotalAmount,
   allocationTotalPercentage,
   allocationRemaining,
@@ -65,6 +71,8 @@ export function BudgetAllocationTab({
   canEditProject,
   onCurrencyChange,
   onBudgetChange,
+  onBudgetReasonChange,
+  onAllocationReasonChange,
   onAllocationAmountChange,
   onAllocationPercentageChange,
   onRetryAllocations,
@@ -129,6 +137,22 @@ export function BudgetAllocationTab({
               />
             </SettingsField>
           </div>
+
+          {canEditProject && (
+            <div className="mt-4">
+              <SettingsField label="Change Note / Reason (Optional)" htmlFor="settings-budget-reason">
+                <input
+                  id="settings-budget-reason"
+                  type="text"
+                  value={budgetChangeReason}
+                  onChange={event => onBudgetReasonChange(event.target.value)}
+                  placeholder="e.g., Added 2 night shoot days for Art"
+                  maxLength={500}
+                  className="h-9 w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 text-[13px] text-[color:var(--app-text)] placeholder:text-[color:var(--app-muted)] outline-none transition-colors focus:border-[color:var(--app-accent)] focus:ring-2 focus:ring-[color:var(--app-accent)]/20"
+                />
+              </SettingsField>
+            </div>
+          )}
 
           {/* Allocation Progress Bar */}
           <div className="mt-6 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4 dark:border-zinc-800/80 dark:bg-zinc-900/50">
@@ -254,6 +278,27 @@ export function BudgetAllocationTab({
               >
                 Retry
               </button>
+            </div>
+          )}
+
+          {isEditingAllocations && (
+            <div className="mb-4">
+              <label
+                htmlFor="settings-allocation-reason"
+                className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]"
+              >
+                Allocation Change Reason (Optional)
+              </label>
+              <input
+                id="settings-allocation-reason"
+                type="text"
+                value={allocationReason}
+                onChange={event => onAllocationReasonChange(event.target.value)}
+                disabled={isSavingAllocations}
+                maxLength={500}
+                placeholder="e.g., Adjusted camera & art cap for schedule change"
+                className="h-9 w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 text-[13px] text-[color:var(--app-text)] placeholder:text-[color:var(--app-muted)] outline-none transition-colors focus:border-[color:var(--app-accent)] focus:ring-2 focus:ring-[color:var(--app-accent)]/20 disabled:opacity-60"
+              />
             </div>
           )}
 

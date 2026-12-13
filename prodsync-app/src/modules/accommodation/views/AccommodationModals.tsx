@@ -2,11 +2,11 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Building2, Car, Check, Loader2, Plus, Search, Sparkles, Users } from 'lucide-react'
 import { FormField as AppFormField, AppModal, ConfirmAppModal } from '@/components/shared/AppModal'
+import { AppSelect } from '@/components/shared/AppSelect'
 import {
   FORM_BTN_PRIMARY,
   FORM_BTN_SECONDARY,
   FORM_INPUT_CLASS as FORM_INPUT,
-  FORM_SELECT_CLASS as FORM_SELECT,
   FORM_TEXTAREA_CLASS as FORM_TEXTAREA,
 } from '@/components/shared/formClasses'
 import type {
@@ -467,31 +467,21 @@ function AllocateRoomModalInner({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <AppFormField label="Department">
-          <select
+          <AppSelect
             value={department}
-            onChange={(e) => setDepartment(e.target.value)}
-            className={FORM_SELECT}
-          >
-            {DEPARTMENT_PRESETS.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
+            onChange={setDepartment}
+            ariaLabel="Department"
+            options={DEPARTMENT_PRESETS.map((dept) => ({ value: dept, label: dept }))}
+          />
         </AppFormField>
 
         <AppFormField label="Booking Status">
-          <select
+          <AppSelect
             value={bookingStatus}
-            onChange={(e) => setBookingStatus(e.target.value as BookingStatus)}
-            className={FORM_SELECT}
-          >
-            {BOOKING_STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            onChange={(value) => setBookingStatus(value as BookingStatus)}
+            ariaLabel="Booking Status"
+            options={BOOKING_STATUS_OPTIONS}
+          />
         </AppFormField>
       </div>
 
@@ -1048,19 +1038,15 @@ function DispatchVehicleModalInner({
             No vehicles available in Transport &amp; Logistics. Add a vehicle in Transport first.
           </div>
         ) : (
-          <select
+          <AppSelect
             value={effectiveVehicleId}
-            onChange={(e) => setVehicleId(e.target.value)}
-            className={FORM_SELECT}
-          >
-            {sortedVehicles.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name} {v.registrationNumber ? `(${v.registrationNumber})` : ''} ·{' '}
-                {v.status === 'idle' ? 'Idle' : v.status}
-                {v.assignedDriverName ? ` · ${v.assignedDriverName}` : ''}
-              </option>
-            ))}
-          </select>
+            onChange={setVehicleId}
+            ariaLabel="Select Fleet Vehicle"
+            options={sortedVehicles.map((v) => ({
+              value: v.id,
+              label: `${v.name}${v.registrationNumber ? ` (${v.registrationNumber})` : ''} · ${v.status === 'idle' ? 'Idle' : v.status}${v.assignedDriverName ? ` · ${v.assignedDriverName}` : ''}`,
+            }))}
+          />
         )}
       </AppFormField>
 

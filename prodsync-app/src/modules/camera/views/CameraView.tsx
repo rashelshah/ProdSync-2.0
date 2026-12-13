@@ -9,6 +9,7 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { ActionFeedbackToast } from '@/components/shared/ActionFeedbackToast'
+import { AppSelect } from '@/components/shared/AppSelect'
 import {
   OpenKpiStrip,
   OperationalAlertBanner,
@@ -274,16 +275,17 @@ function WishlistItemModal({
         </ModalField>
 
         <ModalField label="Category">
-          <select
+          <AppSelect
             value={form.category}
-            onChange={event => onChange('category', event.target.value)}
-            className="project-modal-select"
+            onChange={value => onChange('category', value)}
             disabled={isSubmitting}
-          >
-            <option value="camera">Camera</option>
-            <option value="lighting">Lighting</option>
-            <option value="grip">Grip</option>
-          </select>
+            ariaLabel="Category"
+            options={[
+              { value: 'camera', label: 'Camera' },
+              { value: 'lighting', label: 'Lighting' },
+              { value: 'grip', label: 'Grip' },
+            ]}
+          />
         </ModalField>
 
         <ModalField label="Quantity">
@@ -408,15 +410,16 @@ function ScanAssetModal({
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <ModalField label="Scan Type">
-          <select
+          <AppSelect
             value={form.mode}
-            onChange={event => onChange('mode', event.target.value)}
-            className="project-modal-select"
+            onChange={value => onChange('mode', value)}
             disabled={isSubmitting}
-          >
-            <option value="in">Check In</option>
-            <option value="out">Check Out</option>
-          </select>
+            ariaLabel="Scan Type"
+            options={[
+              { value: 'in', label: 'Check In' },
+              { value: 'out', label: 'Check Out' },
+            ]}
+          />
         </ModalField>
 
         <ModalField label="Asset Reference">
@@ -487,16 +490,17 @@ function DamageReportModal({
         </ModalField>
 
         <ModalField label="Issue Type">
-          <select
+          <AppSelect
             value={form.issueType}
-            onChange={event => onChange('issueType', event.target.value)}
-            className="project-modal-select"
+            onChange={value => onChange('issueType', value)}
             disabled={isSubmitting}
-          >
-            <option value="damaged">Damaged</option>
-            <option value="lost">Lost</option>
-            <option value="received_damaged">Received Damaged</option>
-          </select>
+            ariaLabel="Issue Type"
+            options={[
+              { value: 'damaged', label: 'Damaged' },
+              { value: 'lost', label: 'Lost' },
+              { value: 'received_damaged', label: 'Received Damaged' },
+            ]}
+          />
         </ModalField>
 
         <ModalField label="Asset Reference">
