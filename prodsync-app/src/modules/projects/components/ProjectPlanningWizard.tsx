@@ -220,8 +220,13 @@ function newCastRow(category = 'Category'): CastRow {
   return { id: crypto.randomUUID(), category, estimatedCount: 0, estimatedRate: 0, estimatedDays: 0 }
 }
 
+/** One instance per project: the editor holds unsaved rows, which must never be autosaved into another project. */
 export function ProjectPlanningWizard() {
   const { projectId = '' } = useParams()
+  return <ProjectPlanningEditor key={projectId} projectId={projectId} />
+}
+
+function ProjectPlanningEditor({ projectId }: { projectId: string }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const user = useAuthStore(state => state.user)
@@ -326,6 +331,16 @@ export function ProjectPlanningWizard() {
     lastSavedSignatureRef.current = ''
     pendingSaveSignatureRef.current = ''
   }, [infoDefaults, isDraftMode, planning, planning?.project.id])
+
+  // The phase can also be changed from the header. Follow it, or the next save of this sheet would put the old phase back.
+  const serverPhase = planning?.project.projectPhase
+  const knownPhaseRef = useRef(serverPhase)
+  useEffect(() => {
+    const previous = knownPhaseRef.current
+    knownPhaseRef.current = serverPhase
+    if (!serverPhase || !previous || serverPhase === previous) return
+    setInfo(current => current.projectPhase === previous ? { ...current, projectPhase: serverPhase } : current)
+  }, [serverPhase])
 
   const currentSignature = useMemo(() => JSON.stringify({
     step: currentStep.id,

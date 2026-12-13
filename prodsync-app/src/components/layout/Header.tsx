@@ -8,7 +8,7 @@ import { useActiveProjectRole } from '@/features/projects/useActiveProjectRole'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { showSuccess } from '@/lib/toast'
-import { ProjectGlobalSearch } from '@/components/project/ProjectGlobalSearch'
+import { ProjectSwitcher } from '@/components/project/ProjectSwitcher'
 import { cn, timeAgo } from '@/utils'
 
 interface HeaderProps {
@@ -53,9 +53,7 @@ export function Header({
             <span className="material-symbols-outlined text-[20px]">menu</span>
           </button>
 
-          <div className="max-md:hidden flex min-w-0 flex-1 max-w-md">
-            <ProjectGlobalSearch />
-          </div>
+          <ProjectSwitcher />
         </div>
 
         <div className="flex shrink-0 items-center gap-2">

@@ -606,12 +606,3 @@ export interface ProjectPhaseHistoryItem {
   source: string
 }
 
-export interface ProjectSearchResult {
-  id: string
-  title: string
-  subtitle: string
-  module: string
-  path: string
-  phase: ProjectPhase | null
-  entityType: 'location' | 'approval' | 'activity' | 'project'
-}

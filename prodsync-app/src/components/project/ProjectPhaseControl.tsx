@@ -3,6 +3,7 @@ import { AppSelect } from '@/components/shared/AppSelect'
 import { invalidateProjectData } from '@/context/project-sync'
 import { toProjectUser } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
+import { usePreviewModeStore } from '@/features/auth/previewMode.store'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { canManageProjectWorkflowClient, formatProjectPhase, PROJECT_PHASE_OPTIONS } from '@/features/workflow/projectWorkflow'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
@@ -14,15 +15,19 @@ interface ProjectPhaseControlProps {
   project: ProjectRecord
   showHistory?: boolean
   compact?: boolean
+  /** Only the selector, without a label or card around it (used in the header). */
+  bare?: boolean
 }
 
-export function ProjectPhaseControl({ project, showHistory = false, compact = false }: ProjectPhaseControlProps) {
+export function ProjectPhaseControl({ project, showHistory = false, compact = false, bare = false }: ProjectPhaseControlProps) {
   const queryClient = useQueryClient()
   const user = useAuthStore(state => state.user)
   const { projectMembers } = useResolvedProjectContext()
   // This card can belong to any project, not just the active one, so use that project's membership.
   const projectUser = toProjectUser(user, projectMembers.find(member => member.projectId === project.id))
-  const canManagePhase = canManageProjectWorkflowClient(projectUser) || project.ownerId === user?.id
+  const isPreviewing = usePreviewModeStore(state => Boolean(state.previewMember))
+  // Mirrors the server's check on PATCH /projects/:id/phase, which has the final say.
+  const canManagePhase = !isPreviewing && (canManageProjectWorkflowClient(projectUser) || project.ownerId === user?.id)
 
   const historyQ = useQuery({
     queryKey: ['project-phase-history', project.id],
@@ -49,6 +54,21 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
     if (nextPhase === project.projectPhase || !canManagePhase) return
     showLoading('Updating project phase...', { id: `project-phase-${project.id}` })
     updatePhaseMutation.mutate(nextPhase)
+  }
+
+  if (bare) {
+    return (
+      // No room next to the project name on phones; the project cards there carry the same control.
+      <div className="pointer-events-auto w-40 shrink-0 max-sm:hidden" title={canManagePhase ? undefined : 'Only producers can change the project phase.'}>
+        <AppSelect
+          value={project.projectPhase}
+          onChange={value => handlePhaseChange(value as ProjectPhase)}
+          disabled={!canManagePhase || updatePhaseMutation.isPending}
+          ariaLabel="Project phase"
+          options={PROJECT_PHASE_OPTIONS}
+        />
+      </div>
+    )
   }
 
   return (

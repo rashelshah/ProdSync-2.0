@@ -1,5 +1,5 @@
 import { apiFetch, readApiJson } from '@/lib/api'
-import type { BudgetAllocationDepartment, PaginatedBudgetHistory, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, ProjectSearchResult, PlanningSectionType, ProjectTeamMember } from '@/types'
+import type { BudgetAllocationDepartment, PaginatedBudgetHistory, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, PlanningSectionType, ProjectTeamMember } from '@/types'
 
 interface BackendProject {
   id: string
@@ -244,13 +244,6 @@ export const projectsService = {
     const payload = await readApiJson<{ history: ProjectPhaseHistoryItem[] }>(response)
     return payload.history ?? []
   },
-
-  async searchProject(projectId: string, query: string, signal?: AbortSignal) {
-    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/search?q=${encodeURIComponent(query)}`, { signal })
-    const payload = await readApiJson<{ results: ProjectSearchResult[] }>(response)
-    return payload.results ?? []
-  },
-
 
   async getProjectPlanning(projectId: string) {
     console.log('[projectsService] fetching planning', { projectId })
