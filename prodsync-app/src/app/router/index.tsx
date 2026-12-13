@@ -29,6 +29,7 @@ import { JoinRedirect } from '@/modules/projects/views/JoinRedirect'
 import { PageLoader } from '@/components/system/SystemStates'
 
 const ProjectPlanningWizard = lazy(() => import('@/modules/projects/components/ProjectPlanningWizard').then(module => ({ default: module.ProjectPlanningWizard })))
+const ProjectBudget = lazy(() => import('@/modules/projects/components/ProjectPlanningWizard').then(module => ({ default: module.ProjectBudget })))
 
 export function AppRouter() {
   return (
@@ -55,6 +56,7 @@ export function AppRouter() {
           <Route path="/dashboard" element={<RouteAccessGuard routeId="dashboard"><DashboardView /></RouteAccessGuard>} />
           <Route path="/projects" element={<RouteAccessGuard routeId="projects"><ProjectsView /></RouteAccessGuard>} />
           <Route path="/projects/:projectId/planning" element={<RouteAccessGuard routeId="projects"><Suspense fallback={<PageLoader open message="Loading project planning..." />}><ProjectPlanningWizard /></Suspense></RouteAccessGuard>} />
+          <Route path="/budget" element={<RouteAccessGuard routeId="budget"><Suspense fallback={<PageLoader open message="Loading the budget..." />}><ProjectBudget /></Suspense></RouteAccessGuard>} />
           <Route path="/transport" element={<RouteAccessGuard routeId="transport"><TransportView /></RouteAccessGuard>} />
           <Route path="/camera" element={<RouteAccessGuard routeId="camera"><CameraView /></RouteAccessGuard>} />
           <Route path="/crew" element={<RouteAccessGuard routeId="crew"><CrewView /></RouteAccessGuard>} />

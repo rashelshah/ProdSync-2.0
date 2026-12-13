@@ -49,6 +49,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'planning',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'budget' },
       { routeId: 'projects', label: 'Project Workspace' },
       { routeId: 'reports' },
       { routeId: 'approvals' },
@@ -72,6 +73,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     nav: [
       { routeId: 'projects', label: 'Project Workspace' },
       { routeId: 'dashboard' },
+      { routeId: 'budget' },
       { routeId: 'locations' },
       { routeId: 'transport' },
       { routeId: 'accommodation' },
@@ -103,6 +105,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'production',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'budget' },
       { routeId: 'transport' },
       { routeId: 'food-beverages' },
       { routeId: 'crew' },
@@ -133,6 +136,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'post_production',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'budget' },
       { routeId: 'projects', label: 'Project Workspace' },
       { routeId: 'camera' },
       { routeId: 'reports' },
@@ -155,6 +159,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'completed',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'budget' },
       { routeId: 'projects', label: 'Project Workspace' },
       { routeId: 'reports' },
       { routeId: 'settings' },

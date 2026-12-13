@@ -6,6 +6,18 @@ import { useResolvedProjectContext } from '@/features/projects/useResolvedProjec
 import { canAccessRoute, type AppRouteId } from './access-rules'
 import { useAuthStore } from './auth.store'
 
+export function AccessRestricted() {
+  return (
+    <div className="page-shell">
+      <EmptyState
+        icon="lock"
+        title="Access restricted"
+        description="Your role on this project does not include this area."
+      />
+    </div>
+  )
+}
+
 export function RouteAccessGuard({ routeId, children }: { routeId: AppRouteId; children: ReactNode }) {
   const isSignedIn = useAuthStore(state => Boolean(state.user))
   const projectUser = useProjectUser()
@@ -28,15 +40,7 @@ export function RouteAccessGuard({ routeId, children }: { routeId: AppRouteId; c
   }
 
   if (!canAccessRoute(projectUser, routeId)) {
-    return (
-      <div className="page-shell">
-        <EmptyState
-          icon="lock"
-          title="Access restricted"
-          description="Your role on this project does not include this area."
-        />
-      </div>
-    )
+    return <AccessRestricted />
   }
 
   return <>{children}</>

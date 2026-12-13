@@ -20,6 +20,7 @@ import {
   Truck,
   UsersRound,
   UtensilsCrossed,
+  Wallet,
 } from 'lucide-react'
 import { cn } from '@/utils'
 
@@ -50,7 +51,7 @@ const SIDEBAR_CATEGORIES: readonly SidebarCategoryDef[] = [
   {
     id: 'command',
     label: 'Command',
-    routeIds: ['projects', 'dashboard'],
+    routeIds: ['projects', 'dashboard', 'budget'],
   },
   {
     id: 'prep',
@@ -72,6 +73,7 @@ const SIDEBAR_CATEGORIES: readonly SidebarCategoryDef[] = [
 const ROUTE_ICON_MAP: Record<AppRouteId, ComponentType<{ className?: string; strokeWidth?: number }>> = {
   projects: FolderKanban,
   dashboard: LayoutDashboard,
+  budget: Wallet,
   locations: MapPin,
   actors: UsersRound,
   wardrobe: Shirt,
