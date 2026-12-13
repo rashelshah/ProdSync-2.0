@@ -1,6 +1,11 @@
 import type { Request, Response } from 'express'
-import { trackingLiveQuerySchema, trackingMapQuerySchema } from '../models/transport.schemas'
-import { listLiveVehicleLocationsForActor, buildTrackingMapImageForActor, getTrackingLiveMetaForRoles } from '../services/tracking.service'
+import { driverPresenceSchema, trackingLiveQuerySchema, trackingMapQuerySchema } from '../models/transport.schemas'
+import {
+  buildTrackingMapImageForActor,
+  getTrackingLiveMetaForRoles,
+  listLiveVehicleLocationsForActor,
+  recordDriverStaticPresence,
+} from '../services/tracking.service'
 import { getTransportAccessRoles } from '../utils/role'
 
 export async function getLiveTrackingController(req: Request, res: Response) {
@@ -50,4 +55,11 @@ export async function getTrackingMapImageController(req: Request, res: Response)
   res.setHeader('Content-Type', image.contentType)
   res.setHeader('Cache-Control', 'private, max-age=60')
   res.send(image.body)
+}
+
+export async function recordDriverPresenceController(req: Request, res: Response) {
+  const payload = driverPresenceSchema.parse(req.body)
+  const roles = getTransportAccessRoles(req)
+  const presence = await recordDriverStaticPresence(payload, req.authUser?.id ?? '', roles)
+  res.json({ presence })
 }

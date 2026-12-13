@@ -74,8 +74,8 @@
     background: linear-gradient(
       90deg,
       transparent 0%,
-      rgba(255, 255, 255, 0.11) 10%,
-      rgba(255, 255, 255, 0.11) 90%,
+      rgba(255, 255, 255, 0.09) 10%,
+      rgba(255, 255, 255, 0.09) 90%,
       transparent 100%
     );
   }
@@ -94,8 +94,8 @@
     background: linear-gradient(
       180deg,
       transparent 0%,
-      rgba(255, 255, 255, 0.11) 10%,
-      rgba(255, 255, 255, 0.11) 90%,
+      rgba(255, 255, 255, 0.09) 10%,
+      rgba(255, 255, 255, 0.09) 90%,
       transparent 100%
     );
   }
@@ -117,61 +117,74 @@
   }
 
   :root {
-    --app-bg: #ffffff;
-    --app-surface: #fafafa;
-    --app-surface-strong: #ffffff;
-    --app-surface-muted: #f4f4f5;
-    --app-text: #18181b;
-    --app-muted: #71717a;
-    --app-border: #e4e4e7;
-    --app-border-strong: #d4d4d8;
-    --app-accent: #f97316;
-    --app-accent-strong: #ea580c;
-    --app-accent-soft: rgba(249, 115, 22, 0.12);
-    --app-danger-soft: rgba(239, 68, 68, 0.08);
-    --app-warning-soft: rgba(245, 158, 11, 0.1);
-    --chart-accent: #f97316;
-    --chart-accent-soft: rgba(249, 115, 22, 0.2);
-    --chart-muted: rgba(24, 24, 27, 0.12);
-    --chart-muted-line: rgba(24, 24, 27, 0.38);
-    --chart-grid: rgba(24, 24, 27, 0.08);
-    --chart-tooltip-shadow: 0 18px 36px rgba(15, 23, 42, 0.12);
+    --app-bg: #F5F4F0;
+    --app-surface: #EFECE6;
+    --app-surface-strong: #FCFBF9;
+    --app-surface-muted: #ECEAE4;
+    --app-surface-recessed: rgba(24, 24, 27, 0.03);
+    --app-text: #1A1A1D;
+    --app-text-secondary: #52525B;
+    --app-muted: #71717A;
+    --app-nav-text: #52525B;
+    --app-border: rgba(24, 24, 27, 0.10);
+    --app-hairline: rgba(24, 24, 27, 0.06);
+    --app-border-chrome: rgba(24, 24, 27, 0.09);
+    --app-border-strong: rgba(24, 24, 27, 0.16);
+    --app-accent: #D9580A;
+    --app-accent-strong: #C24B06;
+    --app-accent-fg: #FFFFFF;
+    --app-accent-soft: rgba(217, 88, 10, 0.09);
+    --app-accent-soft-text: #B84705;
+    --app-accent-soft-border: rgba(217, 88, 10, 0.22);
+    --app-danger-soft: rgba(220, 38, 38, 0.08);
+    --app-warning-soft: rgba(217, 119, 6, 0.10);
+    --chart-accent: #D9580A;
+    --chart-accent-soft: rgba(217, 88, 10, 0.18);
+    --chart-muted: rgba(24, 24, 27, 0.10);
+    --chart-muted-line: rgba(24, 24, 27, 0.36);
+    --chart-grid: rgba(24, 24, 27, 0.07);
+    --chart-tooltip-shadow: 0 18px 36px rgba(24, 24, 27, 0.10);
   }
 
   .dark {
-    --app-bg: #09090b;
-    --app-surface: #18181b;
-    --app-surface-strong: #111111;
-    --app-surface-muted: #27272a;
-    --app-text: #ffffff;
-    --app-muted: #a1a1aa;
-    --app-border: #27272a;
-    --app-border-strong: #3f3f46;
-    --app-accent: #f97316;
-    --app-accent-strong: #fb923c;
-    --app-accent-soft: rgba(249, 115, 22, 0.16);
+    --app-bg: #050506;
+    --app-surface: #08080A;
+    --app-surface-strong: #0C0C0E;
+    --app-surface-muted: #131316;
+    --app-surface-recessed: rgba(255, 255, 255, 0.025);
+    --app-text: #EDEDEF;
+    --app-text-secondary: #9A9AA2;
+    --app-muted: #63636B;
+    --app-nav-text: #8E8E98;
+    --app-border: rgba(255, 255, 255, 0.09);
+    --app-hairline: rgba(255, 255, 255, 0.055);
+    --app-border-chrome: rgba(255, 255, 255, 0.08);
+    --app-border-strong: rgba(255, 255, 255, 0.16);
+    --app-accent: #FF6B00;
+    --app-accent-strong: #FF7E22;
+    --app-accent-fg: #050506;
+    --app-accent-soft: rgba(255, 107, 0, 0.12);
+    --app-accent-soft-text: #FF8C38;
+    --app-accent-soft-border: rgba(255, 107, 0, 0.28);
     --app-danger-soft: rgba(239, 68, 68, 0.14);
     --app-warning-soft: rgba(245, 158, 11, 0.14);
-    --chart-accent: #f97316;
-    --chart-accent-soft: rgba(249, 115, 22, 0.26);
-    --chart-muted: rgba(255, 255, 255, 0.14);
+    --chart-accent: #FF6B00;
+    --chart-accent-soft: rgba(255, 107, 0, 0.24);
+    --chart-muted: rgba(255, 255, 255, 0.12);
     --chart-muted-line: rgba(255, 255, 255, 0.42);
-    --chart-grid: rgba(255, 255, 255, 0.08);
-    --chart-tooltip-shadow: 0 18px 36px rgba(0, 0, 0, 0.42);
+    --chart-grid: rgba(255, 255, 255, 0.07);
+    --chart-tooltip-shadow: 0 18px 36px rgba(0, 0, 0, 0.55);
   }
 
   body {
     min-height: 100vh;
     font-family: "Inter", sans-serif;
-    background:
-      radial-gradient(circle at top left, rgba(249, 115, 22, 0.08), transparent 28%),
-      radial-gradient(circle at bottom right, rgba(24, 24, 27, 0.04), transparent 22%),
-      var(--app-bg);
+    background-color: var(--app-bg);
     color: var(--app-text);
     overflow-x: clip;
     overscroll-behavior-x: none;
     max-width: 100%;
-    transition: background-color 300ms ease, color 300ms ease;
+    transition: background-color 240ms ease, color 240ms ease;
   }
 
   #root {
@@ -1522,11 +1535,11 @@
   }
 
   .btn-soft {
-    @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 text-[13px] font-medium text-zinc-900 transition-colors duration-150 hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white dark:hover:border-zinc-700 dark:hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40;
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3.5 text-[13px] font-medium text-[color:var(--app-text)] transition-colors duration-150 hover:border-[color:var(--app-border-strong)] hover:bg-[color:var(--app-surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--app-accent)]/40;
   }
 
   .btn-primary {
-    @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-orange-500 px-3.5 text-[13px] font-semibold text-black transition-colors duration-150 hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40;
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[color:var(--app-accent)] px-3.5 text-[13px] font-semibold text-[color:var(--app-accent-fg)] transition-colors duration-150 hover:bg-[color:var(--app-accent-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--app-accent)]/40;
   }
 
   .btn-approve {
@@ -1797,4 +1810,12 @@
     font-size: 2.4rem !important;
     line-height: 1.05 !important;
   }
+}
+
+/* Theme-aware dark OSM tile tuning (keeps vector markers/popups crisp and uninverted) */
+.prodsync-leaflet-dark .leaflet-tile-pane {
+  filter: invert(93%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(75%);
+}
+.prodsync-leaflet-dark .leaflet-container {
+  background: #08080a;
 }

@@ -56,7 +56,7 @@ export function Sidebar({
       />
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 border-r border-zinc-200 bg-white/90 backdrop-blur-md transition-[transform,width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:border-zinc-800 dark:bg-zinc-950/90",
+          "fixed inset-y-0 left-0 border-r border-[color:var(--app-border-chrome)] bg-[color:var(--app-surface)] transition-[transform,width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
           isMobileOpen ? "z-50 translate-x-0" : "max-md:-translate-x-full z-40 md:translate-x-0"
         )}
         style={{ width }}
@@ -75,7 +75,7 @@ export function Sidebar({
             className={cn('group/logo relative flex items-center gap-2.5 border-0 bg-transparent p-0 text-left', effectiveCollapsed && 'justify-center')}
           >
             {/* Collapsed: the logo is the "open sidebar" button; hovering swaps it for the open icon. */}
-            <div className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-orange-500 text-sm font-bold text-black">
+            <div className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-[color:var(--app-accent)] text-sm font-bold text-[color:var(--app-accent-fg)]">
               <span className={cn(effectiveCollapsed && 'transition-opacity group-hover/logo:opacity-0')}>P</span>
               {effectiveCollapsed && (
                 <span className="material-symbols-outlined absolute text-[18px] opacity-0 transition-opacity group-hover/logo:opacity-100">
@@ -84,14 +84,14 @@ export function Sidebar({
               )}
             </div>
             {effectiveCollapsed && (
-              <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-lg bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity group-hover/logo:opacity-100 dark:bg-zinc-100 dark:text-zinc-900">
+              <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-2.5 py-1 text-xs font-medium text-[color:var(--app-text)] opacity-0 shadow-lg transition-opacity group-hover/logo:opacity-100">
                 Open sidebar
               </span>
             )}
             {!effectiveCollapsed && (
               <div>
-                <div className="text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-white leading-tight">ProdSync</div>
-                <div className="text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">
+                <div className="text-[15px] font-semibold tracking-tight text-[color:var(--app-text)] leading-tight">ProdSync</div>
+                <div className="text-[10px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
                   Production Suite
                 </div>
               </div>
@@ -101,7 +101,7 @@ export function Sidebar({
           {!effectiveCollapsed && (
             <button
               onClick={handleCollapseAction}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[color:var(--app-nav-text)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
               aria-label={isMobileViewport ? 'Close sidebar' : 'Collapse sidebar'}
             >
               <span className="material-symbols-outlined text-[18px]">left_panel_close</span>
@@ -111,7 +111,7 @@ export function Sidebar({
 
         <div className="mt-6 flex min-h-0 flex-1 flex-col">
           {!effectiveCollapsed && (
-            <p className="mb-2 px-2.5 text-[10.5px] font-medium uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">
+            <p className="mb-2 px-2.5 text-[10.5px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
               Navigation
             </p>
           )}
@@ -145,8 +145,8 @@ export function Sidebar({
                       'group relative flex items-center rounded-lg text-[13.5px] font-medium transition-colors',
                       effectiveCollapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-2.5 py-2',
                       isActive
-                        ? 'bg-orange-50 text-orange-600 dark:bg-orange-500/12 dark:text-orange-400'
-                        : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-white',
+                        ? 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
+                        : 'text-[color:var(--app-nav-text)] hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]',
                     )
                   }
                 >
@@ -162,7 +162,7 @@ export function Sidebar({
                     {item.label}
                   </span>
                   {hasAlert && (
-                    <span className={cn('h-1.5 w-1.5 rounded-full bg-orange-500', effectiveCollapsed ? 'absolute right-2 top-2' : '')} />
+                    <span className={cn('h-1.5 w-1.5 rounded-full bg-[color:var(--app-accent)]', effectiveCollapsed ? 'absolute right-2 top-2' : '')} />
                   )}
                 </NavLink>
               )
@@ -170,15 +170,15 @@ export function Sidebar({
           </nav>
         </div>
 
-        <div className={cn('border-t border-zinc-200 pt-3.5 dark:border-zinc-800', effectiveCollapsed ? 'mt-3' : 'mt-4')}>
+        <div className={cn('border-t border-[color:var(--app-border-chrome)] pt-3.5', effectiveCollapsed ? 'mt-3' : 'mt-4')}>
           <div className={cn('flex items-center gap-2.5', effectiveCollapsed ? 'flex-col' : '')}>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-xs font-semibold text-white dark:bg-white dark:text-zinc-900">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[color:var(--app-text)] text-xs font-semibold text-[color:var(--app-bg)]">
               {user?.name.charAt(0) ?? 'U'}
             </div>
             {!effectiveCollapsed && (
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium text-zinc-900 dark:text-white">{user?.name}</p>
-                {projectRole && <p className="truncate text-[10.5px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">{projectRole.role}</p>}
+                <p className="truncate text-[13px] font-medium text-[color:var(--app-text)]">{user?.name}</p>
+                {projectRole && <p className="truncate text-[10.5px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]">{projectRole.role}</p>}
               </div>
             )}
             <button
@@ -186,7 +186,7 @@ export function Sidebar({
                 logout()
                 navigate('/auth')
               }}
-              className="material-symbols-outlined flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[18px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-white"
+              className="material-symbols-outlined flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[18px] text-[color:var(--app-nav-text)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
               title="Logout"
               aria-label="Logout"
             >

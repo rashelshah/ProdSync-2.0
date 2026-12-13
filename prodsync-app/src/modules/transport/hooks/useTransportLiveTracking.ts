@@ -12,6 +12,8 @@ interface UseTransportLiveTrackingArgs {
   canViewLiveTracking: boolean
   trackingMode: 'stream' | 'leaflet' | 'none'
   isDriver: boolean
+  assignedVehicleId?: string | null
+  mapVisible?: boolean
 }
 
 type TrackingStreamState = {
@@ -73,10 +75,14 @@ export function useTransportLiveTracking({
   canViewLiveTracking,
   trackingMode,
   isDriver,
+  assignedVehicleId,
+  mapVisible = true,
 }: UseTransportLiveTrackingArgs) {
   const user = useAuthStore(state => state.user)
-  const [liveLocations, setLiveLocations] = useState<LiveVehicleLocation[]>([])
-  const [liveMeta, setLiveMeta] = useState<LiveTrackingMeta | null>(null)
+  const [socketState, setSocketState] = useState<{
+    projectId: string
+    locations: LiveVehicleLocation[]
+  }>({ projectId: '', locations: [] })
   const [streamState, setStreamState] = useState<TrackingStreamState>(DEFAULT_STREAM_STATE)
   const lastCheckpointRef = useRef<{
     latitude: number
@@ -96,6 +102,43 @@ export function useTransportLiveTracking({
   const uploadInFlightRef = useRef(false)
   const previousFixRef = useRef<{ latitude: number; longitude: number } | null>(null)
 
+  const usesRealtimeTracking = trackingMode === 'stream'
+  const usesLeafletPolling = trackingMode === 'leaflet'
+
+  const liveLocationsQuery = useQuery({
+    queryKey: ['tracking-live', activeProjectId],
+    queryFn: () => transportService.getLiveTrackingState(activeProjectId!),
+    enabled: Boolean(activeProjectId && canViewLiveTracking && mapVisible),
+    refetchInterval: !canViewLiveTracking || !mapVisible
+      ? false
+      : usesLeafletPolling
+        ? activeTrips.length > 0
+          ? 5 * 60_000
+          : false
+        : activeTrips.length > 0
+          ? 60_000
+          : false,
+    refetchIntervalInBackground: false,
+    staleTime: usesLeafletPolling ? 4 * 60_000 : 15_000,
+  })
+
+  const liveLocations = useMemo(() => {
+    if (!canViewLiveTracking || !activeProjectId) return []
+    const base = liveLocationsQuery.data?.data ?? []
+    if (socketState.projectId !== activeProjectId || socketState.locations.length === 0) {
+      return base
+    }
+    return socketState.locations.reduce(
+      (acc, next) => upsertLiveLocation(acc, next),
+      base,
+    )
+  }, [activeProjectId, canViewLiveTracking, liveLocationsQuery.data?.data, socketState])
+
+  const liveMeta = useMemo<LiveTrackingMeta | null>(
+    () => (canViewLiveTracking ? (liveLocationsQuery.data?.meta ?? null) : null),
+    [canViewLiveTracking, liveLocationsQuery.data?.meta],
+  )
+
   const activeTripForDriver = useMemo(
     () => activeTrips.find(trip => trip.driverUserId === user?.id) ?? null,
     [activeTrips, user?.id],
@@ -108,38 +151,6 @@ export function useTransportLiveTracking({
     () => extractTripTrackingPlan(activeTripForDriver),
     [activeTripForDriver],
   )
-  const usesRealtimeTracking = trackingMode === 'stream'
-  const usesLeafletPolling = trackingMode === 'leaflet'
-
-  const liveLocationsQuery = useQuery({
-    queryKey: ['tracking-live', activeProjectId],
-    queryFn: () => transportService.getLiveTrackingState(activeProjectId!),
-    enabled: Boolean(activeProjectId && canViewLiveTracking),
-    refetchInterval: !canViewLiveTracking
-      ? false
-      : usesLeafletPolling
-        ? activeTrips.length > 0
-          ? 5 * 60_000
-          : false
-        : activeTrips.length > 0
-          ? 60_000
-          : false,
-    staleTime: usesLeafletPolling ? 4 * 60_000 : 15_000,
-  })
-
-  useEffect(() => {
-    setLiveLocations(liveLocationsQuery.data?.data ?? [])
-    setLiveMeta(liveLocationsQuery.data?.meta ?? null)
-  }, [liveLocationsQuery.data])
-
-  useEffect(() => {
-    if (canViewLiveTracking) {
-      return
-    }
-
-    setLiveLocations([])
-    setLiveMeta(null)
-  }, [canViewLiveTracking])
 
   useEffect(() => {
     if (!activeProjectId || !canViewLiveTracking || !usesRealtimeTracking) {
@@ -159,7 +170,13 @@ export function useTransportLiveTracking({
           return
         }
 
-        setLiveLocations(current => upsertLiveLocation(current, payload.data))
+        setSocketState(current => {
+          const base = current.projectId === activeProjectId ? current.locations : []
+          return {
+            projectId: activeProjectId,
+            locations: upsertLiveLocation(base, payload.data),
+          }
+        })
       }
 
       socket.emit('tracking:subscribe', activeProjectId)
@@ -191,17 +208,10 @@ export function useTransportLiveTracking({
         ? new Date(activeDriverLiveLocation.expectedNextUpdateAt).getTime()
         : null,
     }
-  }, [
-    activeDriverLiveLocation?.capturedAt,
-    activeDriverLiveLocation?.expectedNextUpdateAt,
-    activeDriverLiveLocation?.latitude,
-    activeDriverLiveLocation?.longitude,
-    activeDriverLiveLocation?.updateIntervalMs,
-  ])
+  }, [activeDriverLiveLocation])
 
   useEffect(() => {
     if (!activeProjectId || !isDriver || !activeTripForDriver) {
-      setStreamState(DEFAULT_STREAM_STATE)
       latestPositionRef.current = null
       lastCheckpointRef.current = null
       uploadInFlightRef.current = false
@@ -209,10 +219,6 @@ export function useTransportLiveTracking({
     }
 
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setStreamState({
-        status: 'error',
-        message: 'This device does not support trip checkpoint tracking.',
-      })
       return
     }
 
@@ -333,7 +339,14 @@ export function useTransportLiveTracking({
           }
 
           if (response?.ok && response.data) {
-            setLiveLocations(current => upsertLiveLocation(current, response.data!))
+            const nextData = response.data
+            setSocketState(current => {
+              const base = current.projectId === activeProjectId ? current.locations : []
+              return {
+                projectId: activeProjectId,
+                locations: upsertLiveLocation(base, nextData),
+              }
+            })
             lastCheckpointRef.current = {
               latitude: response.data.latitude,
               longitude: response.data.longitude,
@@ -407,11 +420,118 @@ export function useTransportLiveTracking({
     }
   }, [activeProjectId, activeTripForDriver, isDriver, trackingPlan])
 
+  // Lightweight passive driver presence ping when off-trip and tab is visible (0 Mapbox cost)
+  useEffect(() => {
+    if (!activeProjectId || !isDriver || !assignedVehicleId || activeTripForDriver) {
+      return
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      return
+    }
+
+    let cancelled = false
+    const sendPassivePing = () => {
+      if (cancelled || document.visibilityState === 'hidden') return
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (cancelled) return
+          const { latitude, longitude, heading, speed, accuracy } = pos.coords
+          if (latitude === 0 && longitude === 0) return
+          void transportService.recordDriverPresence({
+            projectId: activeProjectId,
+            vehicleId: assignedVehicleId,
+            latitude,
+            longitude,
+            heading: heading != null && Number.isFinite(heading) ? Number(heading.toFixed(2)) : null,
+            speedKph: speed != null && Number.isFinite(speed) ? Number((speed * 3.6).toFixed(2)) : null,
+            accuracyMeters: accuracy != null && Number.isFinite(accuracy) ? Number(accuracy.toFixed(2)) : null,
+            denied: false,
+          }).catch(() => undefined)
+        },
+        (err) => {
+          if (cancelled) return
+          if (err.code === err.PERMISSION_DENIED) {
+            void transportService.recordDriverPresence({
+              projectId: activeProjectId,
+              vehicleId: assignedVehicleId,
+              denied: true,
+            }).catch(() => undefined)
+          }
+        },
+        { enableHighAccuracy: false, maximumAge: 30_000, timeout: 15_000 },
+      )
+    }
+
+    sendPassivePing()
+    const timerId = window.setInterval(sendPassivePing, 60_000)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') sendPassivePing()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(timerId)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [activeProjectId, activeTripForDriver, assignedVehicleId, isDriver])
+
+  // Screen Wake Lock during active trip tracking so mobile screen stays alive
+  useEffect(() => {
+    if (!isDriver || !activeTripForDriver) return
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> }
+    }
+    if (!nav.wakeLock) return
+
+    let wakeSentinel: { release: () => Promise<void> } | null = null
+    let released = false
+
+    const acquire = () => {
+      if (document.visibilityState !== 'visible') return
+      void nav.wakeLock?.request('screen').then((sentinel) => {
+        if (released) {
+          void sentinel.release().catch(() => undefined)
+          return
+        }
+        wakeSentinel = sentinel
+      }).catch(() => undefined)
+    }
+
+    acquire()
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') acquire()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      released = true
+      document.removeEventListener('visibilitychange', onVisibility)
+      if (wakeSentinel) {
+        void wakeSentinel.release().catch(() => undefined)
+      }
+    }
+  }, [activeTripForDriver, isDriver])
+
+  const geolocationSupported =
+    typeof navigator !== 'undefined' && Boolean(navigator.geolocation)
+
+  const effectiveStreamState: TrackingStreamState =
+    !activeProjectId || !isDriver || !activeTripForDriver
+      ? DEFAULT_STREAM_STATE
+      : !geolocationSupported
+        ? {
+            status: 'error',
+            message: 'This device does not support trip checkpoint tracking.',
+          }
+        : streamState
+
   return {
     liveLocations,
     liveMeta,
     trackingLoading: liveLocationsQuery.isLoading,
-    streamState,
+    streamState: effectiveStreamState,
     liveLocationsFailed: liveLocationsQuery.isError,
+    refetchLiveLocations: liveLocationsQuery.refetch,
   }
 }

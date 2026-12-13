@@ -1,22 +1,40 @@
 import type { Request, Response } from 'express'
-import { accommodationProjectQuerySchema, allocationCreateSchema, allocationUpdateSchema, hotelCreateSchema, hotelUpdateSchema } from './accommodation.schemas'
+import {
+  accommodationListQuerySchema,
+  accommodationProjectQuerySchema,
+  allocationCreateSchema,
+  allocationDispatchVehicleSchema,
+  allocationStatusUpdateSchema,
+  allocationUpdateSchema,
+  hotelCreateSchema,
+  hotelUpdateSchema,
+} from './accommodation.schemas'
 import {
   createAllocation,
   createHotel,
   deleteAllocation,
+  dispatchVehicleForAllocation,
   getTravelSync,
   listAccommodationAlerts,
-  listAllocations,
-  listHotels,
   listReminders,
+  queryAllocations,
+  queryHotels,
   updateAllocation,
+  updateAllocationStatus,
   updateHotel,
 } from './accommodation.service'
 
 export async function getHotelsController(req: Request, res: Response) {
-  const query = accommodationProjectQuerySchema.parse(req.query)
-  const hotels = await listHotels(query.projectId)
-  res.json({ hotels })
+  const query = accommodationListQuerySchema.parse(req.query)
+  const result = await queryHotels(query)
+  res.json({
+    hotels: result.items,
+    items: result.items,
+    total: result.total,
+    page: result.page,
+    pageSize: result.pageSize,
+    summary: result.summary,
+  })
 }
 
 export async function createHotelController(req: Request, res: Response) {
@@ -32,9 +50,16 @@ export async function updateHotelController(req: Request, res: Response) {
 }
 
 export async function getAllocationsController(req: Request, res: Response) {
-  const query = accommodationProjectQuerySchema.parse(req.query)
-  const allocations = await listAllocations(query.projectId)
-  res.json({ allocations })
+  const query = accommodationListQuerySchema.parse(req.query)
+  const result = await queryAllocations(query)
+  res.json({
+    allocations: result.items,
+    items: result.items,
+    total: result.total,
+    page: result.page,
+    pageSize: result.pageSize,
+    summary: result.summary,
+  })
 }
 
 export async function createAllocationController(req: Request, res: Response) {
@@ -47,6 +72,19 @@ export async function updateAllocationController(req: Request, res: Response) {
   const payload = allocationUpdateSchema.parse(req.body)
   const allocation = await updateAllocation(String(req.params.id ?? ''), payload)
   res.json({ allocation })
+}
+
+export async function updateAllocationStatusController(req: Request, res: Response) {
+  const payload = allocationStatusUpdateSchema.parse(req.body)
+  const allocation = await updateAllocationStatus(String(req.params.id ?? ''), payload)
+  res.json({ allocation })
+}
+
+export async function dispatchAllocationVehicleController(req: Request, res: Response) {
+  const payload = allocationDispatchVehicleSchema.parse(req.body)
+  const actorUserId = req.authUser?.id ?? ''
+  const result = await dispatchVehicleForAllocation(String(req.params.id ?? ''), payload, actorUserId)
+  res.status(201).json(result)
 }
 
 export async function deleteAllocationController(req: Request, res: Response) {

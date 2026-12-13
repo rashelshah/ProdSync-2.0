@@ -15,6 +15,7 @@ export function transformFuelLog(log: FuelLog): FuelLogUI {
   const { rating, mismatchPercent } = computeFuelEfficiency(log.expectedMileage, log.actualMileage)
   return {
     ...log,
+    variancePercent: mismatchPercent,
     mismatchPercent,
     efficiencyRating: rating,
   }
@@ -36,6 +37,7 @@ export function transformTripForUI(trip: Trip): TripUI {
 
   return {
     ...trip,
+    efficiencyFlag: statusLabel,
     durationLabel,
     statusLabel,
     idleLabel: trip.idleMinutes != null ? `${trip.idleMinutes} min` : '-',
@@ -47,23 +49,29 @@ export function mapTransportKpis(
   fuelLogs: FuelLog[],
   vehicles: Vehicle[] = [],
 ): TransportKpis {
-  const inTransitVehicleIds = new Set(trips.filter(trip => trip.status === 'active').map(trip => trip.vehicleId))
-  const activeVehicles = vehicles.filter(vehicle => vehicle.status === 'active' || inTransitVehicleIds.has(vehicle.id)).length || new Set(trips.map(trip => trip.vehicleId)).size
-  const inTransit = trips.filter(trip => trip.status === 'active').length
-  const idleVehicles = vehicles.filter(vehicle => vehicle.status === 'idle' && !inTransitVehicleIds.has(vehicle.id)).length || Math.max(activeVehicles - inTransit, 0)
+  const inTransitVehicleIds = new Set(
+    trips.filter((trip) => trip.status === 'active').map((trip) => trip.vehicleId),
+  )
+  const totalVehicles = vehicles.length
+  const inTransit = vehicles.filter((v) => inTransitVehicleIds.has(v.id)).length || inTransitVehicleIds.size
+  const maintenanceVehicles = vehicles.filter((v) => v.status === 'maintenance').length
+  const idleVehicles = Math.max(0, totalVehicles - inTransit - maintenanceVehicles)
+  const activeVehicles = totalVehicles
   const today = new Date().toDateString()
-  const tripsToday = trips.filter(trip => new Date(trip.startTime).toDateString() === today).length
+  const tripsToday = trips.filter((trip) => new Date(trip.startTime).toDateString() === today).length
   const totalDistanceKm = trips.reduce((sum, trip) => sum + trip.distanceKm, 0)
   const fuelCost = fuelLogs.reduce((sum, log) => sum + (log.cost ?? 0), 0)
-  const hasMismatch = fuelLogs.some(log => {
+  const hasMismatch = fuelLogs.some((log) => {
     const { rating } = computeFuelEfficiency(log.expectedMileage, log.actualMileage)
     return rating === 'critical'
   })
 
   return {
+    totalVehicles,
     activeVehicles,
     inTransit,
     idleVehicles,
+    maintenanceVehicles,
     tripsToday,
     totalDistanceKm,
     fuelCost: Math.round(fuelCost * 100) / 100,

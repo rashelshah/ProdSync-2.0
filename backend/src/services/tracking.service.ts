@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { adminClient } from '../config/supabaseClient'
-import type { LiveLocationUpdateInput, TrackingLiveQuery, TrackingMapQuery } from '../models/transport.schemas'
+import type {
+  DriverPresenceInput,
+  LiveLocationUpdateInput,
+  TrackingLiveQuery,
+  TrackingMapQuery,
+} from '../models/transport.schemas'
 import type { LiveVehicleLocationRecord } from '../models/transport.types'
 import { emitTransportEvent } from '../realtime/socket'
 import { env } from '../utils/env'
@@ -24,7 +29,38 @@ const LAST_LOCATION_TTL_SECONDS = 24 * 60 * 60
 const LIVE_RESPONSE_TTL_SECONDS = 10
 const MAP_IMAGE_TTL_SECONDS = 5 * 60
 const ROUTE_CACHE_TTL_SECONDS = 24 * 60 * 60
-const STALE_AFTER_MS = 45 * 60 * 1000
+const STALE_AFTER_MS = 10 * 60 * 1000
+
+function isValidCoordinatePair(lat: unknown, lng: unknown): lat is number {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180 &&
+    !(lat === 0 && lng === 0)
+  )
+}
+
+function derivePresenceGpsStatus(
+  rawStatus: unknown,
+  pingAt: string | null,
+  hasValidCoords: boolean,
+  hasActiveTrip: boolean,
+): 'live' | 'static' | 'stale' | 'offline' | 'denied' {
+  if (rawStatus === 'denied') return 'denied'
+  if (!hasValidCoords) return 'offline'
+  if (pingAt) {
+    const pingMs = new Date(pingAt).getTime()
+    if (Number.isFinite(pingMs) && Date.now() - pingMs > STALE_AFTER_MS) {
+      return 'stale'
+    }
+  }
+  return hasActiveTrip || rawStatus === 'live' ? 'live' : 'static'
+}
 
 type TrackingMode = LiveVehicleLocationRecord['trackingMode']
 type MovingStatus = LiveVehicleLocationRecord['movingStatus']
@@ -630,60 +666,112 @@ export async function listLiveVehicleLocationsForActor(
 
   const providerRole = resolveMapProviderRole(roles)
   const activeTrips = await listAccessibleActiveTrips(query.projectId, actorUserId, roles)
-  if (activeTrips.length === 0) {
-    await setCacheJson(responseCacheKey, [], LIVE_RESPONSE_TTL_SECONDS)
-    return [] as LiveVehicleLocationRecord[]
+  const isDriverOnly =
+    roles.has('DRIVER') && actorUserId && !roles.has('TRANSPORT_CAPTAIN') && !roles.has('LINE_PRODUCER')
+
+  let vehiclesRequest = adminClient
+    .from('vehicles')
+    .select(
+      'id, name, vehicle_type, registration_number, status, assigned_driver_user_id, last_known_lat, last_known_lng, last_heading, last_speed_kmh, last_ping_at, gps_status, updated_at, metadata, assigned_driver:users!vehicles_assigned_driver_user_id_fkey(full_name)',
+    )
+    .eq('project_id', query.projectId)
+
+  if (isDriverOnly) {
+    vehiclesRequest = vehiclesRequest.eq('assigned_driver_user_id', actorUserId)
   }
 
-  const cachedLookup = await getCachedLiveLocations(query.projectId, activeTrips.map(trip => trip.vehicle_id))
-  const liveLocationResults = await Promise.allSettled(activeTrips.map(async trip => {
-    const trackingPlan = extractTrackingPlan(trip.metadata)
-    const plannedRoute = await resolvePlannedRouteCoordinates(trip, trackingPlan, providerRole)
-    const cached = cachedLookup.get(trip.vehicle_id)
-    if (cached && cached.tripId === trip.id) {
-      const resolvedRoute = await resolveRouteCoordinates(
-        cached.previousLatitude != null && cached.previousLongitude != null
-          ? { latitude: cached.previousLatitude, longitude: cached.previousLongitude }
-          : null,
-        { latitude: cached.latitude, longitude: cached.longitude },
-        providerRole,
+  let vehiclesResult = await vehiclesRequest
+  if (vehiclesResult.error && String(vehiclesResult.error.message ?? '').toLowerCase().includes('last_known_lat')) {
+    let fallbackReq = adminClient
+      .from('vehicles')
+      .select(
+        'id, name, vehicle_type, registration_number, status, assigned_driver_user_id, updated_at, metadata, assigned_driver:users!vehicles_assigned_driver_user_id_fkey(full_name)',
       )
+      .eq('project_id', query.projectId)
+    if (isDriverOnly) {
+      fallbackReq = fallbackReq.eq('assigned_driver_user_id', actorUserId)
+    }
+    vehiclesResult = await fallbackReq as unknown as typeof vehiclesResult
+  }
 
-      return {
-        ...cached,
-        source: 'cache' as const,
-        routeCoordinates: resolvedRoute.routeCoordinates,
-        routeProvider: resolvedRoute.routeProvider,
-        plannedRouteCoordinates: plannedRoute.plannedRouteCoordinates,
-        plannedRouteProvider: plannedRoute.plannedRouteProvider,
-        movingStatus: deriveMovingStatus(cached.trackingMode ?? 'long_trip', cached.capturedAt),
+  const vehicleRows = (vehiclesResult.data ?? []) as Array<Record<string, unknown>>
+  const vehicleById = new Map(vehicleRows.map(v => [String(v.id), v]))
+
+  const cachedLookup = activeTrips.length > 0
+    ? await getCachedLiveLocations(query.projectId, activeTrips.map(trip => trip.vehicle_id))
+    : new Map<string, LiveVehicleLocationRecord>()
+
+  const liveLocationResults = activeTrips.length > 0
+    ? await Promise.allSettled(activeTrips.map(async trip => {
+      const vehicleMeta = vehicleById.get(trip.vehicle_id)
+      const vehicleType = vehicleMeta?.vehicle_type ? String(vehicleMeta.vehicle_type) : undefined
+      const trackingPlan = extractTrackingPlan(trip.metadata)
+      const plannedRoute = await resolvePlannedRouteCoordinates(trip, trackingPlan, providerRole)
+      const cached = cachedLookup.get(trip.vehicle_id)
+      if (cached && cached.tripId === trip.id) {
+        if (!isValidCoordinatePair(cached.latitude, cached.longitude)) {
+          return null
+        }
+        const resolvedRoute = await resolveRouteCoordinates(
+          cached.previousLatitude != null && cached.previousLongitude != null
+            ? { latitude: cached.previousLatitude, longitude: cached.previousLongitude }
+            : null,
+          { latitude: cached.latitude, longitude: cached.longitude },
+          providerRole,
+        )
+
+        const staleCheck = derivePresenceGpsStatus('live', cached.capturedAt, true, true)
+        return {
+          ...cached,
+          vehicleType: cached.vehicleType ?? vehicleType,
+          gpsStatus: staleCheck,
+          isActiveTrip: true,
+          source: 'cache' as const,
+          routeCoordinates: resolvedRoute.routeCoordinates,
+          routeProvider: resolvedRoute.routeProvider,
+          plannedRouteCoordinates: plannedRoute.plannedRouteCoordinates,
+          plannedRouteProvider: plannedRoute.plannedRouteProvider,
+          movingStatus: staleCheck === 'stale' ? 'stale' as const : deriveMovingStatus(cached.trackingMode ?? 'long_trip', cached.capturedAt),
+        }
       }
-    }
 
-    const state = await loadTrackingState(query.projectId, trip.vehicle_id)
-    const gps = await loadLatestGpsRow(query.projectId, trip.id, trip.vehicle_id)
-    const mapped = mapTripToLiveLocation(trip, gps, 'database', state)
-    if (mapped) {
-      const resolvedRoute = await resolveRouteCoordinates(
-        mapped.previousLatitude != null && mapped.previousLongitude != null
-          ? { latitude: mapped.previousLatitude, longitude: mapped.previousLongitude }
-          : null,
-        { latitude: mapped.latitude, longitude: mapped.longitude },
-        providerRole,
-      )
-      mapped.routeCoordinates = resolvedRoute.routeCoordinates
-      mapped.routeProvider = resolvedRoute.routeProvider
-      mapped.plannedRouteCoordinates = plannedRoute.plannedRouteCoordinates
-      mapped.plannedRouteProvider = plannedRoute.plannedRouteProvider
-      mapped.movingStatus = deriveMovingStatus(mapped.trackingMode, mapped.capturedAt)
-      await setCacheJson(liveLocationCacheKey(query.projectId, trip.vehicle_id), mapped, LAST_LOCATION_TTL_SECONDS)
-    }
-    return mapped
-  }))
+      const state = await loadTrackingState(query.projectId, trip.vehicle_id)
+      const gps = await loadLatestGpsRow(query.projectId, trip.id, trip.vehicle_id)
+      const mapped = mapTripToLiveLocation(trip, gps, 'database', state)
+      if (mapped) {
+        if (!isValidCoordinatePair(mapped.latitude, mapped.longitude)) {
+          return null
+        }
+        const resolvedRoute = await resolveRouteCoordinates(
+          mapped.previousLatitude != null && mapped.previousLongitude != null
+            ? { latitude: mapped.previousLatitude, longitude: mapped.previousLongitude }
+            : null,
+          { latitude: mapped.latitude, longitude: mapped.longitude },
+          providerRole,
+        )
+        const staleCheck = derivePresenceGpsStatus('live', mapped.capturedAt, true, true)
+        mapped.vehicleType = vehicleType
+        mapped.gpsStatus = staleCheck
+        mapped.isActiveTrip = true
+        mapped.routeCoordinates = resolvedRoute.routeCoordinates
+        mapped.routeProvider = resolvedRoute.routeProvider
+        mapped.plannedRouteCoordinates = plannedRoute.plannedRouteCoordinates
+        mapped.plannedRouteProvider = plannedRoute.plannedRouteProvider
+        mapped.movingStatus = staleCheck === 'stale' ? 'stale' : deriveMovingStatus(mapped.trackingMode, mapped.capturedAt)
+        await setCacheJson(liveLocationCacheKey(query.projectId, trip.vehicle_id), mapped, LAST_LOCATION_TTL_SECONDS)
+      }
+      return mapped
+    }))
+    : []
 
+  const activeVehicleIds = new Set<string>()
   const locations = liveLocationResults.flatMap(result => {
     if (result.status === 'fulfilled') {
-      return result.value ? [result.value] : []
+      if (result.value) {
+        activeVehicleIds.add(result.value.vehicleId)
+        return [result.value]
+      }
+      return []
     }
 
     console.warn('[tracking][live] item fallback', {
@@ -692,6 +780,65 @@ export async function listLiveVehicleLocationsForActor(
     })
     return []
   })
+
+  // Append passive static/stale driver presence pins without invoking Mapbox.
+  for (const vehicle of vehicleRows) {
+    const vehicleId = String(vehicle.id)
+    if (activeVehicleIds.has(vehicleId)) continue
+
+    const metadata = (vehicle.metadata as Record<string, unknown> | null) ?? {}
+    const presence = (metadata.driverPresence as Record<string, unknown> | undefined) ?? undefined
+    const lat = Number(vehicle.last_known_lat ?? presence?.latitude)
+    const lng = Number(vehicle.last_known_lng ?? presence?.longitude)
+    if (!isValidCoordinatePair(lat, lng)) continue
+
+    const pingAt = vehicle.last_ping_at
+      ? String(vehicle.last_ping_at)
+      : typeof presence?.pingAt === 'string'
+        ? presence.pingAt
+        : String(vehicle.updated_at ?? new Date().toISOString())
+
+    const gpsStatus = derivePresenceGpsStatus(
+      vehicle.gps_status ?? presence?.gpsStatus,
+      pingAt,
+      true,
+      false,
+    )
+    if (gpsStatus === 'offline' || gpsStatus === 'denied') continue
+
+    const driver = vehicle.assigned_driver as Record<string, unknown> | null
+    locations.push({
+      projectId: query.projectId,
+      tripId: '',
+      vehicleId,
+      vehicleName: String(vehicle.name ?? 'Vehicle'),
+      vehicleType: vehicle.vehicle_type ? String(vehicle.vehicle_type) : 'car',
+      registrationNumber: vehicle.registration_number ? String(vehicle.registration_number) : null,
+      driverUserId: vehicle.assigned_driver_user_id ? String(vehicle.assigned_driver_user_id) : null,
+      driverName: driver?.full_name ? String(driver.full_name) : null,
+      latitude: lat,
+      longitude: lng,
+      speedKph: vehicle.last_speed_kmh != null ? Number(vehicle.last_speed_kmh) : null,
+      heading: vehicle.last_heading != null ? Number(vehicle.last_heading) : null,
+      accuracyMeters: null,
+      capturedAt: pingAt,
+      source: 'database',
+      gpsStatus,
+      isActiveTrip: false,
+      previousLatitude: null,
+      previousLongitude: null,
+      previousCapturedAt: null,
+      routeCoordinates: [[lng, lat]],
+      routeProvider: 'none',
+      plannedRouteCoordinates: [],
+      plannedRouteProvider: 'none',
+      updateIntervalMs: null,
+      expectedNextUpdateAt: null,
+      distanceRemainingKm: null,
+      trackingMode: 'idle',
+      movingStatus: gpsStatus === 'stale' ? 'stale' : 'idle',
+    })
+  }
 
   await setCacheJson(responseCacheKey, locations, LIVE_RESPONSE_TTL_SECONDS)
   return locations
@@ -869,6 +1016,20 @@ export async function recordVehicleLocationUpdate(
   await setCacheJson(liveStateCacheKey(input.projectId, input.vehicleId), nextState, LAST_LOCATION_TTL_SECONDS)
   await setCacheJson(liveLocationCacheKey(input.projectId, input.vehicleId), payload, LAST_LOCATION_TTL_SECONDS)
 
+  void adminClient
+    .from('vehicles')
+    .update({
+      last_known_lat: input.latitude,
+      last_known_lng: input.longitude,
+      last_heading: input.heading ?? null,
+      last_speed_kmh: input.speedKph ?? null,
+      last_ping_at: capturedAt,
+      gps_status: 'live',
+    })
+    .eq('id', input.vehicleId)
+    .eq('project_id', input.projectId)
+    .then(() => undefined, () => undefined)
+
   emitTransportEvent('vehicle_location_update', {
     projectId: input.projectId,
     entityId: input.vehicleId,
@@ -877,6 +1038,104 @@ export async function recordVehicleLocationUpdate(
   })
 
   return payload
+}
+
+export async function recordDriverStaticPresence(
+  input: DriverPresenceInput,
+  actorUserId: string,
+  roles: Set<TransportAccessRole>,
+) {
+  if (!input.denied && !isValidCoordinatePair(input.latitude, input.longitude)) {
+    throw new HttpError(400, 'Valid non-zero GPS coordinates are required unless GPS permission is denied.')
+  }
+
+  const { data: vehicle, error } = await adminClient
+    .from('vehicles')
+    .select('id, project_id, name, assigned_driver_user_id, metadata')
+    .eq('id', input.vehicleId)
+    .eq('project_id', input.projectId)
+    .maybeSingle()
+
+  if (error) {
+    throw error
+  }
+  if (!vehicle) {
+    throw new HttpError(404, 'Vehicle not found for this project.')
+  }
+
+  const assignedDriver = vehicle.assigned_driver_user_id ? String(vehicle.assigned_driver_user_id) : null
+  const isPrivileged = roles.has('TRANSPORT_CAPTAIN') || roles.has('LINE_PRODUCER')
+  if (roles.has('DRIVER') && !isPrivileged && assignedDriver && assignedDriver !== actorUserId) {
+    throw new HttpError(403, 'Drivers can only update presence for their assigned vehicle.')
+  }
+
+  const { data: activeTrip } = await adminClient
+    .from('trips')
+    .select('id')
+    .eq('project_id', input.projectId)
+    .eq('vehicle_id', input.vehicleId)
+    .eq('status', 'active')
+    .limit(1)
+    .maybeSingle()
+
+  const pingAt = new Date().toISOString()
+  const nextGpsStatus: 'live' | 'static' | 'denied' = input.denied
+    ? 'denied'
+    : activeTrip
+      ? 'live'
+      : 'static'
+
+  const existingMeta = (vehicle.metadata as Record<string, unknown> | null) ?? {}
+  const nextMeta = {
+    ...existingMeta,
+    driverPresence: {
+      latitude: input.denied ? null : input.latitude ?? null,
+      longitude: input.denied ? null : input.longitude ?? null,
+      heading: input.heading ?? null,
+      speedKph: input.speedKph ?? null,
+      accuracyMeters: input.accuracyMeters ?? null,
+      gpsStatus: nextGpsStatus,
+      pingAt,
+    },
+  }
+
+  const updatePayload: Record<string, unknown> = {
+    gps_status: nextGpsStatus,
+    last_ping_at: pingAt,
+    metadata: nextMeta,
+  }
+  if (!input.denied && isValidCoordinatePair(input.latitude, input.longitude)) {
+    updatePayload.last_known_lat = input.latitude
+    updatePayload.last_known_lng = input.longitude
+    updatePayload.last_heading = input.heading ?? null
+    updatePayload.last_speed_kmh = input.speedKph ?? null
+  }
+
+  const updateResult = await adminClient
+    .from('vehicles')
+    .update(updatePayload)
+    .eq('id', input.vehicleId)
+    .eq('project_id', input.projectId)
+
+  if (updateResult.error && String(updateResult.error.message ?? '').toLowerCase().includes('gps_status')) {
+    await adminClient
+      .from('vehicles')
+      .update({ metadata: nextMeta })
+      .eq('id', input.vehicleId)
+      .eq('project_id', input.projectId)
+  } else if (updateResult.error) {
+    throw updateResult.error
+  }
+
+  return {
+    vehicleId: input.vehicleId,
+    projectId: input.projectId,
+    gpsStatus: nextGpsStatus,
+    latitude: input.denied ? null : input.latitude ?? null,
+    longitude: input.denied ? null : input.longitude ?? null,
+    heading: input.heading ?? null,
+    pingAt,
+  }
 }
 
 export async function buildTrackingMapImageForActor(

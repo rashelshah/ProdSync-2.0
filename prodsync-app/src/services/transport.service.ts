@@ -4,6 +4,7 @@ import type {
   EndTripInput,
   FuelLog,
   FuelLogInput,
+  FuelReceiptOcrResult,
   GpsLog,
   LiveTrackingMapOptions,
   LiveTrackingMeta,
@@ -11,8 +12,8 @@ import type {
   OdometerValidation,
   ReviewFuelInput,
   StartTripInput,
-  TransportDriver,
   TransportAlert,
+  TransportDriver,
   Trip,
   TripFilters,
   UpdateVehicleInput,
@@ -48,10 +49,13 @@ function normalizeFuelLog(log: FuelLog): FuelLog {
   return {
     ...log,
     expectedMileage: Number(log.expectedMileage ?? 0),
-    actualMileage: Number(log.actualMileage ?? 0),
+    actualMileage: Number(log.calculatedMileage ?? log.actualMileage ?? 0),
+    calculatedMileage: log.calculatedMileage != null ? Number(log.calculatedMileage) : Number(log.actualMileage ?? 0) || null,
     liters: Number(log.liters ?? 0),
     cost: log.cost != null ? Number(log.cost) : null,
     fraudScore: Number(log.fraudScore ?? 0),
+    ocrStatus: log.ocrStatus ?? 'pending',
+    anomalyFlags: Array.isArray(log.anomalyFlags) ? log.anomalyFlags : [],
   }
 }
 
@@ -165,13 +169,18 @@ export const transportService = {
     formData.append('vehicleId', input.vehicleId)
     formData.append('liters', String(input.liters))
     formData.append('receiptImage', input.receiptImage)
-    formData.append('odometerImage', input.odometerImage)
+    if (input.odometerImage) formData.append('odometerImage', input.odometerImage)
 
     if (input.tripId) formData.append('tripId', input.tripId)
+    if (input.logDate) formData.append('logDate', input.logDate)
     if (input.cost !== undefined) formData.append('cost', String(input.cost))
+    if (input.currencyCode) formData.append('currencyCode', input.currencyCode)
     if (input.odometerKm !== undefined) formData.append('odometerKm', String(input.odometerKm))
+    if (input.odometerReading !== undefined) formData.append('odometerReading', String(input.odometerReading))
     if (input.fuelType) formData.append('fuelType', input.fuelType)
     if (input.expectedMileage !== undefined) formData.append('expectedMileage', String(input.expectedMileage))
+    if (input.ocrStatus) formData.append('ocrStatus', input.ocrStatus)
+    if (input.ocrExtractedJson) formData.append('ocrExtractedJson', JSON.stringify(input.ocrExtractedJson))
     if (input.notes) formData.append('notes', input.notes)
 
     const response = await apiFetch(`/fuel?projectId=${encodeURIComponent(input.projectId)}`, {
@@ -182,13 +191,58 @@ export const transportService = {
     return normalizeFuelLog(payload.fuelLog)
   },
 
-  async reviewFuel(id: string, input: ReviewFuelInput): Promise<FuelLog> {
-    const response = await apiFetch(`/fuel/${id}/review`, {
+  async parseFuelReceiptOcr(input: {
+    projectId: string
+    receiptImage: File
+    manualCost?: number
+    manualLiters?: number
+  }): Promise<FuelReceiptOcrResult> {
+    const formData = new FormData()
+    formData.append('projectId', input.projectId)
+    formData.append('receiptImage', input.receiptImage)
+    if (input.manualCost !== undefined) formData.append('manualCost', String(input.manualCost))
+    if (input.manualLiters !== undefined) formData.append('manualLiters', String(input.manualLiters))
+
+    const response = await apiFetch(`/fuel/ocr-receipt?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
+      body: formData,
+    })
+    const payload = await readApiJson<{ ocr: FuelReceiptOcrResult }>(response)
+    return payload.ocr
+  },
+
+  async reviewFuel(id: string, input: ReviewFuelInput): Promise<FuelLog> {
+    const response = await apiFetch(`/fuel/${encodeURIComponent(id)}/review`, {
+      method: 'PATCH',
       body: JSON.stringify(input),
     })
     const payload = await readApiJson<{ fuelLog: FuelLog }>(response)
     return normalizeFuelLog(payload.fuelLog)
+  },
+
+  async recordDriverPresence(input: {
+    projectId: string
+    vehicleId: string
+    latitude?: number
+    longitude?: number
+    heading?: number | null
+    speedKph?: number | null
+    accuracyMeters?: number | null
+    denied?: boolean
+  }) {
+    const response = await apiFetch('/transport/driver-presence', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return readApiJson<{
+      presence: {
+        vehicleId: string
+        gpsStatus: string
+        latitude: number | null
+        longitude: number | null
+        pingAt: string
+      }
+    }>(response)
   },
 
   async validateFuelOdometer(input: {

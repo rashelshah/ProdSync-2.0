@@ -464,11 +464,19 @@ export async function endTrip(input: TripEndInput, actorUserId: string, isDriver
   }
 
   const completedTrip = toTripRecord(updated as Record<string, unknown>)
-  await adminClient
+  const nextVehicleStatus = outstationFlag ? 'active' : 'idle'
+  const vehicleUpdate = await adminClient
     .from('vehicles')
-    .update({ status: outstationFlag ? 'active' : 'idle' })
+    .update({ status: nextVehicleStatus, last_odometer: Math.round(input.odometerKm) })
     .eq('id', trip.vehicleId)
     .eq('project_id', input.projectId)
+  if (vehicleUpdate.error && String(vehicleUpdate.error.message ?? '').toLowerCase().includes('last_odometer')) {
+    await adminClient
+      .from('vehicles')
+      .update({ status: nextVehicleStatus })
+      .eq('id', trip.vehicleId)
+      .eq('project_id', input.projectId)
+  }
   await insertGpsLog(input.projectId, trip.vehicleId, trip.id, input.endLocation)
 
   if (distanceValidation.shouldAlert && distanceValidation.deltaKm != null && distanceValidation.variancePercent != null) {

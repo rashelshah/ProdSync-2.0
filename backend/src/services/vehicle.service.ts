@@ -11,11 +11,55 @@ function normalizeRoleValue(value: unknown) {
     : ''
 }
 
-function toVehicleRecord(row: Record<string, unknown>): VehicleRecord {
+const STALE_GPS_MS = 10 * 60 * 1000
+
+function computeGpsStatus(
+  row: Record<string, unknown>,
+  lat: number | null,
+  lng: number | null,
+  hasActiveTrip: boolean,
+): VehicleRecord['gpsStatus'] {
+  const rawStatus = row.gps_status ? String(row.gps_status) : ''
+  if (rawStatus === 'denied') return 'denied'
+  if (lat == null || lng == null || (lat === 0 && lng === 0)) return 'offline'
+
+  const lastPingAt = row.last_ping_at ? new Date(String(row.last_ping_at)).getTime() : NaN
+  if (Number.isFinite(lastPingAt) && Date.now() - lastPingAt > STALE_GPS_MS) {
+    return 'stale'
+  }
+
+  if (hasActiveTrip || rawStatus === 'live') return 'live'
+  return 'static'
+}
+
+function toFiniteCoord(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return null
+}
+
+function toVehicleRecord(row: Record<string, unknown>, activeTripVehicleIds?: Set<string>): VehicleRecord {
   const driver = row.assigned_driver as Record<string, unknown> | null
+  const metadata = (row.metadata as Record<string, unknown> | null) ?? {}
+  const presenceMeta = (metadata.driverPresence as Record<string, unknown> | undefined) ?? undefined
+  const rawLat = toFiniteCoord(row.last_known_lat ?? presenceMeta?.latitude)
+  const rawLng = toFiniteCoord(row.last_known_lng ?? presenceMeta?.longitude)
+  const hasValidCoord = rawLat != null && rawLng != null && !(rawLat === 0 && rawLng === 0)
+  const id = String(row.id)
+  const hasActiveTrip = activeTripVehicleIds ? activeTripVehicleIds.has(id) : String(row.status) === 'active'
+  const lastPingAt = row.last_ping_at
+    ? String(row.last_ping_at)
+    : typeof presenceMeta?.pingAt === 'string'
+      ? presenceMeta.pingAt
+      : null
+
+  const normalizedRow = lastPingAt ? { ...row, last_ping_at: lastPingAt } : row
 
   return {
-    id: String(row.id),
+    id,
     projectId: String(row.project_id),
     name: String(row.name),
     vehicleType: String(row.vehicle_type),
@@ -26,8 +70,15 @@ function toVehicleRecord(row: Record<string, unknown>): VehicleRecord {
     assignedDriverName: driver?.full_name ? String(driver.full_name) : null,
     gpsDeviceId: row.gps_device_id ? String(row.gps_device_id) : null,
     baseLocation: row.base_location ? String(row.base_location) : null,
+    lastKnownLat: hasValidCoord ? rawLat : null,
+    lastKnownLng: hasValidCoord ? rawLng : null,
+    lastHeading: toFiniteCoord(row.last_heading ?? presenceMeta?.heading),
+    lastSpeedKmh: toFiniteCoord(row.last_speed_kmh ?? presenceMeta?.speedKph),
+    lastPingAt,
+    gpsStatus: computeGpsStatus(normalizedRow, hasValidCoord ? rawLat : null, hasValidCoord ? rawLng : null, hasActiveTrip),
+    lastOdometer: Math.max(0, Math.round(Number(row.last_odometer ?? metadata.lastOdometer ?? 0) || 0)),
     notes: row.notes ? String(row.notes) : null,
-    metadata: (row.metadata as Record<string, unknown> | null) ?? {},
+    metadata,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   }
@@ -60,27 +111,106 @@ export async function listVehiclesForActor(
   roles: Set<TransportAccessRole>,
 ): Promise<PaginatedResult<VehicleRecord>> {
   const { from, to } = rangeFromPagination(query)
+  const isDriverOnly =
+    roles.has('DRIVER') && actorUserId && !roles.has('TRANSPORT_CAPTAIN') && !roles.has('LINE_PRODUCER')
+
+  let summaryQuery = adminClient
+    .from('vehicles')
+    .select('id, status, last_known_lat, last_known_lng, last_ping_at, gps_status, metadata')
+    .eq('project_id', query.projectId)
+
+  let activeTripsQuery = adminClient
+    .from('trips')
+    .select('vehicle_id')
+    .eq('project_id', query.projectId)
+    .eq('status', 'active')
+
   let request = adminClient
     .from('vehicles')
     .select('*, assigned_driver:users!vehicles_assigned_driver_user_id_fkey(full_name)', { count: 'exact' })
     .eq('project_id', query.projectId)
     .order('created_at', { ascending: false })
-    .range(from, to)
 
   if (query.status) {
     request = request.eq('status', query.status)
   }
 
-  if (roles.has('DRIVER') && actorUserId && !roles.has('TRANSPORT_CAPTAIN') && !roles.has('LINE_PRODUCER')) {
-    request = request.eq('assigned_driver_user_id', actorUserId)
+  if (query.vehicleType) {
+    request = request.ilike('vehicle_type', query.vehicleType)
   }
 
-  const { data, error, count } = await request
+  if (query.search) {
+    const escaped = query.search.replace(/[%_,]/g, '')
+    if (escaped) {
+      request = request.or(
+        `name.ilike.%${escaped}%,registration_number.ilike.%${escaped}%,vehicle_type.ilike.%${escaped}%,base_location.ilike.%${escaped}%`,
+      )
+    }
+  }
+
+  if (isDriverOnly) {
+    request = request.eq('assigned_driver_user_id', actorUserId)
+    summaryQuery = summaryQuery.eq('assigned_driver_user_id', actorUserId)
+    activeTripsQuery = activeTripsQuery.eq('driver_user_id', actorUserId)
+  }
+
+  request = request.range(from, to)
+
+  const [{ data, error, count }, summaryRes, activeTripsRes] = await Promise.all([
+    request,
+    summaryQuery,
+    activeTripsQuery,
+  ])
+
   if (error) {
     throw error
   }
 
-  return toPaginatedResult((data ?? []).map(item => toVehicleRecord(item as Record<string, unknown>)), count ?? 0, query)
+  const activeTripVehicleIds = new Set(
+    ((activeTripsRes.data ?? []) as Array<Record<string, unknown>>).map(r => String(r.vehicle_id)),
+  )
+
+  const summaryRows = (summaryRes.error ? (data ?? []) : (summaryRes.data ?? [])) as Array<Record<string, unknown>>
+  let inTransit = 0
+  let maintenance = 0
+  let gpsLive = 0
+  let gpsStatic = 0
+  let gpsStale = 0
+  let gpsOffline = 0
+  for (const row of summaryRows) {
+    const id = String(row.id)
+    const status = String(row.status)
+    const onTrip = activeTripVehicleIds.has(id) || status === 'active'
+    if (status === 'maintenance') {
+      maintenance += 1
+    } else if (onTrip) {
+      inTransit += 1
+    }
+    const lat = toFiniteCoord(row.last_known_lat)
+    const lng = toFiniteCoord(row.last_known_lng)
+    const g = computeGpsStatus(row, lat, lng, onTrip)
+    if (g === 'live') gpsLive += 1
+    else if (g === 'static') gpsStatic += 1
+    else if (g === 'stale') gpsStale += 1
+    else gpsOffline += 1
+  }
+  const totalVehicles = summaryRows.length
+  const idle = Math.max(0, totalVehicles - inTransit - maintenance)
+
+  const records = (data ?? []).map(item => toVehicleRecord(item as Record<string, unknown>, activeTripVehicleIds))
+  return {
+    ...toPaginatedResult(records, count ?? records.length, query),
+    summary: {
+      total: totalVehicles,
+      inTransit,
+      idle,
+      maintenance,
+      gpsLive,
+      gpsStatic,
+      gpsStale,
+      gpsOffline,
+    },
+  }
 }
 
 export async function listAssignableDrivers(projectId: string): Promise<AssignableDriverRecord[]> {
@@ -125,23 +255,39 @@ export async function listAssignableDrivers(projectId: string): Promise<Assignab
 }
 
 export async function createVehicle(input: VehicleCreateInput): Promise<VehicleRecord> {
-  const { data, error } = await adminClient
+  const payload: Record<string, unknown> = {
+    project_id: input.projectId,
+    name: input.name,
+    vehicle_type: input.vehicleType,
+    registration_number: input.registrationNumber ?? null,
+    status: input.status,
+    capacity: input.capacity ?? null,
+    assigned_driver_user_id: input.assignedDriverUserId ?? null,
+    gps_device_id: input.gpsDeviceId ?? null,
+    base_location: input.baseLocation ?? null,
+    notes: input.notes ?? null,
+    metadata: { lastOdometer: input.lastOdometer ?? 0 },
+  }
+  if (input.lastOdometer !== undefined) {
+    payload.last_odometer = input.lastOdometer
+  }
+
+  let { data, error } = await adminClient
     .from('vehicles')
-    .insert({
-      project_id: input.projectId,
-      name: input.name,
-      vehicle_type: input.vehicleType,
-      registration_number: input.registrationNumber ?? null,
-      status: input.status,
-      capacity: input.capacity ?? null,
-      assigned_driver_user_id: input.assignedDriverUserId ?? null,
-      gps_device_id: input.gpsDeviceId ?? null,
-      base_location: input.baseLocation ?? null,
-      notes: input.notes ?? null,
-      metadata: {},
-    })
+    .insert(payload)
     .select('*, assigned_driver:users!vehicles_assigned_driver_user_id_fkey(full_name)')
     .single()
+
+  if (error && String(error.message ?? '').toLowerCase().includes('last_odometer')) {
+    delete payload.last_odometer
+    const retry = await adminClient
+      .from('vehicles')
+      .insert(payload)
+      .select('*, assigned_driver:users!vehicles_assigned_driver_user_id_fkey(full_name)')
+      .single()
+    data = retry.data
+    error = retry.error
+  }
 
   if (error) {
     throw error
@@ -163,14 +309,28 @@ export async function updateVehicle(vehicleId: string, input: VehicleUpdateInput
   if (input.gpsDeviceId !== undefined) updatePayload.gps_device_id = input.gpsDeviceId || null
   if (input.baseLocation !== undefined) updatePayload.base_location = input.baseLocation || null
   if (input.notes !== undefined) updatePayload.notes = input.notes || null
+  if (input.lastOdometer !== undefined) updatePayload.last_odometer = input.lastOdometer
 
-  const { data, error } = await adminClient
+  let { data, error } = await adminClient
     .from('vehicles')
     .update(updatePayload)
     .eq('id', vehicleId)
     .eq('project_id', input.projectId)
     .select('*, assigned_driver:users!vehicles_assigned_driver_user_id_fkey(full_name)')
     .single()
+
+  if (error && String(error.message ?? '').toLowerCase().includes('last_odometer')) {
+    delete updatePayload.last_odometer
+    const retry = await adminClient
+      .from('vehicles')
+      .update(updatePayload)
+      .eq('id', vehicleId)
+      .eq('project_id', input.projectId)
+      .select('*, assigned_driver:users!vehicles_assigned_driver_user_id_fkey(full_name)')
+      .single()
+    data = retry.data
+    error = retry.error
+  }
 
   if (error) {
     throw error

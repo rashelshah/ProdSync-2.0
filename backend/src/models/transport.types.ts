@@ -1,6 +1,8 @@
 export type VehicleStatus = 'active' | 'idle' | 'maintenance' | 'exception'
 export type TripStatus = 'planned' | 'active' | 'completed' | 'flagged' | 'cancelled'
 export type FuelAuditStatus = 'verified' | 'mismatch' | 'pending'
+export type FuelOcrStatus = 'verified' | 'mismatch' | 'unreadable' | 'overridden' | 'pending'
+export type VehicleGpsStatus = 'live' | 'static' | 'stale' | 'offline' | 'denied'
 export type FraudStatus = 'NORMAL' | 'SUSPICIOUS' | 'FRAUD'
 export type AlertSeverity = 'critical' | 'warning' | 'info'
 export type AlertStatus = 'open' | 'acknowledged' | 'resolved'
@@ -24,6 +26,7 @@ export interface PaginatedResult<T> {
     total: number
     totalPages: number
   }
+  summary?: Record<string, unknown>
 }
 
 export interface VehicleRecord {
@@ -38,6 +41,13 @@ export interface VehicleRecord {
   assignedDriverName: string | null
   gpsDeviceId: string | null
   baseLocation: string | null
+  lastKnownLat: number | null
+  lastKnownLng: number | null
+  lastHeading: number | null
+  lastSpeedKmh: number | null
+  lastPingAt: string | null
+  gpsStatus: VehicleGpsStatus
+  lastOdometer: number
   notes: string | null
   metadata: Record<string, unknown>
   createdAt: string
@@ -78,6 +88,14 @@ export interface TripRecord {
   updatedAt: string
 }
 
+export interface FuelOcrExtractedData {
+  amount?: number | null
+  liters?: number | null
+  date?: string | null
+  confidence?: number | null
+  rawSnippet?: string | null
+}
+
 export interface FuelLogRecord {
   id: string
   projectId: string
@@ -90,11 +108,17 @@ export interface FuelLogRecord {
   fuelType: string
   liters: number
   odometerKm: number | null
+  odometerReading: number | null
+  calculatedMileage: number | null
   expectedMileage: number | null
   actualMileage: number | null
   cost: number | null
   currencyCode: string
   auditStatus: FuelAuditStatus
+  ocrStatus: FuelOcrStatus
+  ocrExtractedJson: FuelOcrExtractedData | null
+  receiptHash: string | null
+  anomalyFlags: string[]
   notes: string | null
   receiptFilePath: string | null
   receiptUrl: string | null
@@ -145,6 +169,7 @@ export interface LiveVehicleLocationRecord {
   tripId: string
   vehicleId: string
   vehicleName: string
+  vehicleType?: string
   registrationNumber: string | null
   driverUserId: string | null
   driverName: string | null
@@ -155,6 +180,10 @@ export interface LiveVehicleLocationRecord {
   accuracyMeters: number | null
   capturedAt: string
   source: 'cache' | 'database' | 'stream'
+  gpsStatus?: VehicleGpsStatus
+  isActiveTrip?: boolean
+  destination?: string | null
+  purpose?: string | null
   previousLatitude: number | null
   previousLongitude: number | null
   previousCapturedAt: string | null
