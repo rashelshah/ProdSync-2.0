@@ -23,6 +23,14 @@ export function useModalAccessibility(
 ) {
   useScrollLock(open)
 
+  const onCloseRef = useRef(onClose)
+  const isSubmittingRef = useRef(isSubmitting)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+    isSubmittingRef.current = isSubmitting
+  }, [onClose, isSubmitting])
+
   useEffect(() => {
     if (!open || typeof document === 'undefined') {
       return undefined
@@ -44,9 +52,9 @@ export function useModalAccessibility(
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (!isSubmitting) {
+        if (!isSubmittingRef.current) {
           event.preventDefault()
-          onClose()
+          onCloseRef.current()
         }
         return
       }
@@ -83,7 +91,7 @@ export function useModalAccessibility(
         previousFocus.focus()
       }
     }
-  }, [containerRef, isSubmitting, onClose, open])
+  }, [containerRef, open])
 }
 
 export function FormField({
