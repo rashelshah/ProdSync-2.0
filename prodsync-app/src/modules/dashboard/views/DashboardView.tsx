@@ -162,7 +162,7 @@ export function DashboardView() {
 
         <div>
           <TaperedDivider />
-          <div className="grid grid-cols-2 gap-x-6 gap-y-4 py-4 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-3 py-2.5 lg:grid-cols-4">
             <div className="flex min-w-0 flex-col justify-between gap-1">
               <span className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">Planning Progress</span>
               <span className="truncate text-xl font-semibold text-zinc-900 tabular-nums dark:text-white sm:text-2xl">{planning?.progressPercent ?? 0}%</span>
@@ -256,7 +256,7 @@ export function DashboardView() {
     .slice(0, 2)
 
   return (
-    <div className="page-shell page-shell-narrow pb-24">
+    <div className="page-shell page-shell-narrow">
       {/* Mobile */}
       <div className="block md:hidden">
         <MissionControlMobile
@@ -271,7 +271,7 @@ export function DashboardView() {
       </div>
 
       {/* Desktop */}
-      <div className="hidden md:block space-y-6">
+      <div className="hidden md:block space-y-3.5">
         <PageHeader
           eyebrow={formatProjectPhase(phase)}
           title={activeProject?.name ?? 'Production Overview'}

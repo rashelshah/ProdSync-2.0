@@ -1,5 +1,6 @@
 import { AlertTriangle, Loader2, Lock, Pencil } from 'lucide-react'
-import { Surface } from '@/components/shared/Surface'
+import { CANVAS_ROW, CANVAS_TH, CANVAS_THEAD_ROW } from '@/components/shared/DepartmentCanvas'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { cn, formatCurrency } from '@/utils'
 import type { BudgetAllocationDepartment, ProjectCurrency } from '@/types'
 import {
@@ -9,7 +10,13 @@ import {
   PROJECT_CURRENCIES,
   type AllocationRowState,
 } from '../types'
-import { CurrencyInput, PercentageInput, SettingsField, SettingsSelect } from './SettingsControls'
+import {
+  CurrencyInput,
+  PercentageInput,
+  SETTINGS_INPUT_CLASS,
+  SettingsField,
+  SettingsSelect,
+} from './SettingsControls'
 
 interface BudgetAllocationTabProps {
   currency: ProjectCurrency
@@ -96,21 +103,21 @@ export function BudgetAllocationTab({
   ]
 
   return (
-    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-      <div className="space-y-6 lg:col-span-8">
-        {/* Budget Setup Card */}
-        <Surface variant="table" padding="lg">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div className="relative grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+      <div className="relative min-w-0 space-y-5 lg:col-span-8 lg:pr-5">
+        {/* Budget Setup Section (Boxless) */}
+        <div>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="section-title">Budget Setup</h2>
             {!canEditProject && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
-                <Lock className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[color:var(--app-muted)]">
+                <Lock className="h-3 w-3" aria-hidden="true" />
                 EP Access Only
               </span>
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <SettingsField label="Currency" htmlFor="settings-currency">
               <SettingsSelect
                 id="settings-currency"
@@ -148,24 +155,27 @@ export function BudgetAllocationTab({
                   onChange={event => onBudgetReasonChange(event.target.value)}
                   placeholder="e.g., Added 2 night shoot days for Art"
                   maxLength={500}
-                  className="h-9 w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 text-[13px] text-[color:var(--app-text)] placeholder:text-[color:var(--app-muted)] outline-none transition-colors focus:border-[color:var(--app-accent)] focus:ring-2 focus:ring-[color:var(--app-accent)]/20"
+                  className={SETTINGS_INPUT_CLASS}
                 />
               </SettingsField>
             </div>
           )}
 
-          {/* Allocation Progress Bar */}
-          <div className="mt-6 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4 dark:border-zinc-800/80 dark:bg-zinc-900/50">
+          {/* Tier-3 Allocation Progress Strip */}
+          <div
+            className={cn(
+              'mt-4 border-l-2 bg-[color:var(--app-surface-recessed)] px-4 py-3',
+              isOverAllocated ? 'border-red-500' : 'border-[color:var(--app-accent)]',
+            )}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
-              <span className="text-zinc-700 tabular-nums dark:text-zinc-200">
+              <span className="text-[color:var(--app-text)] tabular-nums">
                 Allocated: {formatCurrency(allocationTotalAmount, currency)} ({displayPercent}%)
               </span>
               <span
                 className={cn(
                   'tabular-nums',
-                  isOverAllocated
-                    ? 'font-semibold text-red-600 dark:text-red-400'
-                    : 'text-zinc-500 dark:text-zinc-400',
+                  isOverAllocated ? 'font-semibold text-red-500' : 'text-[color:var(--app-muted)]',
                 )}
               >
                 {isOverAllocated
@@ -180,32 +190,34 @@ export function BudgetAllocationTab({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(barWidth)}
-              className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
+              className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[color:var(--app-hairline)]"
             >
               <div
                 className={cn(
                   'h-full rounded-full transition-[width,background-color] duration-200',
-                  isOverAllocated ? 'bg-red-500' : 'bg-orange-500',
+                  isOverAllocated ? 'bg-red-500' : 'bg-[color:var(--app-accent)]',
                 )}
                 style={{ width: `${barWidth}%` }}
               />
             </div>
 
             {isOverAllocated && (
-              <p className="mt-2.5 flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+              <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-red-500">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 Total allocation exceeds 100% of the project budget.
               </p>
             )}
           </div>
-        </Surface>
+        </div>
 
-        {/* Department Allocation Card (View Mode / Edit Mode) */}
-        <Surface variant="table" padding="lg">
-          <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <TaperedDivider />
+
+        {/* Department Allocation Ledger (View Mode / Edit Mode) */}
+        <div>
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="section-title">Department Allocation</h3>
-              <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+              <p className="mt-0.5 text-[13px] text-[color:var(--app-muted)]">
                 {isEditingAllocations
                   ? 'Enter an amount or percentage—the other updates automatically.'
                   : 'Budget distribution across active production departments.'}
@@ -218,7 +230,7 @@ export function BudgetAllocationTab({
                   type="button"
                   disabled={isSavingAllocations}
                   onClick={onCancelEditAllocations}
-                  className="rounded-lg border border-zinc-200 bg-transparent px-3.5 py-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+                  className="btn-soft h-8 px-3 text-xs"
                 >
                   Cancel
                 </button>
@@ -226,7 +238,7 @@ export function BudgetAllocationTab({
                   type="button"
                   disabled={!isAllocationDirty || isSavingAllocations || isOverAllocated}
                   onClick={onSaveAllocations}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-orange-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+                  className="btn-primary h-8 px-3 text-xs"
                 >
                   {isSavingAllocations && (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -244,7 +256,7 @@ export function BudgetAllocationTab({
                     ? 'Only Executive Producers can edit department allocations.'
                     : 'Edit department allocations'
                 }
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs font-semibold text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-white"
+                className="btn-soft h-8 px-3 text-xs"
               >
                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Edit</span>
@@ -255,7 +267,7 @@ export function BudgetAllocationTab({
           {isEditingAllocations && isOverAllocated && (
             <div
               role="alert"
-              className="mb-4 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+              className="mb-4 flex items-center gap-2 border-l-2 border-amber-500 bg-amber-500/[0.08] px-3.5 py-2.5 text-xs font-medium text-amber-600 dark:text-amber-300"
             >
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
@@ -267,14 +279,14 @@ export function BudgetAllocationTab({
           {isEditingAllocations && allocationSaveError && (
             <div
               role="alert"
-              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-300"
+              className="mb-4 flex flex-wrap items-center justify-between gap-3 border-l-2 border-red-500 bg-red-500/[0.08] px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300"
             >
               <span>{allocationSaveError}</span>
               <button
                 type="button"
                 disabled={isSavingAllocations || isOverAllocated}
                 onClick={onSaveAllocations}
-                className="rounded-md border border-red-300 px-2.5 py-1 text-xs font-semibold hover:bg-red-100 disabled:opacity-50 dark:border-red-500/30 dark:hover:bg-red-500/20"
+                className="rounded-md border border-red-500/40 px-2.5 py-1 text-xs font-semibold hover:bg-red-500/15 disabled:opacity-50"
               >
                 Retry
               </button>
@@ -297,24 +309,24 @@ export function BudgetAllocationTab({
                 disabled={isSavingAllocations}
                 maxLength={500}
                 placeholder="e.g., Adjusted camera & art cap for schedule change"
-                className="h-9 w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-3 text-[13px] text-[color:var(--app-text)] placeholder:text-[color:var(--app-muted)] outline-none transition-colors focus:border-[color:var(--app-accent)] focus:ring-2 focus:ring-[color:var(--app-accent)]/20 disabled:opacity-60"
+                className={SETTINGS_INPUT_CLASS}
               />
             </div>
           )}
 
           {isAllocationsLoading && (
-            <p className="py-4 text-sm text-zinc-500 dark:text-zinc-400">
+            <p className="py-4 text-[13px] text-[color:var(--app-muted)]">
               Loading department allocations...
             </p>
           )}
 
           {isAllocationsError && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-red-500 bg-red-500/[0.08] px-4 py-3 text-[13px] text-red-600 dark:text-red-300">
               <span>Could not load department allocations.</span>
               <button
                 type="button"
                 onClick={onRetryAllocations}
-                className="rounded-md border border-red-300 px-3 py-1 text-xs font-semibold hover:bg-red-100 dark:border-red-500/30 dark:hover:bg-red-500/20"
+                className="rounded-md border border-red-500/40 px-3 py-1 text-xs font-semibold hover:bg-red-500/15"
               >
                 Retry
               </button>
@@ -323,17 +335,16 @@ export function BudgetAllocationTab({
 
           {!isAllocationsLoading && !isAllocationsError && (
             <>
-              {/* Tablet / Desktop 3-column table */}
               <div className="hidden overflow-x-auto sm:block">
                 <table className="w-full table-fixed border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-zinc-200 text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                      <th className="w-[34%] pb-3 pr-3 font-semibold">Department</th>
-                      <th className="w-[40%] pb-3 px-2 text-right font-semibold">Amount</th>
-                      <th className="w-[26%] pb-3 pl-2 text-right font-semibold">Percentage (%)</th>
+                    <tr className={CANVAS_THEAD_ROW}>
+                      <th className={cn(CANVAS_TH, 'w-[34%]')}>Department</th>
+                      <th className={cn(CANVAS_TH, 'w-[40%] text-right')}>Amount</th>
+                      <th className={cn(CANVAS_TH, 'w-[26%] text-right')}>Percentage (%)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/80">
+                  <tbody>
                     {ALLOCATION_DEPARTMENTS.map(item => {
                       const row = allocationRows.find(entry => entry.department === item.id) ?? {
                         department: item.id,
@@ -343,14 +354,11 @@ export function BudgetAllocationTab({
                       const formattedReadOnlyAmount = `${currencySymbol} ${formatGroupedNumber(row.allocatedAmount || '0', currency)}`
 
                       return (
-                        <tr
-                          key={item.id}
-                          className="transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-900/35"
-                        >
-                          <td className="py-3 pr-3 font-medium text-zinc-900 dark:text-zinc-100">
+                        <tr key={item.id} className={CANVAS_ROW}>
+                          <td className="px-3 py-3 text-[13.5px] font-medium text-[color:var(--app-text)]">
                             {item.label}
                           </td>
-                          <td className="py-2.5 px-2 text-right">
+                          <td className="px-3 py-2.5 text-right">
                             {isEditingAllocations ? (
                               <CurrencyInput
                                 value={row.allocatedAmount}
@@ -361,12 +369,12 @@ export function BudgetAllocationTab({
                                 ariaLabel={`${item.label} amount`}
                               />
                             ) : (
-                              <span className="inline-block py-1.5 text-sm font-medium tabular-nums text-zinc-900 dark:text-zinc-100">
+                              <span className="inline-block py-1 text-[13.5px] font-medium tabular-nums text-[color:var(--app-text)]">
                                 {formattedReadOnlyAmount}
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 pl-2 text-right">
+                          <td className="px-3 py-2.5 text-right">
                             {isEditingAllocations ? (
                               <PercentageInput
                                 value={row.allocatedPercentage}
@@ -375,7 +383,7 @@ export function BudgetAllocationTab({
                                 ariaLabel={`${item.label} percentage`}
                               />
                             ) : (
-                              <span className="inline-block py-1.5 text-sm font-medium tabular-nums text-zinc-500 dark:text-zinc-400">
+                              <span className="inline-block py-1 text-[13.5px] font-medium tabular-nums text-[color:var(--app-muted)]">
                                 {formatReadOnlyPercentage(row.allocatedPercentage)}
                               </span>
                             )}
@@ -387,8 +395,7 @@ export function BudgetAllocationTab({
                 </table>
               </div>
 
-              {/* Mobile compact rows (zero horizontal overflow at 375px) */}
-              <div className="divide-y divide-zinc-200/80 sm:hidden dark:divide-zinc-800/80">
+              <div className="divide-y divide-[color:var(--app-hairline)] sm:hidden">
                 {ALLOCATION_DEPARTMENTS.map(item => {
                   const row = allocationRows.find(entry => entry.department === item.id) ?? {
                     department: item.id,
@@ -398,8 +405,8 @@ export function BudgetAllocationTab({
                   const formattedReadOnlyAmount = `${currencySymbol} ${formatGroupedNumber(row.allocatedAmount || '0', currency)}`
 
                   return isEditingAllocations ? (
-                    <div key={item.id} className="space-y-2.5 py-3.5 first:pt-1 last:pb-1">
-                      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                    <div key={item.id} className="space-y-2.5 py-3">
+                      <p className="text-[13.5px] font-medium text-[color:var(--app-text)]">
                         {item.label}
                       </p>
                       <div className="flex items-center gap-2.5">
@@ -424,18 +431,15 @@ export function BudgetAllocationTab({
                       </div>
                     </div>
                   ) : (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
-                    >
-                      <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                    <div key={item.id} className="flex items-center justify-between gap-3 py-3">
+                      <span className="text-[13.5px] font-medium text-[color:var(--app-text)]">
                         {item.label}
                       </span>
                       <div className="text-right tabular-nums">
-                        <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                        <p className="text-[13.5px] font-medium text-[color:var(--app-text)]">
                           {formattedReadOnlyAmount}
                         </p>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        <p className="text-xs text-[color:var(--app-muted)]">
                           {formatReadOnlyPercentage(row.allocatedPercentage)}
                         </p>
                       </div>
@@ -445,32 +449,46 @@ export function BudgetAllocationTab({
               </div>
             </>
           )}
-        </Surface>
+        </div>
+
+        <TaperedDivider
+          orientation="vertical"
+          className="pointer-events-none absolute bottom-0 right-0 top-0 hidden lg:block"
+        />
       </div>
 
-      {/* Right Column: Sticky Financial Summary */}
-      <Surface variant="table" padding="md" className="lg:sticky lg:top-28 lg:col-span-4">
-        <h2 className="section-title">Financial Summary</h2>
+      {/* Right Column: Boxless Sticky Financial Summary Rail */}
+      <aside className="min-w-0 lg:sticky lg:top-24 lg:col-span-4">
+        <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
+          Overview
+        </p>
+        <h2 className="mt-0.5 text-[15px] font-semibold text-[color:var(--app-text)]">
+          Financial Summary
+        </h2>
 
-        <div className="mt-4 grid grid-cols-2 gap-3">
-          {summaryMetrics.map(metric => (
+        <div className="mt-3 grid grid-cols-2 border-y border-[color:var(--app-border)]">
+          {summaryMetrics.map((metric, index) => (
             <div
               key={metric.label}
-              className="min-w-0 rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-3.5 dark:border-zinc-800/80 dark:bg-zinc-900/60"
+              className={cn(
+                'min-w-0 p-3.5',
+                index < 2 && 'border-b border-[color:var(--app-hairline)]',
+                index % 2 === 1 && 'border-l border-[color:var(--app-hairline)]',
+              )}
             >
-              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">
+              <p className="text-[10.5px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
                 {metric.label}
               </p>
               <p
                 title={metric.value}
-                className="mt-1.5 truncate text-base font-semibold tabular-nums tracking-tight text-zinc-900 xl:text-lg dark:text-white"
+                className="mt-1 truncate text-base font-semibold tabular-nums tracking-tight text-[color:var(--app-text)] xl:text-lg"
               >
                 {metric.value}
               </p>
             </div>
           ))}
         </div>
-      </Surface>
+      </aside>
     </div>
   )
 }

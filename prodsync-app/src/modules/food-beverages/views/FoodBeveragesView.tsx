@@ -660,7 +660,7 @@ export function FoodBeveragesView() {
   })
 
   return (
-    <div className="page-shell space-y-5">
+    <div className="page-shell">
       <PageHeader
         eyebrow="CATERING & MEAL OPS"
         title="Food & Beverages"

@@ -266,7 +266,7 @@
 
 @layer components {
   .page-shell {
-    @apply relative mx-auto flex max-w-[1560px] flex-col gap-6 px-5 py-5 lg:px-7 lg:py-6;
+    @apply relative mx-auto flex max-w-[1560px] flex-col gap-3.5 px-5 pt-4 pb-24 lg:px-7;
   }
 
   .landing-shell {
@@ -1532,19 +1532,19 @@
   }
 
   .page-kicker {
-    @apply text-[11px] font-medium uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400;
+    @apply mb-0.5 text-[11px] font-medium uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400;
   }
 
   .page-title {
-    @apply mt-1 text-xl font-semibold tracking-tight text-zinc-900 dark:text-white sm:text-[22px];
+    @apply mb-0.5 text-xl font-semibold leading-tight tracking-tight text-zinc-900 dark:text-white sm:text-[22px];
   }
 
   .page-title-compact {
-    @apply text-xl font-semibold tracking-tight sm:text-[22px];
+    @apply text-xl font-semibold leading-tight tracking-tight sm:text-[22px];
   }
 
   .page-subtitle {
-    @apply mt-1 max-w-2xl text-[13.5px] leading-relaxed text-zinc-500 dark:text-zinc-400;
+    @apply mb-0 max-w-2xl text-[13px] leading-relaxed text-zinc-500 dark:text-zinc-400;
   }
 
   .page-toolbar {

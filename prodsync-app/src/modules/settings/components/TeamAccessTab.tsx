@@ -1,5 +1,4 @@
 import { Lock } from 'lucide-react'
-import { Surface } from '@/components/shared/Surface'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import type { ProjectInviteInfo } from '@/services/projects.service'
 import { TeamMembers } from '../views/TeamMembers'
@@ -23,28 +22,26 @@ export function TeamAccessTab({
   canManageTeam,
 }: TeamAccessTabProps) {
   return (
-    <div className="space-y-6">
-      <Surface variant="table" padding="md">
-        <div className="mb-4">
+    <div className="space-y-5">
+      <div>
+        <div className="mb-3">
           <h2 className="section-title">Invite Crew</h2>
-          <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+          <p className="mt-0.5 text-[13px] text-[color:var(--app-muted)]">
             Share the code or link to add members directly.
           </p>
         </div>
 
         {isInviteLoading && (
-          <p className="text-[13px] text-zinc-500 dark:text-zinc-400">
-            Loading invite details...
-          </p>
+          <p className="text-[13px] text-[color:var(--app-muted)]">Loading invite details...</p>
         )}
 
         {isInviteError && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-red-500 bg-red-500/[0.08] px-3.5 py-2.5 text-[13px] text-red-600 dark:text-red-300">
             <span>Could not load invite details.</span>
             <button
               type="button"
               onClick={onRetryInvite}
-              className="rounded-md border border-red-300 px-2.5 py-1 text-xs font-semibold hover:bg-red-100 dark:border-red-500/30 dark:hover:bg-red-500/20"
+              className="rounded-md border border-red-500/40 px-2.5 py-1 text-xs font-semibold hover:bg-red-500/15"
             >
               Retry
             </button>
@@ -66,26 +63,23 @@ export function TeamAccessTab({
             />
           </div>
         )}
-      </Surface>
+      </div>
 
       <TaperedDivider />
 
       {canManageTeam ? (
         <TeamMembers projectId={projectId} />
       ) : (
-        <Surface variant="table" padding="md">
-          <div className="flex items-start gap-3">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
-            <div>
-              <h2 className="section-title">Team</h2>
-              <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-                Team role management is limited to Executive Producers and Line Producers.
-              </p>
-            </div>
+        <div className="flex items-start gap-3 border-l-2 border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-recessed)] px-4 py-3.5">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--app-muted)]" aria-hidden="true" />
+          <div>
+            <h2 className="section-title">Team</h2>
+            <p className="mt-0.5 text-[13px] text-[color:var(--app-muted)]">
+              Team role management is limited to Executive Producers and Line Producers.
+            </p>
           </div>
-        </Surface>
+        </div>
       )}
     </div>
   )
 }
-

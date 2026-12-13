@@ -1,25 +1,67 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
-import { ArrowUpRight, FileSpreadsheet, Plus, Settings2, Trash2, Wallet, X } from 'lucide-react'
-import { AppSelect } from '@/components/shared/AppSelect'
-import { PageHeader } from '@/components/shared/PageHeader'
-import { Surface } from '@/components/shared/Surface'
-import { TaperedDivider } from '@/components/shared/TaperedDivider'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  Compass,
+  Copy,
+  FileSpreadsheet,
+  FolderKanban,
+  KeyRound,
+  Plus,
+  Search,
+  Settings2,
+  Trash2,
+  UserPlus,
+  Wallet,
+  X,
+} from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ProjectPhaseControl } from '@/components/project/ProjectPhaseControl'
-import { ExcelBudgetImportModal } from '@/modules/projects/components/ExcelBudgetImportModal'
+import { ConfirmAppModal } from '@/components/shared/AppModal'
+import { AppSelect } from '@/components/shared/AppSelect'
+import {
+  CANVAS_ROW,
+  CANVAS_TH,
+  CANVAS_THEAD_ROW,
+} from '@/components/shared/DepartmentCanvas'
+import { ModuleTabs, type ModuleTabItem } from '@/components/shared/ModuleTabs'
+import { PageHeader } from '@/components/shared/PageHeader'
+import { TablePagination } from '@/components/shared/TablePagination'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
+import {
+  FORM_BTN_PRIMARY,
+  FORM_BTN_SECONDARY,
+  FORM_INPUT_CLASS,
+} from '@/components/shared/formClasses'
 import { EmptyState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
 import { toProjectUser } from '@/features/auth/access-rules'
-import { getRoleOptionsForDepartment } from '@/features/auth/onboarding'
 import { useAuthStore } from '@/features/auth/auth.store'
-import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
+import { getRoleOptionsForDepartment } from '@/features/auth/onboarding'
 import { useProjectsStore } from '@/features/projects/projects.store'
-import { canManageProjectWorkflowClient, formatProjectPhase, getDefaultWorkspacePath } from '@/features/workflow/projectWorkflow'
+import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
+import {
+  canManageProjectWorkflowClient,
+  formatProjectPhase,
+  getDefaultWorkspacePath,
+} from '@/features/workflow/projectWorkflow'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
+import { ExcelBudgetImportModal } from '@/modules/projects/components/ExcelBudgetImportModal'
 import { projectsService, type ProjectPreview } from '@/services/projects.service'
+import type {
+  ProjectDepartment,
+  ProjectJoinRequest,
+  ProjectPhase,
+  ProjectRecord,
+  ProjectRequestedRole,
+} from '@/types'
 import { cn, formatCurrency, formatDate, timeAgo } from '@/utils'
-import type { ProjectDepartment, ProjectJoinRequest, ProjectRecord, ProjectRequestedRole, ProjectStage } from '@/types'
+
+type WorkspaceTabId = 'projects' | 'requests' | 'join-project'
+type PhaseFilter = 'all' | ProjectPhase
+type RoleFilter = 'all' | 'owner' | 'crew'
 
 const DEPARTMENTS: { id: ProjectDepartment; label: string }[] = [
   { id: 'camera', label: 'Camera' },
@@ -31,24 +73,91 @@ const DEPARTMENTS: { id: ProjectDepartment; label: string }[] = [
   { id: 'actors', label: 'Actor & Juniors' },
 ]
 
-const statusTone: Record<ProjectStage, string> = {
-  'pre-production': 'bg-zinc-100 text-zinc-700 dark:bg-white/[0.06] dark:text-zinc-300',
-  shooting: 'bg-orange-500/15 text-orange-600 dark:text-orange-400',
-  post: 'bg-zinc-200/80 text-zinc-800 dark:bg-white/[0.1] dark:text-zinc-200',
+const ASSIGNABLE_ROLES: ProjectRequestedRole[] = [
+  'Line Producer',
+  'Production Manager',
+  'Production Coordinator',
+  '1st AD',
+  'DOP',
+  '1st AC',
+  'Camera Operator',
+  'Data Wrangler',
+  'Art Director',
+  'Art Assistant',
+  'Transport Captain',
+  'Driver',
+  'Editor',
+  'Colorist',
+  'Costume Supervisor',
+  'Wardrobe Stylist',
+  'Actor Coordinator',
+  'Junior Artist Coordinator',
+  'Crew Member',
+]
+
+function extractInviteCode(rawInput: string): string {
+  const trimmed = rawInput.trim()
+  if (!trimmed) return ''
+  const match = trimmed.match(/\/join\/([^/?#\s]+)/i)
+  if (match?.[1]) {
+    return match[1].trim()
+  }
+  return trimmed
 }
 
 export function ProjectsView() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore(state => state.user)
   const setActiveProject = useProjectsStore(state => state.setActiveProject)
-  const { projects, projectMembers, activeProjectId, isLoadingProjectContext } = useResolvedProjectContext()
+  const { projects, projectMembers, activeProjectId, isLoadingProjectContext } =
+    useResolvedProjectContext()
+
+  const rawTab = searchParams.get('tab')
+  const activeTab: WorkspaceTabId =
+    rawTab === 'requests' || rawTab === 'join-project' ? rawTab : 'projects'
+
+  const setActiveTab = (tab: WorkspaceTabId) => {
+    setSearchParams(
+      prev => {
+        const next = new URLSearchParams(prev)
+        if (tab === 'projects') next.delete('tab')
+        else next.set('tab', tab)
+        return next
+      },
+      { replace: true },
+    )
+  }
+
+  // My Projects filters & pagination
+  const [searchQuery, setSearchQuery] = useState('')
+  const [phaseFilter, setPhaseFilter] = useState<PhaseFilter>('all')
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>('all')
+  const [projectsPage, setProjectsPage] = useState(1)
+  const [projectsPageSize, setProjectsPageSize] = useState(6)
+
+  // Join Requests state & pagination
+  const [requestsPage, setRequestsPage] = useState(1)
+  const [requestsPageSize, setRequestsPageSize] = useState(5)
+  const [roleOverrides, setRoleOverrides] = useState<Record<string, ProjectRequestedRole>>({})
+  const [declineTarget, setDeclineTarget] = useState<ProjectJoinRequest | null>(null)
+  const [withdrawTarget, setWithdrawTarget] = useState<ProjectJoinRequest | null>(null)
+
+  // Join a Project state
   const [joinCodeInput, setJoinCodeInput] = useState('')
   const [previewProject, setPreviewProject] = useState<ProjectPreview | null>(null)
+  const [joinLookupError, setJoinLookupError] = useState<string | null>(null)
+  const [alreadyMemberProject, setAlreadyMemberProject] = useState<ProjectRecord | null>(null)
+  const [alreadyPendingProjectName, setAlreadyPendingProjectName] = useState<string | null>(null)
   const [isVerifyingCode, setIsVerifyingCode] = useState(false)
-  const [showJoinModal, setShowJoinModal] = useState(false)
   const [joinDepartment, setJoinDepartment] = useState<ProjectDepartment>('production')
   const [joinRole, setJoinRole] = useState<ProjectRequestedRole>('1st AD')
+
+  // Shared modals / actions
+  const [projectAction, setProjectAction] = useState<string | null>(null)
+  const [deleteProjectTarget, setDeleteProjectTarget] = useState<ProjectRecord | null>(null)
+  const [showExcelImportModal, setShowExcelImportModal] = useState(false)
 
   const joinRequestsQ = useQuery({
     queryKey: ['project-join-requests'],
@@ -56,78 +165,67 @@ export function ProjectsView() {
     enabled: Boolean(user),
     staleTime: 15_000,
   })
-  const joinRequests = joinRequestsQ.data ?? []
 
-  const [projectAction, setProjectAction] = useState<string | null>(null)
-  const [deleteProjectTarget, setDeleteProjectTarget] = useState<ProjectRecord | null>(null)
-  const [showExcelImportModal, setShowExcelImportModal] = useState(false)
+  const inviteInfoQ = useQuery({
+    queryKey: ['project-invite-info', activeProjectId],
+    queryFn: () => projectsService.getProjectInviteInfo(activeProjectId!),
+    enabled: Boolean(activeProjectId),
+    staleTime: 60_000,
+  })
 
+  const joinRequests = useMemo(() => joinRequestsQ.data ?? [], [joinRequestsQ.data])
   const userId = user?.id ?? ''
-  const ownedProjects = projects.filter(project => project.ownerId === userId)
-  const membershipProjectIds = new Set(projectMembers.filter(member => member.userId === userId).map(member => member.projectId))
-  const accessibleProjectIds = Array.from(new Set([...ownedProjects.map(project => project.id), ...Array.from(membershipProjectIds)]))
-  const joinRoleOptions = getRoleOptionsForDepartment(joinDepartment).map(option => option.id)
-  // Shown to anyone who can review join requests on at least one project; the server scopes the list.
-  const canReviewJoinRequests = ownedProjects.length > 0
-    || projectMembers.some(member => member.accessRole === 'EP' || member.accessRole === 'LINE_PRODUCER')
-  const pendingRequests = joinRequests.filter(request => request.status === 'pending')
-  const myPendingRequests = pendingRequests.filter(request => request.userId === userId)
-  const requestsToReview = pendingRequests.filter(request => request.userId !== userId)
+  const ownedProjectIds = useMemo(
+    () => new Set(projects.filter(p => p.ownerId === userId).map(p => p.id)),
+    [projects, userId],
+  )
+  const membershipProjectIds = useMemo(
+    () =>
+      new Set(projectMembers.filter(m => m.userId === userId).map(m => m.projectId)),
+    [projectMembers, userId],
+  )
+  const accessibleProjectIds = useMemo(
+    () => Array.from(new Set([...Array.from(ownedProjectIds), ...Array.from(membershipProjectIds)])),
+    [ownedProjectIds, membershipProjectIds],
+  )
 
-  async function verifyProjectCode(code: string) {
-    if (!code.trim()) return
-    setIsVerifyingCode(true)
-    try {
-      // Basic check if it's a full URL
-      const upperCode = code.toUpperCase()
-      const token = upperCode.includes('/JOIN/') ? upperCode.split('/JOIN/')[1].trim() : code.trim()
-      const preview = await projectsService.previewProject(token)
-      if (preview) {
-        setPreviewProject(preview)
-        // If they're already a member, we handle it
-        if (membershipProjectIds.has(preview.id)) {
-           showError('You are already a member of this project.', { id: 'join-code' })
-           setPreviewProject(null)
-           setJoinCodeInput('')
-        }
-      }
-    } catch (err: unknown) {
-      showError(resolveErrorMessage(err, 'Invalid or expired project code'), { id: 'join-code' })
-      setPreviewProject(null)
-    } finally {
-      setIsVerifyingCode(false)
-    }
-  }
+  const canReviewJoinRequests =
+    ownedProjectIds.size > 0 ||
+    projectMembers.some(m => m.accessRole === 'EP' || m.accessRole === 'LINE_PRODUCER')
 
-  async function performJoin() {
-    if (!previewProject) return
-
-    void runProjectAction(
-      async () => {
-        const upperCode = joinCodeInput.toUpperCase()
-        const token = upperCode.includes('/JOIN/') ? upperCode.split('/JOIN/')[1].trim() : joinCodeInput.trim()
-        const joined = await projectsService.joinProject(token, joinRole, joinDepartment)
-        setShowJoinModal(false)
-        setPreviewProject(null)
-        setJoinCodeInput('')
-        await invalidateProjectData(queryClient, { userId: user?.id })
-        await joinRequestsQ.refetch()
-        return joined
-      },
-      {
-        actionKey: 'project-join',
-        loadingMessage: 'Sending join request...',
-        successMessage: 'Request sent. You get access once a producer approves it.',
-        errorMessage: 'Could not join project at this time.',
-      }
-    )
-  }
+  const pendingRequests = useMemo(
+    () => joinRequests.filter(r => r.status === 'pending'),
+    [joinRequests],
+  )
+  const myPendingRequests = useMemo(
+    () => pendingRequests.filter(r => r.userId === userId),
+    [pendingRequests, userId],
+  )
+  const incomingRequests = useMemo(
+    () => pendingRequests.filter(r => r.userId !== userId),
+    [pendingRequests, userId],
+  )
 
   const reviewJoinRequestMutation = useMutation({
-    mutationFn: ({ requestId, status }: { requestId: string; status: 'approved' | 'rejected' }) =>
-      projectsService.reviewJoinRequest(requestId, status),
+    mutationFn: ({
+      requestId,
+      status,
+      roleRequested,
+    }: {
+      requestId: string
+      status: 'approved' | 'rejected'
+      roleRequested?: ProjectRequestedRole
+    }) => projectsService.reviewJoinRequest(requestId, status, roleRequested),
     onSuccess: async () => {
       await invalidateProjectData(queryClient, { userId: user?.id })
+      await joinRequestsQ.refetch()
+    },
+  })
+
+  const withdrawJoinRequestMutation = useMutation({
+    mutationFn: (requestId: string) => projectsService.withdrawJoinRequest(requestId),
+    onSuccess: async () => {
+      await joinRequestsQ.refetch()
     },
   })
 
@@ -138,7 +236,61 @@ export function ProjectsView() {
     setActiveProject(accessibleProjectIds[0] ?? null, nextProject?.currency ?? 'INR')
   }, [accessibleProjectIds, activeProjectId, projects, setActiveProject, user])
 
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return projects
+      .filter(project => phaseFilter === 'all' || project.projectPhase === phaseFilter)
+      .filter(project => {
+        if (roleFilter === 'owner') return project.ownerId === userId
+        if (roleFilter === 'crew') return project.ownerId !== userId
+        return true
+      })
+      .filter(project => {
+        if (!q) return true
+        return [project.name, project.location, project.ownerName]
+          .filter(Boolean)
+          .some(val => String(val).toLowerCase().includes(q))
+      })
+  }, [projects, searchQuery, phaseFilter, roleFilter, userId])
+
+  const safeProjectsPage = Math.max(
+    1,
+    Math.min(projectsPage, Math.max(1, Math.ceil(filteredProjects.length / projectsPageSize))),
+  )
+  const paginatedProjects = useMemo(() => {
+    const start = (safeProjectsPage - 1) * projectsPageSize
+    return filteredProjects.slice(start, start + projectsPageSize)
+  }, [filteredProjects, safeProjectsPage, projectsPageSize])
+
+  const safeRequestsPage = Math.max(
+    1,
+    Math.min(requestsPage, Math.max(1, Math.ceil(incomingRequests.length / requestsPageSize))),
+  )
+  const paginatedIncomingRequests = useMemo(() => {
+    const start = (safeRequestsPage - 1) * requestsPageSize
+    return incomingRequests.slice(start, start + requestsPageSize)
+  }, [incomingRequests, safeRequestsPage, requestsPageSize])
+
   if (!user) return null
+  if (isLoadingProjectContext) {
+    return <PageLoader open message="Loading project access..." />
+  }
+
+  function projectUserFor(projectId: string) {
+    return toProjectUser(user, projectMembers.find(member => member.projectId === projectId))
+  }
+
+  function openProject(projectId: string) {
+    const project = projects.find(item => item.id === projectId) ?? null
+    setActiveProject(projectId, project?.currency ?? 'INR')
+    navigate(getDefaultWorkspacePath(projectUserFor(projectId), project?.projectPhase))
+  }
+
+  function openPlanning(projectId: string) {
+    const project = projects.find(item => item.id === projectId) ?? null
+    setActiveProject(projectId, project?.currency ?? 'INR')
+    navigate(`/projects/${projectId}/planning`)
+  }
 
   async function runProjectAction<T>(
     action: () => Promise<T>,
@@ -164,29 +316,69 @@ export function ProjectsView() {
     }
   }
 
-  function openPlanning(projectId: string) {
-    const project = projects.find(item => item.id === projectId) ?? null
-    setActiveProject(projectId, project?.currency ?? 'INR')
-    navigate(`/projects/${projectId}/planning`)
+  async function handleVerifyCode() {
+    const token = extractInviteCode(joinCodeInput)
+    if (token.length < 3) {
+      setJoinLookupError('Enter a valid project code or invite link.')
+      return
+    }
+
+    setIsVerifyingCode(true)
+    setJoinLookupError(null)
+    setAlreadyMemberProject(null)
+    setAlreadyPendingProjectName(null)
+    setPreviewProject(null)
+
+    try {
+      const preview = await projectsService.previewProject(token)
+      const existingMember = projects.find(p => p.id === preview.id)
+      if (existingMember || membershipProjectIds.has(preview.id) || ownedProjectIds.has(preview.id)) {
+        setAlreadyMemberProject(existingMember ?? null)
+        setJoinLookupError('You are already a member of this project.')
+        return
+      }
+
+      const existingPending = myPendingRequests.find(r => r.projectId === preview.id)
+      if (existingPending) {
+        setAlreadyPendingProjectName(preview.name)
+        setJoinLookupError('You already have a pending request for this project.')
+        return
+      }
+
+      setPreviewProject(preview)
+    } catch (error) {
+      setJoinLookupError(resolveErrorMessage(error, 'Invalid or expired project code or link.'))
+    } finally {
+      setIsVerifyingCode(false)
+    }
   }
 
-  function startPlanning() {
-    navigate('/projects/new/planning')
+  async function handleSubmitJoinRequest() {
+    if (!previewProject) return
+    const token = extractInviteCode(joinCodeInput)
+    if (!token) return
+
+    await runProjectAction(
+      async () => {
+        await projectsService.joinProject(token, joinRole, joinDepartment)
+        setPreviewProject(null)
+        setJoinCodeInput('')
+        setJoinLookupError(null)
+        await invalidateProjectData(queryClient, { userId: user?.id })
+        await joinRequestsQ.refetch()
+        setActiveTab('requests')
+      },
+      {
+        actionKey: 'project-join',
+        loadingMessage: 'Sending join request...',
+        successMessage: 'Join request sent to the project producer.',
+        errorMessage: 'Could not send join request.',
+      },
+    )
   }
 
-  function openProject(projectId: string) {
-    const project = projects.find(item => item.id === projectId) ?? null
-    setActiveProject(projectId, project?.currency ?? 'INR')
-    navigate(getDefaultWorkspacePath(projectUserFor(projectId), project?.projectPhase))
-  }
-
-  function projectUserFor(projectId: string) {
-    return toProjectUser(user, projectMembers.find(member => member.projectId === projectId))
-  }
-
-  function confirmDeleteProject() {
+  function handleConfirmDeleteProject() {
     if (!deleteProjectTarget) return
-
     void runProjectAction(
       async () => {
         const projectId = deleteProjectTarget.id
@@ -196,287 +388,724 @@ export function ProjectsView() {
         if (activeProjectId === projectId) {
           setActiveProject(null, 'INR')
         }
-        navigate('/projects')
       },
       {
         actionKey: `project-delete-${deleteProjectTarget.id}`,
-        loadingMessage: 'Deleting project...',
-        successMessage: 'Project deleted successfully.',
-        errorMessage: 'Project could not be deleted.',
+        loadingMessage: 'Archiving project...',
+        successMessage: 'Project archived.',
+        errorMessage: 'Project could not be archived.',
       },
     )
   }
 
-  if (isLoadingProjectContext) {
-    return <PageLoader open message="Loading project access..." />
+  async function handleCopyActiveInviteCode() {
+    const code = inviteInfoQ.data?.projectCode
+    if (!code) {
+      showError('Select an active project first to copy its invite code.')
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(code)
+      showSuccess(`Project code ${code} copied!`)
+    } catch {
+      showError('Could not copy invite code.')
+    }
   }
+
+  const totalPendingRequestsCount = incomingRequests.length + myPendingRequests.length
+  const joinRoleOptions = getRoleOptionsForDepartment(joinDepartment).map(opt => opt.id)
+
+  const tabs: ModuleTabItem<WorkspaceTabId>[] = [
+    {
+      id: 'projects',
+      label: 'My Projects',
+      icon: FolderKanban,
+      badge: projects.length,
+    },
+    {
+      id: 'requests',
+      label: 'Join Requests',
+      icon: UserPlus,
+      badge: totalPendingRequestsCount > 0 ? totalPendingRequestsCount : undefined,
+    },
+    {
+      id: 'join-project',
+      label: 'Join a Project',
+      icon: KeyRound,
+    },
+  ]
 
   return (
     <div className="page-shell page-shell-narrow">
       <PageHeader
-        eyebrow="Workspace"
-        title="Projects Hub"
-        subtitle="Switch active productions or start a new project."
+        eyebrow="WORKSPACE"
+        title="Project Workspace"
+        subtitle="Switch active productions, review access requests, or join a crew."
         actions={
           <>
-            <button onClick={() => setShowExcelImportModal(true)} className="btn-soft">
+            <button
+              type="button"
+              onClick={() => setShowExcelImportModal(true)}
+              className={FORM_BTN_SECONDARY}
+            >
               <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />
-              Import Excel / CSV
+              <span>Import Excel / CSV</span>
             </button>
-            <button onClick={startPlanning} className="btn-primary">
+            <button
+              type="button"
+              onClick={() => setActiveTab('join-project')}
+              className={FORM_BTN_SECONDARY}
+            >
+              <KeyRound className="h-4 w-4" strokeWidth={1.75} />
+              <span>Join with Code</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/projects/new/planning')}
+              className={FORM_BTN_PRIMARY}
+            >
               <Plus className="h-4 w-4" strokeWidth={2} />
-              New Project
+              <span>New Project</span>
             </button>
           </>
         }
       />
 
-      <TaperedDivider />
+      <ModuleTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        ariaLabel="Project workspace tabs"
+        idPrefix="projects-tab"
+      />
 
-      <div className="space-y-6">
-        {(accessibleProjectIds.length > 0 || myPendingRequests.length > 0) && (
-          <section className="space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <h2 className="section-title">Your Projects</h2>
-              <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
-                {projects.length} {projects.length === 1 ? 'production' : 'productions'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-              {projects.map(project => {
-                const isOwner = project.ownerId === userId
-                const projectUser = projectUserFor(project.id)
-                const isCurrentActive = project.id === activeProjectId
-                const canPlan = !project.budgetHidden && (isOwner || canManageProjectWorkflowClient(projectUser))
-
-                return (
-                  <ProjectCard
-                    key={project.id}
-                    project={project}
-                    isActive={isCurrentActive}
-                    membershipLabel={isOwner ? 'Owner' : projectUser?.projectRoleTitle}
-                    onActivate={() => {
-                      setActiveProject(project.id, project.currency)
-                      showSuccess(`Switched to ${project.name}`, { id: 'switch-project' })
-                    }}
-                    onOpen={() => openProject(project.id)}
-                    onBudget={
-                      !project.budgetHidden
-                        ? () => {
-                            setActiveProject(project.id, project.currency)
-                            navigate('/settings?tab=budget')
-                          }
-                        : undefined
-                    }
-                    onSettings={() => {
-                      setActiveProject(project.id, project.currency)
-                      navigate('/settings')
-                    }}
-                    onPlanning={canPlan ? () => openPlanning(project.id) : undefined}
-                    onDelete={isOwner ? () => setDeleteProjectTarget(project) : undefined}
-                  />
-                )
-              })}
-              {myPendingRequests.map(request => (
-                <Surface key={request.id} variant="raised" padding="md">
-                  <div className="inline-flex rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300">
-                    Pending approval
-                  </div>
-                  <h3 className="mt-3 text-base font-semibold tracking-tight text-zinc-900 dark:text-white">
-                    {request.projectDetails?.name ?? 'Project'}
-                  </h3>
-                  <p className="mt-1.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-                    Requested role: {request.roleRequested}. Waiting for producer approval.
-                  </p>
-                </Surface>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {canReviewJoinRequests && (
-          <>
-            <TaperedDivider />
-            <section className="space-y-4">
-              <div className="flex items-center justify-between gap-4">
-                <h2 className="section-title">Pending Join Requests</h2>
-                <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
-                  {requestsToReview.length}
-                </span>
+      <section
+        role="tabpanel"
+        id={`projects-tab-panel-${activeTab}`}
+        aria-labelledby={`projects-tab-${activeTab}`}
+        className="pt-0.5"
+      >
+        {activeTab === 'projects' ? (
+          <div className="space-y-4">
+            {/* Compact Toolbar */}
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'planning', label: 'Planning' },
+                    { id: 'pre_production', label: 'Pre-Production' },
+                    { id: 'production', label: 'Production' },
+                    { id: 'post_production', label: 'Post' },
+                  ] as const
+                ).map(pill => {
+                  const active = phaseFilter === pill.id
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => {
+                        setPhaseFilter(pill.id)
+                        setProjectsPage(1)
+                      }}
+                      className={cn(
+                        'inline-flex h-8 items-center rounded-lg border px-2.5 text-[12px] font-medium transition-colors',
+                        active
+                          ? 'border-[color:var(--app-accent-soft-border)] bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
+                          : 'border-[color:var(--app-border)] text-[color:var(--app-muted)] hover:border-[color:var(--app-border-strong)] hover:text-[color:var(--app-text)]',
+                      )}
+                    >
+                      {pill.label}
+                    </button>
+                  )
+                })}
               </div>
 
-              <Surface variant="raised" padding="none" className="overflow-hidden">
-                {requestsToReview.length === 0 ? (
-                  <div className="p-6">
-                    <EmptyState
-                      icon="mark_email_unread"
-                      title="No pending requests"
-                      description="Crew and department lead access requests will appear here."
-                    />
-                  </div>
-                ) : (
-                  <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800/80">
-                    {requestsToReview.map(request => (
-                      <JoinRequestRow
-                        key={request.id}
-                        request={request}
-                        projectName={projects.find(project => project.id === request.projectId)?.name ?? 'Project'}
-                        onApprove={() => {
-                          void runProjectAction(
-                            () => reviewJoinRequestMutation.mutateAsync({ requestId: request.id, status: 'approved' }),
-                            {
-                              actionKey: `project-review-${request.id}`,
-                              loadingMessage: 'Approving join request...',
-                              successMessage: 'Approved successfully',
-                              errorMessage: 'Join request approval failed.',
-                            },
-                          )
-                        }}
-                        onReject={() => {
-                          void runProjectAction(
-                            () => reviewJoinRequestMutation.mutateAsync({ requestId: request.id, status: 'rejected' }),
-                            {
-                              actionKey: `project-review-${request.id}`,
-                              loadingMessage: 'Flagging join request...',
-                              successMessage: 'Request flagged',
-                              errorMessage: 'Join request could not be flagged.',
-                            },
-                          )
-                        }}
-                        isBusy={projectAction === `project-review-${request.id}`}
-                      />
-                    ))}
-                  </div>
-                )}
-              </Surface>
-            </section>
-          </>
-        )}
-
-        <TaperedDivider />
-
-        <section className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="section-title">Join a Project</h2>
-          </div>
-
-          {previewProject ? (
-            <ProjectPreviewCard
-              preview={previewProject}
-              onJoin={() => setShowJoinModal(true)}
-              onCancel={() => {
-                setPreviewProject(null)
-                setJoinCodeInput('')
-              }}
-            />
-          ) : (
-            <Surface variant={accessibleProjectIds.length === 0 ? 'muted' : 'raised'} padding="md">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-medium text-zinc-900 dark:text-white">Enter project code or invite link</p>
-                  <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">Paste a project code shared by your producer to request crew access.</p>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="relative w-full sm:w-64">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[color:var(--app-muted)]"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <input
+                    value={searchQuery}
+                    onChange={e => {
+                      setSearchQuery(e.target.value)
+                      setProjectsPage(1)
+                    }}
+                    placeholder="Search project, location..."
+                    aria-label="Search projects"
+                    className={cn(FORM_INPUT_CLASS, 'pl-8 pr-8')}
+                  />
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('')
+                        setProjectsPage(1)
+                      }}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
                 </div>
 
-                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-                  <input
-                    value={joinCodeInput}
-                    onChange={e => setJoinCodeInput(e.target.value.toUpperCase())}
-                    placeholder="PROJECT-CODE"
-                    className="h-9 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-[13px] uppercase tracking-wider text-zinc-900 outline-none transition-colors focus:border-orange-500 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white sm:w-56"
-                    disabled={isVerifyingCode}
-                    autoFocus={accessibleProjectIds.length === 0}
+                <div className="w-full sm:w-36">
+                  <AppSelect
+                    value={roleFilter}
+                    onChange={val => {
+                      setRoleFilter(val as RoleFilter)
+                      setProjectsPage(1)
+                    }}
+                    ariaLabel="Filter by membership role"
+                    options={[
+                      { value: 'all', label: 'All Roles' },
+                      { value: 'owner', label: 'Owner' },
+                      { value: 'crew', label: 'Crew' },
+                    ]}
                   />
+                </div>
+              </div>
+            </div>
+
+            {filteredProjects.length === 0 ? (
+              <div className="py-12 text-center">
+                <EmptyState
+                  icon="movie"
+                  title={projects.length === 0 ? 'No projects in your workspace' : 'No matching productions'}
+                  description={
+                    projects.length === 0
+                      ? 'Start a new production or join an existing crew using an invite code.'
+                      : 'Try clearing your search or phase filters.'
+                  }
+                />
+                {projects.length === 0 ? (
+                  <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('join-project')}
+                      className={FORM_BTN_SECONDARY}
+                    >
+                      Join with Code
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/projects/new/planning')}
+                      className={FORM_BTN_PRIMARY}
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>New Project</span>
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+                  {paginatedProjects.map(project => {
+                    const isOwner = project.ownerId === userId
+                    const projectUser = projectUserFor(project.id)
+                    const isCurrentActive = project.id === activeProjectId
+                    const canPlan =
+                      !project.budgetHidden &&
+                      (isOwner || canManageProjectWorkflowClient(projectUser))
+
+                    return (
+                      <ProjectRowCard
+                        key={project.id}
+                        project={project}
+                        isActive={isCurrentActive}
+                        membershipLabel={isOwner ? 'Owner' : projectUser?.projectRoleTitle}
+                        onActivate={() => {
+                          setActiveProject(project.id, project.currency)
+                          showSuccess(`Switched to ${project.name}`, { id: 'switch-project' })
+                        }}
+                        onOpen={() => openProject(project.id)}
+                        onBudget={
+                          !project.budgetHidden
+                            ? () => {
+                                setActiveProject(project.id, project.currency)
+                                navigate('/settings?tab=budget')
+                              }
+                            : undefined
+                        }
+                        onSettings={() => {
+                          setActiveProject(project.id, project.currency)
+                          navigate('/settings')
+                        }}
+                        onPlanning={canPlan ? () => openPlanning(project.id) : undefined}
+                        onDelete={isOwner ? () => setDeleteProjectTarget(project) : undefined}
+                      />
+                    )
+                  })}
+                </div>
+
+                {filteredProjects.length > 6 ? (
+                  <TablePagination
+                    page={safeProjectsPage}
+                    pageSize={projectsPageSize}
+                    totalItems={filteredProjects.length}
+                    pageSizeOptions={[6, 12, 24]}
+                    onPageChange={setProjectsPage}
+                    onPageSizeChange={size => {
+                      setProjectsPageSize(size)
+                      setProjectsPage(1)
+                    }}
+                    itemLabel="projects"
+                  />
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : activeTab === 'requests' ? (
+          totalPendingRequestsCount === 0 ? (
+            <div className="py-12 text-center">
+              <EmptyState
+                icon="mark_email_unread"
+                title="No pending join requests"
+                description="Incoming crew access requests and your outgoing requests will appear here."
+              />
+              <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+                {activeProjectId && inviteInfoQ.data?.projectCode ? (
                   <button
-                    onClick={() => verifyProjectCode(joinCodeInput)}
-                    disabled={isVerifyingCode || joinCodeInput.trim().length < 3}
-                    className="btn-primary shrink-0"
+                    type="button"
+                    onClick={() => void handleCopyActiveInviteCode()}
+                    className={FORM_BTN_SECONDARY}
                   >
-                    {isVerifyingCode ? <span className="ui-spinner" /> : null}
-                    {isVerifyingCode ? 'Verifying...' : 'Verify Code'}
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy Invite Code ({inviteInfoQ.data.projectCode})</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('join-project')}
+                  className={FORM_BTN_PRIMARY}
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>Join a Project</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {canReviewJoinRequests && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="section-title">Incoming Crew Requests</h2>
+                    <span className="rounded-md border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[color:var(--app-muted)]">
+                      {incomingRequests.length}
+                    </span>
+                  </div>
+
+                  {incomingRequests.length === 0 ? (
+                    <p className="py-4 text-[13px] text-[color:var(--app-muted)]">
+                      No incoming requests awaiting your review.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[740px] border-collapse text-left">
+                          <thead>
+                            <tr className={CANVAS_THEAD_ROW}>
+                              <th className={CANVAS_TH}>Requester &amp; Email</th>
+                              <th className={CANVAS_TH}>Target Project</th>
+                              <th className={CANVAS_TH}>Assign Role</th>
+                              <th className={CANVAS_TH}>Requested</th>
+                              <th className={cn(CANVAS_TH, 'text-right')}>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {paginatedIncomingRequests.map(request => {
+                              const targetProjectName =
+                                projects.find(p => p.id === request.projectId)?.name ?? 'Project'
+                              const assignedRole =
+                                roleOverrides[request.id] ?? request.roleRequested
+                              const isBusy = projectAction === `project-review-${request.id}`
+
+                              return (
+                                <tr key={request.id} className={CANVAS_ROW}>
+                                  <td className="px-3 py-3 align-middle">
+                                    <p className="text-[13.5px] font-medium text-[color:var(--app-text)]">
+                                      {request.userName}
+                                    </p>
+                                    <p className="text-[12px] text-[color:var(--app-muted)]">
+                                      {request.userEmail || 'Crew applicant'}
+                                    </p>
+                                  </td>
+                                  <td className="px-3 py-3 align-middle text-[13px] text-[color:var(--app-text-secondary)]">
+                                    {targetProjectName}
+                                  </td>
+                                  <td className="w-52 px-3 py-2.5 align-middle">
+                                    <AppSelect
+                                      value={assignedRole}
+                                      onChange={val =>
+                                        setRoleOverrides(prev => ({
+                                          ...prev,
+                                          [request.id]: val as ProjectRequestedRole,
+                                        }))
+                                      }
+                                      ariaLabel={`Assign role for ${request.userName}`}
+                                      disabled={isBusy}
+                                      options={ASSIGNABLE_ROLES.map(r => ({
+                                        value: r,
+                                        label: r,
+                                      }))}
+                                    />
+                                  </td>
+                                  <td className="px-3 py-3 align-middle text-[12.5px] text-[color:var(--app-muted)]">
+                                    {timeAgo(new Date(request.createdAt))}
+                                  </td>
+                                  <td className="px-3 py-3 text-right align-middle">
+                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() =>
+                                          void runProjectAction(
+                                            () =>
+                                              reviewJoinRequestMutation.mutateAsync({
+                                                requestId: request.id,
+                                                status: 'approved',
+                                                roleRequested: assignedRole,
+                                              }),
+                                            {
+                                              actionKey: `project-review-${request.id}`,
+                                              loadingMessage: 'Approving join request...',
+                                              successMessage: `${request.userName} added as ${assignedRole}.`,
+                                              errorMessage: 'Join request approval failed.',
+                                            },
+                                          )
+                                        }
+                                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/[0.08] px-2.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-500/15 disabled:opacity-50 dark:text-emerald-300"
+                                      >
+                                        <Check className="h-3.5 w-3.5" />
+                                        <span>Approve</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => setDeclineTarget(request)}
+                                        className="inline-flex h-8 items-center rounded-lg border border-red-500/25 px-2.5 text-xs font-medium text-red-600 transition-colors hover:border-red-500/45 hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400"
+                                      >
+                                        Decline
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <TablePagination
+                        page={safeRequestsPage}
+                        pageSize={requestsPageSize}
+                        totalItems={incomingRequests.length}
+                        onPageChange={setRequestsPage}
+                        onPageSizeChange={size => {
+                          setRequestsPageSize(size)
+                          setRequestsPage(1)
+                        }}
+                        itemLabel="requests"
+                      />
+                    </>
+                  )}
+                </div>
+              )}
+
+              {myPendingRequests.length > 0 && (
+                <>
+                  {canReviewJoinRequests && <TaperedDivider />}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="section-title">My Sent Requests</h2>
+                      <span className="rounded-md border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[color:var(--app-muted)]">
+                        {myPendingRequests.length}
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-[color:var(--app-hairline)] border-y border-[color:var(--app-border)]">
+                      {myPendingRequests.map(request => (
+                        <div
+                          key={request.id}
+                          className="flex flex-wrap items-center justify-between gap-3 py-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-[13.5px] font-semibold text-[color:var(--app-text)]">
+                              {request.projectDetails?.name ?? 'Project'}
+                            </p>
+                            <p className="mt-0.5 text-[12.5px] text-[color:var(--app-muted)]">
+                              Requested Role: {request.roleRequested} · Pending Producer Approval · Sent{' '}
+                              {formatDate(request.createdAt)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setWithdrawTarget(request)}
+                            disabled={projectAction === `withdraw-${request.id}`}
+                            className="inline-flex h-8 items-center rounded-lg border border-red-500/25 px-3 text-xs font-medium text-red-600 transition-colors hover:border-red-500/45 hover:bg-red-500/10 dark:text-red-400"
+                          >
+                            Withdraw
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )
+        ) : (
+          /* Tab 3: Join a Project */
+          <div className="max-w-2xl space-y-5">
+            <div>
+              <h2 className="section-title">Join an Existing Production</h2>
+              <p className="mt-0.5 text-[13px] text-[color:var(--app-muted)]">
+                Enter the project code or invite link shared by your Executive or Line Producer.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <label
+                htmlFor="join-project-code"
+                className="block text-xs font-medium text-[color:var(--app-text-secondary)]"
+              >
+                Project Code or Invite Link
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <input
+                  id="join-project-code"
+                  type="text"
+                  value={joinCodeInput}
+                  onChange={e => {
+                    setJoinCodeInput(e.target.value)
+                    setJoinLookupError(null)
+                    setAlreadyMemberProject(null)
+                    setAlreadyPendingProjectName(null)
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      void handleVerifyCode()
+                    }
+                  }}
+                  placeholder="e.g., 8594DBAA or https://app.prodsync.com/join/..."
+                  disabled={isVerifyingCode}
+                  className={cn(FORM_INPUT_CLASS, 'flex-1 font-mono')}
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleVerifyCode()}
+                  disabled={isVerifyingCode || extractInviteCode(joinCodeInput).length < 3}
+                  className={cn(FORM_BTN_PRIMARY, 'shrink-0')}
+                >
+                  {isVerifyingCode ? 'Verifying...' : 'Verify Code'}
+                </button>
+              </div>
+            </div>
+
+            {/* Inline Edge-Case Feedback */}
+            {joinLookupError ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-amber-500 bg-amber-500/[0.08] px-4 py-3 text-[13px] text-[color:var(--app-text)]"
+              >
+                <div>
+                  <p className="font-medium">{joinLookupError}</p>
+                  {alreadyPendingProjectName ? (
+                    <p className="mt-0.5 text-xs text-[color:var(--app-muted)]">
+                      {alreadyPendingProjectName} is awaiting producer review under Join Requests.
+                    </p>
+                  ) : null}
+                </div>
+                {alreadyMemberProject ? (
+                  <button
+                    type="button"
+                    onClick={() => openProject(alreadyMemberProject.id)}
+                    className={cn(FORM_BTN_PRIMARY, 'h-8 px-3 text-xs')}
+                  >
+                    <span>Open Project</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                ) : alreadyPendingProjectName ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('requests')}
+                    className={cn(FORM_BTN_SECONDARY, 'h-8 px-3 text-xs')}
+                  >
+                    View Request
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* 2-Step Verification Preview Strip */}
+            {previewProject ? (
+              <div className="space-y-4 border-l-2 border-[color:var(--app-accent)] bg-[color:var(--app-surface-recessed)] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-accent-soft-text)]">
+                      Verified Project Preview
+                    </p>
+                    <h3 className="mt-0.5 text-base font-semibold text-[color:var(--app-text)]">
+                      {previewProject.name}
+                    </h3>
+                    <p className="mt-0.5 text-[12.5px] text-[color:var(--app-muted)]">
+                      {previewProject.location || 'Location pending'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewProject(null)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Clear
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 border-y border-[color:var(--app-border)] py-2.5 text-[13px]">
+                  <div>
+                    <p className="text-[10.5px] uppercase tracking-wider text-[color:var(--app-muted)]">
+                      Phase
+                    </p>
+                    <p className="mt-0.5 font-medium text-[color:var(--app-text)]">
+                      {previewProject.projectPhase
+                        ? formatProjectPhase(previewProject.projectPhase)
+                        : previewProject.status}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] uppercase tracking-wider text-[color:var(--app-muted)]">
+                      Project Owner
+                    </p>
+                    <p className="mt-0.5 truncate font-medium text-[color:var(--app-text)]">
+                      {previewProject.ownerName ?? 'Producer'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] uppercase tracking-wider text-[color:var(--app-muted)]">
+                      Active Crew
+                    </p>
+                    <p className="mt-0.5 font-medium tabular-nums text-[color:var(--app-text)]">
+                      {previewProject.activeCrew} members
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-[color:var(--app-text-secondary)]">
+                      Requested Department
+                    </label>
+                    <AppSelect
+                      value={joinDepartment}
+                      onChange={val => {
+                        const dept = val as ProjectDepartment
+                        setJoinDepartment(dept)
+                        setJoinRole(getRoleOptionsForDepartment(dept)[0].id)
+                      }}
+                      ariaLabel="Requested Department"
+                      options={DEPARTMENTS.map(d => ({ value: d.id, label: d.label }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-[color:var(--app-text-secondary)]">
+                      Requested Role
+                    </label>
+                    <AppSelect
+                      value={joinRole}
+                      onChange={val => setJoinRole(val as ProjectRequestedRole)}
+                      ariaLabel="Requested Role"
+                      options={joinRoleOptions.map(role => ({ value: role, label: role }))}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    disabled={projectAction === 'project-join'}
+                    onClick={() => void handleSubmitJoinRequest()}
+                    className={FORM_BTN_PRIMARY}
+                  >
+                    {projectAction === 'project-join' ? 'Sending...' : 'Send Join Request'}
                   </button>
                 </div>
               </div>
-            </Surface>
-          )}
-        </section>
-      </div>
-
-      {deleteProjectTarget && (
-        <ModalShell title="Delete Project" onClose={() => setDeleteProjectTarget(null)}>
-          <div className="space-y-4">
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3.5 dark:border-red-500/20 dark:bg-red-500/10">
-              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-red-600 dark:text-red-300">Permanent Deletion</p>
-              <p className="mt-1 text-sm font-semibold text-zinc-900 dark:text-white">{deleteProjectTarget.name}</p>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-300">
-                Permanently remove this project from the workspace? This action cannot be undone.
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setDeleteProjectTarget(null)}
-                className="btn-ghost"
-                disabled={projectAction === `project-delete-${deleteProjectTarget.id}`}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={confirmDeleteProject}
-                className="btn-danger"
-                disabled={projectAction === `project-delete-${deleteProjectTarget.id}`}
-              >
-                {projectAction === `project-delete-${deleteProjectTarget.id}` ? <span className="ui-spinner" /> : null}
-                {projectAction === `project-delete-${deleteProjectTarget.id}` ? 'Deleting...' : 'Delete Project'}
-              </button>
-            </div>
+            ) : null}
           </div>
-        </ModalShell>
-      )}
+        )}
+      </section>
 
-      {showJoinModal && previewProject && (
-        <ModalShell title={`Join ${previewProject.name}`} onClose={() => setShowJoinModal(false)}>
-          <div className="space-y-4">
-            <div className="border-b border-zinc-200/80 pb-3 dark:border-zinc-800">
-              <p className="text-sm font-semibold text-zinc-900 dark:text-white">{previewProject.name}</p>
-              <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">{previewProject.location || 'Location pending'} · {previewProject.status}</p>
-            </div>
+      {/* Archive / Delete Project Confirmation */}
+      <ConfirmAppModal
+        open={Boolean(deleteProjectTarget)}
+        onClose={() => setDeleteProjectTarget(null)}
+        title="Archive Project"
+        message={`Archive "${deleteProjectTarget?.name ?? ''}" and remove it from active workspaces?`}
+        confirmLabel="Archive Project"
+        tone="danger"
+        isSubmitting={Boolean(
+          deleteProjectTarget && projectAction === `project-delete-${deleteProjectTarget.id}`,
+        )}
+        onConfirm={handleConfirmDeleteProject}
+      />
 
-            <label className="grid gap-1.5">
-              <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">Department</span>
-              <AppSelect
-                value={joinDepartment}
-                onChange={(value) => {
-                  const dept = value as ProjectDepartment
-                  setJoinDepartment(dept)
-                  setJoinRole(getRoleOptionsForDepartment(dept)[0].id)
-                }}
-                ariaLabel="Department"
-                options={DEPARTMENTS.map(dept => ({ value: dept.id, label: dept.label }))}
-              />
-            </label>
+      {/* Decline Incoming Join Request Confirmation */}
+      <ConfirmAppModal
+        open={Boolean(declineTarget)}
+        onClose={() => setDeclineTarget(null)}
+        title="Decline Join Request"
+        message={`Decline ${declineTarget?.userName ?? 'this applicant'}'s request to join as ${declineTarget?.roleRequested ?? 'crew'}?`}
+        confirmLabel="Decline Request"
+        tone="danger"
+        isSubmitting={Boolean(
+          declineTarget && projectAction === `project-review-${declineTarget.id}`,
+        )}
+        onConfirm={() => {
+          if (!declineTarget) return
+          const target = declineTarget
+          void runProjectAction(
+            () =>
+              reviewJoinRequestMutation.mutateAsync({
+                requestId: target.id,
+                status: 'rejected',
+              }),
+            {
+              actionKey: `project-review-${target.id}`,
+              loadingMessage: 'Declining join request...',
+              successMessage: 'Join request declined.',
+              errorMessage: 'Could not decline join request.',
+            },
+          ).then(() => setDeclineTarget(null))
+        }}
+      />
 
-            <label className="grid gap-1.5">
-              <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">Role</span>
-              <AppSelect
-                value={joinRole}
-                onChange={(value) => setJoinRole(value as ProjectRequestedRole)}
-                ariaLabel="Role"
-                options={joinRoleOptions.map(role => ({ value: role, label: role }))}
-              />
-            </label>
-          </div>
-
-          <div className="mt-6 flex flex-wrap justify-end gap-2.5">
-            <button onClick={() => setShowJoinModal(false)} className="btn-ghost" disabled={projectAction === 'project-join'}>Cancel</button>
-            <button onClick={performJoin} className="btn-primary" disabled={projectAction === 'project-join'}>
-              {projectAction === 'project-join' ? <span className="ui-spinner" /> : null}
-              {projectAction === 'project-join' ? 'Joining...' : 'Confirm Join'}
-            </button>
-          </div>
-        </ModalShell>
-      )}
+      {/* Withdraw Outgoing Request Confirmation */}
+      <ConfirmAppModal
+        open={Boolean(withdrawTarget)}
+        onClose={() => setWithdrawTarget(null)}
+        title="Withdraw Join Request"
+        message={`Withdraw your pending request for "${withdrawTarget?.projectDetails?.name ?? 'this project'}"?`}
+        confirmLabel="Withdraw"
+        tone="danger"
+        isSubmitting={Boolean(withdrawTarget && projectAction === `withdraw-${withdrawTarget.id}`)}
+        onConfirm={() => {
+          if (!withdrawTarget) return
+          const target = withdrawTarget
+          void runProjectAction(() => withdrawJoinRequestMutation.mutateAsync(target.id), {
+            actionKey: `withdraw-${target.id}`,
+            loadingMessage: 'Withdrawing request...',
+            successMessage: 'Join request withdrawn.',
+            errorMessage: 'Could not withdraw join request.',
+          }).then(() => setWithdrawTarget(null))
+        }}
+      />
 
       <ExcelBudgetImportModal
         open={showExcelImportModal}
@@ -491,7 +1120,7 @@ export function ProjectsView() {
   )
 }
 
-function ProjectCard({
+function ProjectRowCard({
   project,
   isActive,
   membershipLabel,
@@ -512,45 +1141,46 @@ function ProjectCard({
   onPlanning?: () => void
   onDelete?: () => void
 }) {
-  const planningLabel = project.projectPhase !== 'planning' || project.progressPercent >= 100
-    ? 'Edit Planning'
-    : project.progressPercent > 0
-      ? 'Continue Planning'
-      : 'Start Planning'
+  const planningLabel =
+    project.projectPhase !== 'planning' || project.progressPercent >= 100
+      ? 'Edit Planning'
+      : project.progressPercent > 0
+        ? 'Continue Planning'
+        : 'Start Planning'
 
   const progressWidth = Math.max(0, Math.min(project.progressPercent, 100))
 
   return (
-    <Surface
-      variant="raised"
-      padding="none"
+    <article
       className={cn(
-        'flex flex-col justify-between p-5 transition-colors',
-        isActive && 'border-orange-500/40 dark:border-orange-500/35',
+        'flex flex-col justify-between border-y border-[color:var(--app-border)] p-4 transition-colors',
+        isActive
+          ? 'border-l-2 border-l-[color:var(--app-accent)] bg-[color:var(--app-surface-recessed)]'
+          : 'hover:bg-[color:var(--app-surface-hover)]',
       )}
     >
       <div>
-        {/* Top Row: Eyebrow + Status/Switch */}
+        {/* Eyebrow + Switch */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">
+          <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
             {formatProjectPhase(project.projectPhase)} · {project.currency}
           </span>
 
           <div className="flex items-center gap-1.5">
-            {membershipLabel && (
-              <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300">
+            {membershipLabel ? (
+              <span className="rounded-md bg-[color:var(--app-surface-recessed)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)]">
                 {membershipLabel}
               </span>
-            )}
+            ) : null}
             {isActive ? (
-              <span className="rounded-md bg-orange-500/15 px-2 py-0.5 text-[11px] font-semibold text-orange-600 dark:text-orange-400">
+              <span className="rounded-md border border-[color:var(--app-accent-soft-border)] bg-[color:var(--app-accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--app-accent-soft-text)]">
                 Active
               </span>
             ) : (
               <button
                 type="button"
                 onClick={onActivate}
-                className="rounded-md border border-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-600 transition-colors hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-white"
+                className="rounded-md border border-[color:var(--app-border)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-muted)] transition-colors hover:border-[color:var(--app-border-strong)] hover:text-[color:var(--app-text)]"
               >
                 Switch
               </button>
@@ -558,230 +1188,132 @@ function ProjectCard({
           </div>
         </div>
 
-        {/* Title Row */}
-        <div className="mt-2.5 flex items-start justify-between gap-3">
+        {/* Title & Location */}
+        <div className="mt-2 flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="truncate text-base font-semibold tracking-tight text-zinc-900 dark:text-white">
+            <h3 className="truncate text-[15px] font-semibold tracking-tight text-[color:var(--app-text)]">
               {project.name}
             </h3>
-            <p className="mt-0.5 truncate text-[13px] text-zinc-500 dark:text-zinc-400">
-              {project.location?.trim() ? project.location : 'Location pending'} · {formatDate(project.startDate)} – {formatDate(project.endDate)}
+            <p className="mt-0.5 truncate text-[12.5px] text-[color:var(--app-muted)]">
+              {project.location?.trim() ? project.location : 'Location pending'} ·{' '}
+              {formatDate(project.startDate)} – {formatDate(project.endDate)}
             </p>
           </div>
-          {onDelete && (
+          {onDelete ? (
             <button
               type="button"
               onClick={onDelete}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10 dark:hover:text-red-400"
-              aria-label={`Delete ${project.name}`}
-              title="Delete project"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[color:var(--app-muted)] transition-colors hover:bg-red-500/10 hover:text-red-500"
+              aria-label={`Archive ${project.name}`}
+              title="Archive project"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
-          )}
+          ) : null}
         </div>
 
-        <TaperedDivider className="my-3.5" />
+        <TaperedDivider className="my-3" />
 
-        {/* Inline Key Metrics Strip */}
-        <div className={cn('grid gap-3 divide-x divide-zinc-200/70 dark:divide-zinc-800/80', project.budgetHidden ? 'grid-cols-2' : 'grid-cols-3')}>
-          {!project.budgetHidden && (
+        {/* Inline Hairline Metric Strip */}
+        <div
+          className={cn(
+            'grid gap-3 divide-x divide-[color:var(--app-hairline)]',
+            project.budgetHidden ? 'grid-cols-2' : 'grid-cols-3',
+          )}
+        >
+          {!project.budgetHidden ? (
             <div className="flex min-w-0 flex-col justify-between pr-2">
-              <span className="truncate text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
+              <span className="truncate text-[10.5px] font-medium uppercase tracking-[0.12em] text-[color:var(--app-muted)]">
                 Budget
               </span>
-              <span className="mt-1 truncate text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">
+              <span className="mt-1 truncate text-[13.5px] font-semibold tabular-nums text-[color:var(--app-text)]">
                 {formatCurrency(project.budgetUSD, project.currency)}
               </span>
             </div>
-          )}
+          ) : null}
 
           <div className={cn('flex min-w-0 flex-col justify-between', !project.budgetHidden && 'px-3')}>
-            <span className="truncate text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
+            <span className="truncate text-[10.5px] font-medium uppercase tracking-[0.12em] text-[color:var(--app-muted)]">
               Crew
             </span>
-            <span className="mt-1 truncate text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">
+            <span className="mt-1 truncate text-[13.5px] font-semibold tabular-nums text-[color:var(--app-text)]">
               {project.activeCrew} {project.activeCrew === 1 ? 'member' : 'members'}
             </span>
           </div>
 
           <div className="flex min-w-0 flex-col justify-between pl-3">
             <div className="flex items-center justify-between gap-1">
-              <span className="truncate text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
+              <span className="truncate text-[10.5px] font-medium uppercase tracking-[0.12em] text-[color:var(--app-muted)]">
                 Progress
               </span>
-              <span className={cn('text-xs font-semibold tabular-nums', project.isOverBudget ? 'text-red-500' : 'text-zinc-900 dark:text-white')}>
+              <span
+                className={cn(
+                  'text-xs font-semibold tabular-nums',
+                  project.isOverBudget ? 'text-red-500' : 'text-[color:var(--app-text)]',
+                )}
+              >
                 {project.progressPercent}%
               </span>
             </div>
-            <div className="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+            <div className="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-[color:var(--app-hairline)]">
               <div
-                className={cn('h-full rounded-full transition-[width] duration-200', project.isOverBudget ? 'bg-red-500' : 'bg-orange-500')}
+                className={cn(
+                  'h-full rounded-full transition-[width] duration-200',
+                  project.isOverBudget ? 'bg-red-500' : 'bg-[color:var(--app-accent)]',
+                )}
                 style={{ width: `${progressWidth}%` }}
               />
             </div>
           </div>
         </div>
 
-        {/* Inline Phase Selector */}
-        <div className="mt-3.5">
+        <div className="mt-3">
           <ProjectPhaseControl project={project} compact />
         </div>
       </div>
 
       <div>
-        <TaperedDivider className="my-3.5" />
+        <TaperedDivider className="my-3" />
 
-        {/* Bottom Quick-Action Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpen}
+            className="btn-primary h-8 px-3 text-xs"
+          >
+            <span>Open Dashboard</span>
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </button>
+          {onBudget ? (
             <button
               type="button"
-              onClick={onOpen}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-orange-500 px-3 text-xs font-semibold text-black transition-colors hover:bg-orange-600"
+              onClick={onBudget}
+              className="btn-soft h-8 px-2.5 text-xs"
             >
-              Open Dashboard
-              <ArrowUpRight className="h-3.5 w-3.5" />
+              <Wallet className="h-3.5 w-3.5" />
+              <span>Budget</span>
             </button>
-            {onBudget && (
-              <button
-                type="button"
-                onClick={onBudget}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
-              >
-                <Wallet className="h-3.5 w-3.5" />
-                Budget
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onSettings}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
-            >
-              <Settings2 className="h-3.5 w-3.5" />
-              Settings
-            </button>
-          </div>
-          {onPlanning && (
+          ) : null}
+          <button
+            type="button"
+            onClick={onSettings}
+            className="btn-soft h-8 px-2.5 text-xs"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            <span>Settings</span>
+          </button>
+          {onPlanning ? (
             <button
               type="button"
               onClick={onPlanning}
-              className="inline-flex h-8 items-center rounded-lg px-2 text-xs font-medium text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+              className="btn-soft h-8 px-2.5 text-xs"
             >
-              {planningLabel}
+              <Compass className="h-3.5 w-3.5" />
+              <span>{planningLabel}</span>
             </button>
-          )}
+          ) : null}
         </div>
       </div>
-    </Surface>
-  )
-}
-
-function JoinRequestRow({
-  request,
-  projectName,
-  onApprove,
-  onReject,
-  isBusy = false,
-}: {
-  request: ProjectJoinRequest
-  projectName: string
-  onApprove: () => void
-  onReject: () => void
-  isBusy?: boolean
-}) {
-  return (
-    <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <p className="text-[13.5px] font-medium text-zinc-900 dark:text-white">{request.userName} requested {request.roleRequested}</p>
-        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{projectName} · {timeAgo(new Date(request.createdAt))}</p>
-        {request.message && <p className="mt-1.5 text-xs leading-5 text-zinc-600 dark:text-zinc-300">{request.message}</p>}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <button onClick={onReject} className="btn-danger h-8 px-3 text-xs" disabled={isBusy}>
-          {isBusy ? 'Working...' : 'Reject'}
-        </button>
-        <button onClick={onApprove} className="btn-approve h-8 px-3 text-xs" disabled={isBusy}>
-          {isBusy ? 'Working...' : 'Approve'}
-        </button>
-      </div>
-    </div>
-  )
-}
-
-function ModalShell({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 px-4 py-6 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="flex items-center justify-between gap-4 border-b border-zinc-200/80 pb-3 dark:border-zinc-800">
-          <h2 className="text-[15px] font-semibold text-zinc-900 dark:text-white">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="mt-4">{children}</div>
-      </div>
-    </div>
-  )
-}
-
-function ProjectPreviewCard({
-  preview,
-  onJoin,
-  onCancel,
-}: {
-  preview: ProjectPreview
-  onJoin: () => void
-  onCancel: () => void
-}) {
-  return (
-    <Surface variant="raised" padding="md">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <span className={cn('inline-flex rounded-md px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.14em]', statusTone[preview.status])}>
-            {preview.status}
-          </span>
-          <h3 className="mt-2 text-base font-semibold tracking-tight text-zinc-900 dark:text-white">{preview.name}</h3>
-          <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-            {preview.location || 'Location pending'} · {formatDate(preview.startDate)} – {formatDate(preview.endDate)}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-6 text-right">
-          <div>
-            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">Active Crew</span>
-            <p className="mt-0.5 text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">{preview.activeCrew}</p>
-          </div>
-          <div>
-            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">Progress</span>
-            <p className="mt-0.5 text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">{preview.progressPercent}%</p>
-          </div>
-        </div>
-      </div>
-
-      <TaperedDivider className="my-3.5" />
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {preview.enabledDepartments.map(department => (
-            <span key={department} className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300">{department}</span>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button onClick={onCancel} className="btn-ghost h-8 px-3 text-xs">
-            Cancel
-          </button>
-          <button onClick={onJoin} className="btn-primary h-8 px-3 text-xs">
-            Join Project
-          </button>
-        </div>
-      </div>
-    </Surface>
+    </article>
   )
 }

@@ -1180,7 +1180,7 @@ export function CameraView() {
   if (isError) return <ErrorState message="Failed to load camera module data" />
 
   return (
-    <div className="page-shell space-y-6">
+    <div className="page-shell">
       <ActionFeedbackToast feedback={feedback} onDismiss={() => setFeedback(null)} />
 
       <WishlistItemModal
@@ -1249,7 +1249,7 @@ export function CameraView() {
         </p>
       </ModalShell>
 
-      <div className="space-y-5">
+      <div className="space-y-3">
         <PageHeader
           eyebrow="Asset Operations"
           title="Camera & Assets"
@@ -1310,7 +1310,7 @@ export function CameraView() {
           role="tabpanel"
           id={`camera-tab-panel-${activeTab}`}
           aria-labelledby={`camera-tab-${activeTab}`}
-          className="pt-1"
+          className="pt-0.5"
         >
           {activeTab === 'wishlist' ? (
             <CameraWishlistTab

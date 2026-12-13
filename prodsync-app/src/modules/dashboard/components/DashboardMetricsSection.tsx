@@ -196,9 +196,9 @@ export function DashboardKpiStrip({ metrics }: { metrics: RenderedMetric[] }) {
           : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
 
   return (
-    <div className="py-1">
+    <div>
       <TaperedDivider />
-      <div className={cn('grid gap-x-6 gap-y-5 py-4', gridColsClass)}>
+      <div className={cn('grid gap-x-6 gap-y-4 py-2.5', gridColsClass)}>
         {metrics.map((metric, idx) => (
           <div key={metric.id} className="relative flex min-w-0 items-stretch gap-5">
             {idx > 0 && count <= 5 && (

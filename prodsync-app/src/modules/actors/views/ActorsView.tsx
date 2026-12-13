@@ -841,7 +841,7 @@ export function ActorsView() {
   ]
 
   return (
-    <div className="page-shell space-y-5">
+    <div className="page-shell">
       <CreateCallSheetDrawer
         open={callSheetDrawerOpen}
         form={callSheetForm}
@@ -1006,7 +1006,7 @@ export function ActorsView() {
         role="tabpanel"
         id={`actors-tab-panel-${activeTab}`}
         aria-labelledby={`actors-tab-${activeTab}`}
-        className="pt-1"
+        className="pt-0.5"
       >
         {activeTab === 'call-sheets' ? (
           <ActorsCallSheetsTab

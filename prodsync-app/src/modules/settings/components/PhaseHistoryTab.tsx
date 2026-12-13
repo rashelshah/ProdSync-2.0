@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
-import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { formatProjectPhase, PROJECT_PHASE_OPTIONS } from '@/features/workflow/projectWorkflow'
 import { projectsService } from '@/services/projects.service'
 import { cn, formatDate } from '@/utils'
@@ -36,56 +36,56 @@ export function PhaseHistoryTab({
   }, [historyQ.data])
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <Surface variant="table" padding="lg">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <SettingsField label="Current Phase" htmlFor="settings-current-phase" className="w-full sm:max-w-sm">
-            <SettingsSelect
-              id="settings-current-phase"
-              value={projectPhase}
-              disabled={!canEditProject}
-              onChange={event => onPhaseChange(event.target.value as ProjectPhase)}
-            >
-              {PROJECT_PHASE_OPTIONS.map(option => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </SettingsSelect>
-          </SettingsField>
+    <div className="max-w-4xl space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <SettingsField label="Current Phase" htmlFor="settings-current-phase" className="w-full sm:max-w-sm">
+          <SettingsSelect
+            id="settings-current-phase"
+            value={projectPhase}
+            disabled={!canEditProject}
+            onChange={event => onPhaseChange(event.target.value as ProjectPhase)}
+          >
+            {PROJECT_PHASE_OPTIONS.map(option => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </SettingsSelect>
+        </SettingsField>
 
-          {!canEditProject && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
-              <Lock className="h-3 w-3 text-zinc-400" aria-hidden="true" />
-              EP Access Only
-            </span>
-          )}
-        </div>
-      </Surface>
+        {!canEditProject && (
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[color:var(--app-muted)]">
+            <Lock className="h-3 w-3" aria-hidden="true" />
+            EP Access Only
+          </span>
+        )}
+      </div>
 
-      <Surface variant="table" padding="lg">
-        <div className="flex items-center gap-2.5">
+      <TaperedDivider />
+
+      <div>
+        <div className="flex items-center gap-2">
           <h2 className="section-title">Phase History</h2>
           {!historyQ.isLoading && !historyQ.isError && (
-            <span className="inline-flex items-center rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+            <span className="inline-flex items-center rounded-md border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[color:var(--app-muted)]">
               {history.length}
             </span>
           )}
         </div>
 
         {historyQ.isLoading && (
-          <p className="mt-4 text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="mt-4 text-[13px] text-[color:var(--app-muted)]">
             Loading phase history...
           </p>
         )}
 
         {historyQ.isError && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-l-2 border-red-500 bg-red-500/[0.08] px-4 py-3 text-[13px] text-red-600 dark:text-red-300">
             <span>Could not load phase history.</span>
             <button
               type="button"
               onClick={() => void historyQ.refetch()}
-              className="rounded-md border border-red-300 px-3 py-1 text-xs font-semibold hover:bg-red-100 dark:border-red-500/30 dark:hover:bg-red-500/20"
+              className="rounded-md border border-red-500/40 px-3 py-1 text-xs font-semibold hover:bg-red-500/15"
             >
               Retry
             </button>
@@ -93,14 +93,14 @@ export function PhaseHistoryTab({
         )}
 
         {!historyQ.isLoading && !historyQ.isError && history.length === 0 && (
-          <p className="mt-4 text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="mt-4 text-[13px] text-[color:var(--app-muted)]">
             No phase changes recorded yet.
           </p>
         )}
 
         {!historyQ.isLoading && !historyQ.isError && history.length > 0 && (
-          <BoundedScrollArea className="mt-5" viewportClassName="max-h-[560px]">
-            <ol className="relative ml-2 space-y-6 border-l border-zinc-200 py-1 pl-6 dark:border-zinc-800">
+          <BoundedScrollArea className="mt-4" viewportClassName="max-h-[540px]">
+            <ol className="relative ml-2 space-y-5 border-l border-[color:var(--app-border)] py-1 pl-6">
               {history.map((item, index) => (
                 <li key={item.id} className="relative">
                   <span
@@ -108,19 +108,19 @@ export function PhaseHistoryTab({
                     className={cn(
                       'absolute -left-[29px] top-1.5 h-2.5 w-2.5 rounded-full border-2',
                       index === 0
-                        ? 'border-orange-500 bg-orange-500'
-                        : 'border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-950',
+                        ? 'border-[color:var(--app-accent)] bg-[color:var(--app-accent)]'
+                        : 'border-[color:var(--app-border-strong)] bg-[color:var(--app-bg)]',
                     )}
                   />
-                  <p className="text-sm font-semibold text-zinc-900 dark:text-white">
+                  <p className="text-[13.5px] font-semibold text-[color:var(--app-text)]">
                     {item.previousPhase ? `${formatProjectPhase(item.previousPhase)} → ` : ''}
                     {formatProjectPhase(item.newPhase)}
                   </p>
-                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  <p className="mt-0.5 text-xs text-[color:var(--app-muted)]">
                     {formatDate(item.changedAt)} · by {item.changedByName}
                   </p>
                   {item.notes && (
-                    <p className="mt-1.5 text-sm leading-6 text-zinc-600 dark:text-zinc-300">
+                    <p className="mt-1 text-[13px] leading-relaxed text-[color:var(--app-text-secondary)]">
                       {item.notes}
                     </p>
                   )}
@@ -129,7 +129,7 @@ export function PhaseHistoryTab({
             </ol>
           </BoundedScrollArea>
         )}
-      </Surface>
+      </div>
     </div>
   )
 }

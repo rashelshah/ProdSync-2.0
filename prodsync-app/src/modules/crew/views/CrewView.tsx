@@ -672,7 +672,7 @@ export function CrewView() {
   })
 
   return (
-    <div className="page-shell space-y-5">
+    <div className="page-shell">
       <PageHeader
         eyebrow={isSelfServiceOnly ? 'MY SHIFT & PAY' : 'CREW & PAYROLL'}
         title="Crew & Wages"
@@ -723,7 +723,7 @@ export function CrewView() {
 
       {/* CREW-LEVEL VIEW (Strict RBAC: only personal punch, shifts & batta) */}
       {isSelfServiceOnly ? (
-        <div className="space-y-5">
+        <div className="space-y-3">
           <CrewPunchZone
             myShift={myShift}
             projectLocation={projectLocation}
@@ -769,7 +769,7 @@ export function CrewView() {
         </div>
       ) : (
         /* EP / LINE PRODUCER / HOD COMMAND CANVAS */
-        <div className="space-y-5">
+        <div className="space-y-3">
           {showEpSelfPunch ? (
             <CrewPunchZone
               myShift={myShift}

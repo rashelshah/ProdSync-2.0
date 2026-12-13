@@ -712,7 +712,7 @@ export function WardrobeView() {
   ]
 
   return (
-    <div className="page-shell space-y-5">
+    <div className="page-shell">
       <ActionFeedbackToast feedback={feedback} onDismiss={() => setFeedback(null)} />
 
       <UploadContinuityModal
@@ -921,7 +921,7 @@ export function WardrobeView() {
         role="tabpanel"
         id={`wardrobe-tab-panel-${activeTab}`}
         aria-labelledby={`wardrobe-tab-${activeTab}`}
-        className="pt-1"
+        className="pt-0.5"
       >
         {activeTab === 'continuity' ? (
           <WardrobeContinuityTab

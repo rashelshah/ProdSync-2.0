@@ -1,173 +1,170 @@
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import ReactECharts from 'echarts-for-react'
-import { Surface } from '@/components/shared/Surface'
-import { useTheme } from '@/components/theme/ThemeProvider'
-import type { ReportDepartmentRow } from '@/types'
-import { formatCurrency } from '@/utils'
-
-const BAR_COLORS = ['#f97316', '#fb923c', '#fdba74', '#71717a', '#a1a1aa', '#52525b', '#d4d4d8']
+import { useState } from 'react'
+import type { ProjectCurrency, ReportDepartmentRow } from '@/types'
+import { cn, formatCurrency } from '@/utils'
 
 interface DepartmentBreakdownProps {
   departments: ReportDepartmentRow[]
+  totalBudget: number
+  currency?: ProjectCurrency
 }
 
-function buildDataViewContent(departments: ReportDepartmentRow[], theme: 'light' | 'dark') {
-  const isDark = theme === 'dark'
-  const sortedDepartments = [...departments].sort((a, b) => b.spent - a.spent)
-  const totalSpend = sortedDepartments.reduce((sum, department) => sum + department.spent, 0)
-  const cardBackground = isDark ? '#121215' : '#ffffff'
-  const panelBackground = isDark ? 'rgba(255,255,255,0.03)' : '#f8fafc'
-  const borderColor = isDark ? 'rgba(255,255,255,0.08)' : '#e4e4e7'
-  const textPrimary = isDark ? '#fafafa' : '#18181b'
-  const textMuted = isDark ? '#a1a1aa' : '#71717a'
+type MixMode = 'actual' | 'allocated_pending'
 
-  const rows = sortedDepartments.map((department, index) => `
-    <tr>
-      <td style="padding: 14px 0; border-top: 1px solid ${borderColor};">
-        <div style="display:flex; align-items:center; gap:12px;">
-          <span style="width:10px; height:10px; border-radius:9999px; background:${BAR_COLORS[index % BAR_COLORS.length]}; flex:none;"></span>
-          <div>
-            <div style="font-size:14px; font-weight:600; color:${textPrimary};">${department.label}</div>
-            <div style="margin-top:4px; font-size:12px; letter-spacing:0.08em; text-transform:uppercase; color:${textMuted};">${department.share}% of spend</div>
-          </div>
-        </div>
-      </td>
-      <td style="padding: 14px 0; border-top: 1px solid ${borderColor}; text-align:right; font-size:14px; font-weight:600; color:${textPrimary};">
-        ${formatCurrency(department.spent)}
-      </td>
-    </tr>
-  `).join('')
+const MONOCHROME_ORANGE_SHADES = [
+  'bg-[color:var(--app-accent)]',
+  'bg-[color:var(--app-accent)]/75',
+  'bg-[color:var(--app-accent)]/50',
+  'bg-[color:var(--app-text)]/55',
+  'bg-[color:var(--app-text)]/40',
+  'bg-[color:var(--app-text)]/28',
+  'bg-[color:var(--app-muted)]/60',
+]
 
-  return `
-    <section style="padding: 8px; color:${textPrimary}; font-family:inherit; background:${cardBackground};">
-      <div style="padding: 20px 22px; border:1px solid ${borderColor}; border-radius:24px; background:${panelBackground}; box-shadow:${isDark ? '0 18px 38px rgba(0,0,0,0.35)' : '0 14px 32px rgba(15,23,42,0.08)'};">
-        <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:18px;">
-          <div>
-            <div style="font-size:11px; font-weight:700; letter-spacing:0.18em; text-transform:uppercase; color:${textMuted};">Department Mix</div>
-            <div style="margin-top:8px; font-size:24px; font-weight:700; letter-spacing:-0.04em; color:${textPrimary};">Actual Budget Used</div>
-            <div style="margin-top:8px; font-size:13px; line-height:1.6; color:${textMuted};">Live spend snapshot for each department shown in the chart.</div>
-          </div>
-          <div style="min-width:140px; padding:14px 16px; border-radius:18px; background:${isDark ? 'rgba(249,115,22,0.12)' : '#ffedd5'}; text-align:right;">
-            <div style="font-size:11px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:${textMuted};">Total Spend</div>
-            <div style="margin-top:8px; font-size:20px; font-weight:700; color:${textPrimary};">${formatCurrency(totalSpend)}</div>
-          </div>
-        </div>
+export function DepartmentBreakdown({
+  departments,
+  totalBudget,
+  currency = 'INR',
+}: DepartmentBreakdownProps) {
+  const [mixMode, setMixMode] = useState<MixMode>('actual')
 
-        <table style="width:100%; border-collapse:collapse;">
-          <thead>
-            <tr>
-              <th style="padding: 0 0 10px 0; text-align:left; font-size:11px; font-weight:700; letter-spacing:0.16em; text-transform:uppercase; color:${textMuted};">Department</th>
-              <th style="padding: 0 0 10px 0; text-align:right; font-size:11px; font-weight:700; letter-spacing:0.16em; text-transform:uppercase; color:${textMuted};">Amount Used</th>
-            </tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    </section>
-  `
-}
+  const totalActualSpend = departments.reduce((sum, d) => sum + Number(d.spent || 0), 0)
+  const totalAllocatedAndPending = departments.reduce(
+    (sum, d) => sum + Number(d.budget || 0) + Number(d.pendingApprovals || 0),
+    0,
+  )
 
-export function DepartmentBreakdown({ departments }: DepartmentBreakdownProps) {
-  const { theme } = useTheme()
-  const isDark = theme === 'dark'
-  const textColor = theme === 'dark' ? '#d4d4d8' : '#3f3f46' // zinc-300 vs zinc-700
-
-  const echartsOption = {
-    backgroundColor: 'transparent',
-    tooltip: {
-      trigger: 'item',
-      formatter: '{b} : {c} ({d}%)'
-    },
-    legend: {
-      top: 'bottom'
-    },
-    toolbox: {
-      show: true,
-      feature: {
-        mark: { show: true },
-        dataView: {
-          show: true,
-          readOnly: true,
-          backgroundColor: isDark ? '#09090b' : '#f5f5f5',
-          textareaColor: isDark ? '#121215' : '#ffffff',
-          textareaBorderColor: isDark ? 'rgba(255,255,255,0.08)' : '#e4e4e7',
-          textColor,
-          buttonColor: isDark ? '#f97316' : '#18181b',
-          buttonTextColor: isDark ? '#18181b' : '#ffffff',
-          optionToContent: () => buildDataViewContent(departments, theme),
-          iconStyle: { borderColor: textColor }
-        },
-        restore: { show: true, iconStyle: { borderColor: textColor } },
-        saveAsImage: { show: true, iconStyle: { borderColor: textColor } }
-      },
-      iconStyle: {
-        borderColor: textColor
+  const sortedRows = [...departments]
+    .map(row => {
+      const value =
+        mixMode === 'actual'
+          ? Number(row.spent || 0)
+          : Number(row.budget || 0) + Number(row.pendingApprovals || 0)
+      return {
+        ...row,
+        displayValue: value,
       }
-    },
-    series: [
-      {
-        name: 'Budget Used',
-        type: 'pie',
-        radius: [30, 120],
-        center: ['50%', '45%'],
-        roseType: 'area',
-        itemStyle: {
-          borderRadius: 8
-        },
-        label: {
-          color: textColor
-        },
-        data: departments.map(d => ({
-          value: d.spent,
-          name: d.label
-        })).sort((a, b) => b.value - a.value)
-      }
-    ]
-  };
+    })
+    .sort((a, b) => b.displayValue - a.displayValue)
+
+  const denominator =
+    mixMode === 'actual' ? totalActualSpend : Math.max(totalAllocatedAndPending, totalBudget, 0)
 
   return (
-    <Surface variant="table" padding="lg">
-      <div className="section-heading">
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="section-kicker">Department Mix</p>
-          <h2 className="section-title">Spend Distribution</h2>
-          <p className="section-description">How this project is burning budget across modules.</p>
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
+            Department Mix
+          </p>
+          <h2 className="mt-0.5 text-[15px] font-semibold tracking-tight text-[color:var(--app-text)]">
+            {mixMode === 'actual' ? 'Actual Spend Share' : 'Allocated & Pending Mix'}
+          </h2>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Spend mix mode"
+          className="inline-flex items-center rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] p-0.5"
+        >
+          {(
+            [
+              { id: 'actual', label: 'Actual Spend' },
+              { id: 'allocated_pending', label: 'Allocated + Pending' },
+            ] as const
+          ).map(opt => {
+            const active = mixMode === opt.id
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setMixMode(opt.id)}
+                className={cn(
+                  'h-6 rounded-md px-2 text-[11px] font-medium transition-colors',
+                  active
+                    ? 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
+                    : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
+                )}
+              >
+                {opt.label}
+              </button>
+            )
+          })}
         </div>
       </div>
 
-      <div className="mt-6 h-[220px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={departments}>
-            <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="label" tick={{ fill: 'var(--app-muted)', fontSize: 11 }} tickLine={false} axisLine={false} />
-            <YAxis tick={{ fill: 'var(--app-muted)', fontSize: 11 }} tickLine={false} axisLine={false} tickFormatter={value => formatCurrency(Number(value))} />
-            <Tooltip
-              contentStyle={{
-                borderRadius: '18px',
-                border: '1px solid var(--app-border)',
-                background: 'var(--app-surface-strong)',
-                color: 'var(--app-text)',
-                boxShadow: 'var(--chart-tooltip-shadow)',
-              }}
-              labelStyle={{ color: 'var(--app-text)' }}
-              itemStyle={{ color: 'var(--app-text)' }}
-              formatter={value => [formatCurrency(Number(value ?? 0)), 'Spend']}
-            />
-            <Bar dataKey="spent" radius={[12, 12, 0, 0]}>
-              {departments.map((department, index) => (
-                <Cell key={department.department} fill={BAR_COLORS[index % BAR_COLORS.length]} />
+      {mixMode === 'actual' && totalActualSpend <= 0 ? (
+        <div className="mt-6 flex flex-col items-center justify-center py-8 text-center">
+          <div className="relative flex h-32 w-32 items-center justify-center rounded-full border-[10px] border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)]">
+            <div className="text-center">
+              <p className="text-base font-semibold tabular-nums text-[color:var(--app-text)]">
+                {formatCurrency(0, currency)}
+              </p>
+              <p className="text-[10px] uppercase tracking-wider text-[color:var(--app-muted)]">
+                Spent
+              </p>
+            </div>
+          </div>
+          <p className="mt-3 text-[12.5px] font-medium tabular-nums text-[color:var(--app-text-secondary)]">
+            {formatCurrency(0, currency)} spent · {formatCurrency(totalBudget, currency)} allocated
+          </p>
+          <p className="mt-0.5 text-[11.5px] text-[color:var(--app-muted)]">
+            Switch to Allocated + Pending to inspect planned departmental weighting.
+          </p>
+        </div>
+      ) : (
+        <div className="mt-4 space-y-3">
+          {/* Proportional stacked strip */}
+          <div
+            className="flex h-2 w-full overflow-hidden rounded-full bg-[color:var(--app-surface-recessed)]"
+            aria-hidden="true"
+          >
+            {sortedRows
+              .filter(r => r.displayValue > 0 && denominator > 0)
+              .map((row, idx) => (
+                <div
+                  key={row.department}
+                  className={cn(
+                    'h-full transition-all duration-300',
+                    MONOCHROME_ORANGE_SHADES[idx % MONOCHROME_ORANGE_SHADES.length],
+                  )}
+                  style={{ width: `${Math.max((row.displayValue / denominator) * 100, 2)}%` }}
+                />
               ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+          </div>
 
-      <div className="mt-8 border-t border-zinc-200 pt-6 dark:border-zinc-800">
-        <h3 className="mb-4 text-center text-sm font-semibold text-zinc-900 dark:text-white">Actual Budget Used</h3>
-        <div className="h-[360px]">
-          <ReactECharts option={echartsOption} theme={theme === 'dark' ? 'dark' : 'light'} style={{ height: '100%', width: '100%', backgroundColor: 'transparent' }} />
+          {/* Ranked horizontal bars */}
+          <div className="divide-y divide-[color:var(--app-hairline)]">
+            {sortedRows.map((row, idx) => {
+              const pct = denominator > 0 ? Math.round((row.displayValue / denominator) * 1000) / 10 : 0
+              const shade = MONOCHROME_ORANGE_SHADES[idx % MONOCHROME_ORANGE_SHADES.length]
+              return (
+                <div key={row.department} className="py-2 first:pt-1 last:pb-0">
+                  <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className={cn('h-2 w-2 shrink-0 rounded-full', shade)} />
+                      <span className="truncate font-medium text-[color:var(--app-text)]">
+                        {row.label}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3 tabular-nums">
+                      <span className="text-[12px] text-[color:var(--app-muted)]">{pct}%</span>
+                      <span className="w-24 text-right font-medium text-[color:var(--app-text)]">
+                        {formatCurrency(row.displayValue, currency)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[color:var(--app-hairline)]">
+                    <div
+                      className={cn('h-full rounded-full transition-all duration-300', shade)}
+                      style={{ width: `${Math.min(Math.max(pct, 0), 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
-      </div>
-    </Surface>
+      )}
+    </div>
   )
 }

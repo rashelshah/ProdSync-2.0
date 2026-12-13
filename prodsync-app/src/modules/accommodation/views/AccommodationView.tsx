@@ -253,7 +253,7 @@ export function AccommodationView() {
 
   if (isLoadingProjectContext || isLoading) {
     return (
-      <div className="page-shell space-y-5 pb-24">
+      <div className="page-shell">
         <div className="h-14 animate-pulse rounded-xl bg-[color:var(--app-surface-recessed)]" />
         <div className="h-24 animate-pulse rounded-xl bg-[color:var(--app-surface-recessed)]" />
         <div className="h-64 animate-pulse rounded-xl bg-[color:var(--app-surface-recessed)]" />
@@ -293,7 +293,7 @@ export function AccommodationView() {
       : ''
 
   return (
-    <div className="page-shell space-y-5 pb-24">
+    <div className="page-shell">
       <PageHeader
         eyebrow="Crew Logistics"
         title="Accommodation & Travel"
@@ -349,7 +349,7 @@ export function AccommodationView() {
         id={`accommodation-tab-panel-${activeTab}`}
         role="tabpanel"
         aria-labelledby={`accommodation-tab-${activeTab}`}
-        className="pt-1"
+        className="pt-0.5"
       >
         {activeTab === 'allocations' ? (
           <RoomAllocationsTab

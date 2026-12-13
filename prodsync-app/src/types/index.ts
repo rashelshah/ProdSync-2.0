@@ -156,6 +156,7 @@ export interface ProjectJoinRequest {
   id: string
   userId: string
   userName: string
+  userEmail?: string
   projectId: string
   projectDetails?: Pick<ProjectRecord, 'id' | 'name' | 'location' | 'status' | 'ownerName'> | null
   roleRequested: ProjectRequestedRole
@@ -403,6 +404,7 @@ export interface ApprovalRequest {
   id: string
   type: ApprovalType
   department: string
+  departmentKey?: string
   requestedBy: string
   requestedByInitials: string
   amountINR: number
@@ -412,17 +414,34 @@ export interface ApprovalRequest {
   workflowStatus?: ApprovalWorkflowStatus
   stageLabel?: string
   canAct?: boolean
+  canOverride?: boolean
   notes?: string
+  description?: string
   sourceModule?: string | null
+  approvableTable?: string | null
+  approvableId?: string | null
+  receiptUrl?: string | null
+  ocrStatus?: string | null
+  artDirectorReviewedAt?: string | null
+  isEscalatedOverride?: boolean
 }
 
 export interface ApprovalHistory {
+  id?: string
   requestId: string
+  department?: string
+  departmentKey?: string
+  sourceModule?: string | null
+  amountINR?: number
   approvedBy: string
   role: string
   timestamp: string
   auditNote: string
   action: 'approved' | 'rejected'
+  isEscalatedOverride?: boolean
+  overrideReason?: string | null
+  receiptUrl?: string | null
+  description?: string
 }
 
 export interface ApprovalsKpis {

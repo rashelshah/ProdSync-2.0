@@ -1230,7 +1230,7 @@ export function ExpensesView() {
   if (isError || (canViewBudgetAccess && !budget)) return <ErrorState message="Failed to load art module data" />
 
   return (
-    <div className="page-shell space-y-6">
+    <div className="page-shell">
       <ActionFeedbackToast feedback={feedback} onDismiss={() => setFeedback(null)} />
 
       <ExpenseModal
@@ -1290,7 +1290,7 @@ export function ExpensesView() {
         onClose={closeReceiptPreview}
       />
 
-      <div className="space-y-5">
+      <div className="space-y-3">
         <PageHeader
           eyebrow="Art & Set Design"
           title="Art Department"
@@ -1351,7 +1351,7 @@ export function ExpensesView() {
           role="tabpanel"
           id={`art-tab-panel-${activeTab}`}
           aria-labelledby={`art-tab-${activeTab}`}
-          className="pt-1"
+          className="pt-0.5"
         >
           {activeTab === 'expenses' ? (
             <ArtExpensesTab
