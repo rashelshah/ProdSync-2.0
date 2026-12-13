@@ -24,7 +24,7 @@ import { gateUpload } from '../../utils/uploadGate'
 export const wardrobeRouter = Router()
 
 wardrobeRouter.get('/continuity', authMiddleware, projectAccessMiddleware, asyncHandler(getWardrobeContinuityController))
-wardrobeRouter.post('/continuity', authMiddleware, ...gateUpload('wardrobe', wardrobeContinuityUpload.single('image')), asyncHandler(createWardrobeContinuityController))
+wardrobeRouter.post('/continuity', authMiddleware, ...gateUpload('wardrobe', wardrobeContinuityUpload.array('image', 5)), asyncHandler(createWardrobeContinuityController))
 wardrobeRouter.get('/continuity/:id', authMiddleware, projectAccessMiddleware, asyncHandler(getWardrobeContinuityByIdController))
 wardrobeRouter.delete('/continuity/:id', authMiddleware, projectAccessMiddleware, asyncHandler(deleteWardrobeContinuityController))
 

@@ -63,7 +63,8 @@ export interface CreateWardrobeContinuityInput {
   characterName: string
   actorName?: string
   notes?: string
-  image: File
+  image?: File
+  images?: File[]
 }
 
 export interface CreateWardrobeInventoryInput {
