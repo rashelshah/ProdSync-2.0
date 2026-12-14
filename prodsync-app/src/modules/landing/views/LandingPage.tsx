@@ -1,25 +1,31 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { MotionConfig, motion, useInView, useScroll, useTransform, type MotionValue } from 'motion/react'
-import { ArrowRight, Menu, Moon, Sun, X } from 'lucide-react'
+import { Aperture, ArrowRight, BadgeCheck, Menu, Moon, Sun, Truck, Users, Wallet, X, type LucideIcon } from 'lucide-react'
 import heroArt from '@/assets/landing-film-set.webp'
+import heroArtPhone from '@/assets/landing-film-set-phone.webp'
 import slateArt from '@/assets/landing-slate.webp'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { useLiquidTransition } from '@/context/LiquidTransitionContext'
+import { FooterBranding } from '@/modules/landing/components/FooterBranding'
 import { PRICING_PLANS } from '@/modules/landing/data/pricingConfig'
 import '@/modules/landing/landing.css'
 
 // The demos are the app's real screens, so they load only when the reader gets near them.
-const demo = (name: 'CrewDemo' | 'TransportDemo' | 'ApprovalsDemo' | 'CameraDemo' | 'BudgetDemo' | 'DashboardDemo') =>
-  lazy(() => import('@/modules/landing/components/FeatureDemos').then(
+const demoFrom = <Name extends string>(load: () => Promise<Record<Name, ComponentType>>) => (name: Name) =>
+  lazy<ComponentType>(() => load().then(
     module => ({ default: module[name] }),
     () => ({ default: () => <p>This preview did not load. Refresh the page to try again.</p> }),
   ))
+const demo = demoFrom(() => import('@/modules/landing/components/FeatureDemos'))
+const departmentDemo = demoFrom(() => import('@/modules/landing/components/DepartmentDemos'))
 const DashboardDemo = demo('DashboardDemo')
 
-const FEATURES: { name: string; title: ReactNode; body: string; points: string[]; stage: 'orange' | 'ink' | 'peach'; Demo: ComponentType }[] = [
+const FEATURES: { name: string; line: string; Icon: LucideIcon; title: ReactNode; body: string; points: string[]; stage: 'orange' | 'ink' | 'peach'; Demo: ComponentType }[] = [
   {
     name: 'Crew and wages',
+    line: 'Check-ins, overtime, batta',
+    Icon: Users,
     title: <>Attendance that <em>knows where set is</em></>,
     body: 'Crew check in from their own phone, and only inside the radius you draw around the location. Hours, overtime and batta add up from there.',
     points: ['Optional selfie and daily PIN at check-in', 'Overtime at 1.5×, 2× or your own rate', 'Batta requests and settlements in one ledger'],
@@ -28,6 +34,8 @@ const FEATURES: { name: string; title: ReactNode; body: string; points: string[]
   },
   {
     name: 'Transport',
+    line: 'Live map and fuel checks',
+    Icon: Truck,
     title: <>Every vehicle, <em>every litre</em></>,
     body: 'Follow the fleet live on the map. When a driver logs fuel, ProdSync reads the receipt and checks the litres against the kilometres.',
     points: ['Live GPS and full trip history', 'Duplicate receipts flagged automatically', 'Alerts when mileage does not add up'],
@@ -36,6 +44,8 @@ const FEATURES: { name: string; title: ReactNode; body: string; points: string[]
   },
   {
     name: 'Approvals',
+    line: 'From request to sign-off',
+    Icon: BadgeCheck,
     title: <>Sign-offs that <em>don’t wait for wrap</em></>,
     body: 'A request goes to the department head, then to the executive producer. Everyone can see whose desk it is on.',
     points: ['Approve or deny from any phone', 'Filter by department and priority', 'Every decision kept in a history'],
@@ -44,6 +54,8 @@ const FEATURES: { name: string; title: ReactNode; body: string; points: string[]
   },
   {
     name: 'Camera and assets',
+    line: 'Every item, scanned',
+    Icon: Aperture,
     title: <>Know where <em>every lens is</em></>,
     body: 'Scan a QR code when gear leaves the van and again when it comes back. The movement log writes itself.',
     points: ['Damage and loss reports with evidence', 'Gear wishlists with estimated rates', 'On-set requests routed to the DOP'],
@@ -52,6 +64,8 @@ const FEATURES: { name: string; title: ReactNode; body: string; points: string[]
   },
   {
     name: 'Budget',
+    line: 'Planned against spent',
+    Icon: Wallet,
     title: <>See what’s spent, <em>and what’s coming</em></>,
     body: 'Planned, spent and awaiting approval for each department, side by side. Start from the budget sheet you already have.',
     points: ['Import from Excel or CSV', 'Planned against actual, week by week', 'Export as PDF, CSV or Excel'],
@@ -60,14 +74,14 @@ const FEATURES: { name: string; title: ReactNode; body: string; points: string[]
   },
 ]
 
-const DEPARTMENTS = [
-  ['Cast and call sheets', 'Daily call sheets for actors and junior artists, with look tests, shifts and batta in the same place.'],
-  ['Art and props', 'Set builds, petty cash and every prop from sourced to returned. Receipts are read and matched for you.'],
-  ['Wardrobe and makeup', 'Continuity photos by scene, costume inventory, laundry batches and a safe log for jewellery.'],
-  ['Locations and permits', 'Recce photos, documents and permits for each place, plus the nearest hospital, police station and fuel.'],
-  ['Stays and pickups', 'Room allocations and partner hotels, with pickups that go straight to a driver.'],
-  ['Catering', 'Forecast plates from the call sheet, log what was served, and see the waste and the cost per head.'],
-  ['Reports', 'Spend, attendance and settlements across the project, ready to send as PDF, CSV or Excel.'],
+const DEPARTMENTS: [name: string, about: string, Demo: ComponentType][] = [
+  ['Cast and call sheets', 'Daily call sheets for actors and junior artists, with look tests, shifts and batta in the same place.', departmentDemo('CastDemo')],
+  ['Art and props', 'Set builds, petty cash and every prop from sourced to returned. Receipts are read and matched for you.', departmentDemo('ArtDemo')],
+  ['Wardrobe and makeup', 'Continuity photos by scene, costume inventory, laundry batches and a safe log for jewellery.', departmentDemo('WardrobeDemo')],
+  ['Locations and permits', 'Recce photos, documents and permits for each place, plus the nearest hospital, police station and fuel.', departmentDemo('LocationsDemo')],
+  ['Stays and pickups', 'Room allocations and partner hotels, with pickups that go straight to a driver.', departmentDemo('StaysDemo')],
+  ['Catering', 'Forecast plates from the call sheet, log what was served, and see the waste and the cost per head.', departmentDemo('CateringDemo')],
+  ['Reports', 'Spend, attendance and settlements across the project, ready to send as PDF, CSV or Excel.', departmentDemo('ReportsDemo')],
 ]
 
 const STEPS = [
@@ -117,8 +131,8 @@ function AppWindow({ Demo, on = true }: { Demo: ComponentType; on?: boolean }) {
   return <div ref={ref} className="lp-app settings-scrollbar">{opened ? <Suspense><Demo /></Suspense> : null}</div>
 }
 
-/** One panel, five tabs. Panels share a grid cell so the height never jumps and each demo keeps its state. */
-function Features() {
+/** Tab state, arrow keys and scrolling the panel fully into view. */
+function useTabs(count: number) {
   const [active, setActive] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const tabs = useRef<HTMLDivElement>(null)
@@ -136,43 +150,43 @@ function Features() {
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    const last = FEATURES.length - 1
-    const next = { ArrowRight: active === last ? 0 : active + 1, ArrowLeft: active === 0 ? last : active - 1, Home: 0, End: last }[event.key]
-    if (next === undefined) return
+    const last = count - 1
+    const next = active === last ? 0 : active + 1
+    const previous = active === 0 ? last : active - 1
+    const target = { ArrowRight: next, ArrowDown: next, ArrowLeft: previous, ArrowUp: previous, Home: 0, End: last }[event.key]
+    if (target === undefined) return
     event.preventDefault()
-    select(next, true)
+    select(target, true)
   }
+
+  const tabProps = (group: string, index: number) => ({
+    type: 'button' as const, role: 'tab', id: `${group}-tab-${index}`, 'aria-controls': `${group}-panel-${index}`,
+    'aria-selected': index === active, tabIndex: index === active ? 0 : -1, onClick: () => select(index),
+  })
+  const panelProps = (group: string, index: number) => ({
+    role: 'tabpanel', id: `${group}-panel-${index}`, 'aria-labelledby': `${group}-tab-${index}`,
+    'data-on': index === active || undefined, inert: index !== active,
+  })
+  return { active, root, tabs, onKeyDown, tabProps, panelProps }
+}
+
+/** One panel, five tabs. Panels share a grid cell so the height never jumps and each demo keeps its state. */
+function Features() {
+  const { active, root, tabs, onKeyDown, tabProps, panelProps } = useTabs(FEATURES.length)
 
   return (
     <div ref={root} id="features" className="lp-features">
       <div ref={tabs} className="lp-switch" role="tablist" aria-label="Features" onKeyDown={onKeyDown}>
         {FEATURES.map((feature, index) => (
-          <button
-            key={feature.name}
-            type="button"
-            role="tab"
-            id={`feature-tab-${index}`}
-            aria-controls={`feature-panel-${index}`}
-            aria-selected={index === active}
-            tabIndex={index === active ? 0 : -1}
-            onClick={() => select(index)}
-          >
-            {feature.name}
-            {index === active ? <motion.i layoutId="feature-tab" transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} /> : null}
+          <button key={feature.name} {...tabProps('feature', index)}>
+            <i><feature.Icon size={17} strokeWidth={1.75} aria-hidden="true" /></i>
+            <span><b>{feature.name}</b><small><span>{feature.line}</span></small></span>
           </button>
         ))}
       </div>
       <div className="lp-sheets">
         {FEATURES.map((feature, index) => (
-          <article
-            key={feature.name}
-            className="lp-sheet"
-            role="tabpanel"
-            id={`feature-panel-${index}`}
-            aria-labelledby={`feature-tab-${index}`}
-            data-on={index === active || undefined}
-            inert={index !== active}
-          >
+          <article key={feature.name} className="lp-sheet" {...panelProps('feature', index)}>
             <div className="lp-sheet-copy">
               <h3>{feature.title}</h3>
               <p>{feature.body}</p>
@@ -186,12 +200,37 @@ function Features() {
   )
 }
 
-/** Desktop-only artwork. Phones match no source, so they never download it. */
-function Art({ src, eager }: { src: string; eager?: boolean }) {
+/** Every other department: names on one side, its real screen on the other. */
+function Departments() {
+  const { active, root, tabs, onKeyDown, tabProps, panelProps } = useTabs(DEPARTMENTS.length)
+  return (
+    <div ref={root} className="lp-depts">
+      <div ref={tabs} className="lp-dept-list" role="tablist" aria-label="Departments" onKeyDown={onKeyDown}>
+        {DEPARTMENTS.map(([name, about], index) => (
+          <button key={name} {...tabProps('department', index)}>
+            <b>{name}</b>
+            <span><span>{about}</span></span>
+          </button>
+        ))}
+      </div>
+      <div className="lp-dept-panels">
+        {DEPARTMENTS.map(([name, about, Demo], index) => (
+          <div key={name} {...panelProps('department', index)}>
+            <AppWindow Demo={Demo} on={index === active} />
+            <p>{about}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Wide artwork for desktop. Phones get `phone`, or an empty pixel so they never download the wide one. */
+function Art({ src, phone = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', eager }: { src: string; phone?: string; eager?: boolean }) {
   return (
     <picture>
-      <source media="(min-width: 900px)" srcSet={src} />
-      <img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="" fetchPriority={eager ? 'high' : undefined} loading={eager ? undefined : 'lazy'} />
+      <source media={phone.startsWith('data:') ? '(min-width: 900px)' : '(min-width: 600px)'} srcSet={src} />
+      <img src={phone} alt="" fetchPriority={eager ? 'high' : undefined} loading={eager ? undefined : 'lazy'} />
     </picture>
   )
 }
@@ -266,7 +305,7 @@ export function LandingPage() {
 
         <main>
           <section ref={hero} className="lp-hero">
-            <motion.div className="lp-hero-art" style={{ y: artY }}><Art src={heroArt} eager /></motion.div>
+            <motion.div className="lp-hero-art" style={{ y: artY }}><Art src={heroArt} phone={heroArtPhone} eager /></motion.div>
             <motion.div className="lp-wrap" style={{ y: copyY }}>
               <h1>
                 <span><span>Run the whole</span></span>
@@ -305,14 +344,12 @@ export function LandingPage() {
 
           <section id="modules" className="lp-section">
             <div className="lp-wrap">
-              <Reveal className="lp-head">
+              <Reveal className="lp-head is-tight">
                 <h2>The rest of the unit, <em>covered</em></h2>
                 <p>Every department gets its own workspace, and they all feed the same project.</p>
               </Reveal>
               <Reveal>
-                <dl className="lp-ledger">
-                  {DEPARTMENTS.map(([name, about]) => <div key={name}><dt>{name}</dt><dd>{about}</dd></div>)}
-                </dl>
+                <Departments />
               </Reveal>
             </div>
           </section>
@@ -401,6 +438,7 @@ export function LandingPage() {
             </nav>
             <small>© 2026 ProdSync. All rights reserved.</small>
           </div>
+          <FooterBranding />
         </footer>
       </div>
     </MotionConfig>

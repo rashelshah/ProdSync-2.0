@@ -5,6 +5,7 @@ import type { LocationDashboardRecord } from '@/modules/locations/types'
 import type { CrewPlanningDepartment } from '@/modules/projects/planningTemplates'
 import type { FuelLogUI, LiveTrackingMeta, LiveVehicleLocation, TripUI, Vehicle } from '@/modules/transport/types'
 import type { ActivityEvent, AlertItem, ApprovalRequest, CrewMember, DashboardKpis, ProjectRecord, ReportBurnChartPoint, ReportDepartmentRow, WagePayout } from '@/types'
+import { formatCurrency } from '@/utils'
 
 const projectId = ''
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
@@ -195,6 +196,13 @@ export const PROJECT: ProjectRecord = {
   productionHouse: '', client: '', director: '', language: '', description: '', progressPercent: 58, spentAmount: 8332000, isOverBudget: false,
   budgetUSD: 13000000, currency: 'INR', activeCrew: 96, startDate: '', endDate: '', enabledDepartments: [], otRulesLabel: '',
 }
+const { budgetUSD: budget, spentAmount: spent } = PROJECT
+export const BURN_KPIS = [
+  { id: 'spend', label: 'Total Spend & Burn', value: formatCurrency(spent, 'INR'), subtext: `${Math.round((spent / budget) * 100)}% of budget used` },
+  { id: 'cash', label: 'Available Cash Flow', value: formatCurrency(budget - spent, 'INR'), subtext: 'Remaining budget' },
+  { id: 'variance', label: 'Budget Variance', value: formatCurrency(BURN[5].actual - BURN[5].planned, 'INR'), subtext: 'Against plan, week 6' },
+]
+
 export const KPIS: DashboardKpis = {
   budgetActualUSD: 8332000, budgetTotalUSD: 13000000, budgetPercent: 64, todaySpendUSD: 70130, todaySpendDelta: 0, cashFlowUSD: 0, cashFlowReservePercent: 0,
   otCostTodayUSD: 1369, otStatus: 'ok', activeCrew: 96, crewCheckInPercent: 94, activeFleet: 3,
