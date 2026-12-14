@@ -67,13 +67,10 @@ function formatReply(text: string) {
   })
 }
 
-/** Wears the beam's colours, so the box, the header and every reply read as the same assistant. */
 function AssistantAvatar({ className }: { className: string }) {
   return (
-    <span className={cn('flex shrink-0 rounded-full bg-[conic-gradient(from_200deg,#2dd4bf,#a855f7,#f472b6,#f87171,#2dd4bf)] p-[1.5px]', className)} aria-hidden="true">
-      <span className="flex flex-1 items-center justify-center rounded-full bg-[color:var(--app-surface-strong)]">
-        <Sparkles className="h-[46%] w-[46%]" strokeWidth={1.75} />
-      </span>
+    <span className={cn('flex shrink-0 items-center justify-center rounded-full border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-muted)]', className)} aria-hidden="true">
+      <Sparkles className="h-[46%] w-[46%]" strokeWidth={1.75} />
     </span>
   )
 }
@@ -91,8 +88,8 @@ function Message({ from, userName, children }: { from: Bubble['role']; userName?
         <div
           className={cn(
             'whitespace-pre-wrap break-words rounded-[16px] border px-3.5 py-2.5',
-            from === 'user' && 'rounded-tr-[4px] border-transparent bg-zinc-900 text-white dark:bg-white dark:text-zinc-900',
-            from === 'assistant' && 'rounded-tl-[4px] border-[color:var(--app-border)] bg-[color:var(--app-surface-muted)] dark:bg-[#1b1b20]',
+            from === 'user' && 'rounded-tr-[4px] border-transparent bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)]',
+            from === 'assistant' && 'rounded-tl-[4px] border-[color:var(--app-border)] bg-[color:var(--app-surface-muted)]',
             from === 'error' && 'rounded-tl-[4px] border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300',
           )}
         >
@@ -103,9 +100,18 @@ function Message({ from, userName, children }: { from: Bubble['role']; userName?
   )
 }
 
-const BEAM_COLORS = ['#2dd4bf', '#f472b6', '#ffffff', '#f87171', '#a855f7']
+/** Head to tail. Many overlapping blobs step through these in small shades, so the eye sees one gradient, faint at both ends. */
+const BEAM_STOPS = ['#f06fb5', '#a36bff', '#4f8bff', '#2dd4bf']
+const BEAM_LENGTH = 22
+const BEAM_COLORS = Array.from({ length: BEAM_LENGTH }, (_, index) => {
+  const at = index / (BEAM_LENGTH - 1)
+  const stop = Math.min(Math.floor(at * (BEAM_STOPS.length - 1)), BEAM_STOPS.length - 2)
+  const mix = Math.round((at * (BEAM_STOPS.length - 1) - stop) * 100)
+  const strength = Math.round(Math.sin((at * 0.84 + 0.08) * Math.PI) * 100)
+  return `color-mix(in oklab, color-mix(in oklab, ${BEAM_STOPS[stop + 1]} ${mix}%, ${BEAM_STOPS[stop]}) ${strength}%, transparent)`
+})
 
-/** A rainbow glow on the border: one lap every so often, or, while thinking, lap after lap without a rest. */
+/** A soft gradient that glides along the border: one lap every so often, or, while thinking, lap after lap without a rest. */
 function BorderBeam({ thinking }: { thinking: boolean }) {
   return ['beam beam-glow', 'beam beam-line'].map(className => (
     <span key={className} className={cn(className, thinking && 'beam-thinking')} aria-hidden="true">
@@ -301,7 +307,7 @@ export function AssistantWidget() {
           ref={panel}
           tabIndex={-1}
           className={cn(
-            'absolute flex h-[min(720px,calc(100dvh-2.5rem))] w-[min(480px,calc(100vw-1.5rem))] origin-bottom flex-col overflow-hidden rounded-[20px] border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-strong)] text-[color:var(--app-text)] shadow-2xl outline-none transition-[scale,translate] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-[#111114]',
+            'absolute flex h-[min(720px,calc(100dvh-2.5rem))] w-[min(480px,calc(100vw-1.5rem))] origin-bottom flex-col overflow-hidden rounded-[20px] border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-strong)] text-[color:var(--app-text)] shadow-2xl outline-none transition-[scale,translate] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
             assistantFrame,
             !open && 'translate-y-4 scale-[0.98]',
           )}
@@ -402,7 +408,7 @@ export function AssistantWidget() {
                   aria-label="Message"
                   className="field-sizing-content max-h-32 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-5 outline-none placeholder:text-[color:var(--app-nav-text)]"
                 />
-                <button type="submit" disabled={Boolean(busy) || (!input.trim() && !sheet)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-zinc-900 text-white transition-colors hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 disabled:!bg-[color:var(--app-surface-hover)] disabled:!text-[color:var(--app-nav-text)]" aria-label="Send">
+                <button type="submit" disabled={Boolean(busy) || (!input.trim() && !sheet)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)] transition-colors hover:bg-[color:var(--app-accent-strong)] disabled:!bg-[color:var(--app-surface-hover)] disabled:!text-[color:var(--app-nav-text)]" aria-label="Send">
                   <ArrowUp className="h-4 w-4" strokeWidth={2.25} />
                 </button>
               </div>
@@ -459,7 +465,7 @@ export function AssistantWidget() {
           <button
             type="submit"
             disabled={Boolean(busy) || !input.trim()}
-            className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-zinc-900 text-white transition-colors hover:bg-zinc-700 disabled:!bg-[color:var(--app-surface-muted)] disabled:!text-[color:var(--app-nav-text)] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+            className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)] transition-colors hover:bg-[color:var(--app-accent-strong)] disabled:!bg-[color:var(--app-surface-muted)] disabled:!text-[color:var(--app-nav-text)]"
             aria-label="Send"
           >
             <ArrowUp className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
@@ -474,7 +480,7 @@ export function AssistantWidget() {
           aria-label="Open ProdSync assistant"
           title="Open ProdSync assistant"
           className={cn(
-            'md:hidden fixed right-0 bottom-6 z-40 flex items-center gap-1 rounded-l-full border border-r-0 border-zinc-200/80 bg-white/90 py-1.5 pl-2 pr-1.5 shadow-md backdrop-blur-md transition-colors hover:border-brand-500/40 dark:border-white/[0.12] dark:bg-zinc-900/90',
+            'md:hidden fixed right-0 bottom-6 z-40 flex items-center gap-1 rounded-l-full border border-r-0 border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] py-1.5 pl-2 pr-1.5 shadow-md transition-colors hover:border-[color:var(--app-border-strong)]',
             isModalOpen && 'pointer-events-none',
           )}
         >
