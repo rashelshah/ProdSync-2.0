@@ -8,6 +8,7 @@ import { MAP_CONFIG } from '@/config/map.config'
 import { EmptyState } from '@/components/system/SystemStates'
 import { cn } from '@/utils'
 import type { LocationType } from '../types'
+import { LocationTilePreview } from './LocationTilePreview'
 
 interface LocationPreviewMapProps {
   latitude: number | null | undefined
@@ -225,7 +226,7 @@ export function LocationCardThumbnail({
 }) {
   const { theme } = useTheme()
   const [imgFailed, setImgFailed] = useState(false)
-  const [staticMapFailed, setStaticMapFailed] = useState(false)
+  const [tilePreviewFailed, setTilePreviewFailed] = useState(false)
 
   const hasCover = Boolean(coverPhotoUrl && coverPhotoUrl.trim() && !imgFailed)
   const hasCoords =
@@ -233,13 +234,6 @@ export function LocationCardThumbnail({
     typeof longitude === 'number' &&
     Number.isFinite(latitude) &&
     Number.isFinite(longitude)
-
-  const mapboxStyle = theme === 'dark' ? 'dark-v11' : 'light-v11'
-  const pinColor = theme === 'dark' ? 'ff6b00' : 'd9580a'
-  const staticMapUrl =
-    hasCoords && MAP_CONFIG.publicToken
-      ? `https://api.mapbox.com/styles/v1/mapbox/${mapboxStyle}/static/pin-s+${pinColor}(${longitude},${latitude})/${longitude},${latitude},13.5,0/480x300@2x?access_token=${encodeURIComponent(MAP_CONFIG.publicToken)}`
-      : null
 
   if (hasCover) {
     return (
@@ -253,14 +247,14 @@ export function LocationCardThumbnail({
     )
   }
 
-  if (staticMapUrl && !staticMapFailed) {
+  if (hasCoords && !tilePreviewFailed) {
     return (
-      <img
-        src={staticMapUrl}
-        alt={`${name} map preview`}
-        loading="lazy"
-        onError={() => setStaticMapFailed(true)}
-        className="h-full w-full object-cover"
+      <LocationTilePreview
+        lat={latitude!}
+        lng={longitude!}
+        theme={theme}
+        name={name}
+        onAllTilesFailed={() => setTilePreviewFailed(true)}
       />
     )
   }

@@ -3,10 +3,10 @@ import {
   getMapboxBudgetState,
   getMapProvider,
   hasMapboxToken,
-  incrementMapboxUsage,
   mapboxBudgetSnapshot,
 } from '../../services/location.service'
-import { getMapboxToken, safeMapboxCall, type MapProviderRole } from '../../services/mapboxUsageService'
+import { getMapboxToken, getMapboxUsageState, safeMapboxCall, type MapProviderRole } from '../../services/mapboxUsageService'
+import { checkAndConsumeQuota } from '../../services/mapQuotaService'
 import { env } from '../../utils/env'
 
 export type DirectionsProvider = 'mapbox' | 'straight_line'
@@ -67,6 +67,11 @@ function distanceKm(from: DirectionsPoint, to: DirectionsPoint) {
 }
 
 async function fetchMapboxDirections(from: DirectionsPoint, to: DirectionsPoint) {
+  const quota = await checkAndConsumeQuota('mapbox_directions', 1)
+  if (!quota.allowed) {
+    throw new Error('Mapbox directions monthly 45K safe quota reached; switching to straight-line fallback.')
+  }
+
   const token = getMapboxToken()
   const params = new URLSearchParams({
     geometries: 'geojson',
@@ -108,7 +113,6 @@ async function fetchMapboxDirections(from: DirectionsPoint, to: DirectionsPoint)
       throw new Error('Directions provider returned no usable route.')
     }
 
-    await incrementMapboxUsage()
     return {
       coordinates: routeCoordinates,
       distanceKm: typeof route?.distance === 'number' ? Number((route.distance / 1000).toFixed(2)) : null,
@@ -133,7 +137,7 @@ export async function getSecureMapRuntimeConfig(userRole: MapProviderRole) {
 }
 
 export async function getSecureDirections(from: DirectionsPoint, to: DirectionsPoint, userRole: MapProviderRole): Promise<DirectionsResult> {
-  const budget = await getMapboxBudgetState()
+  const budget = await getMapboxUsageState('mapbox_directions')
   const provider = getMapProvider(userRole, budget)
   const canUseMapbox = provider === 'mapbox' && hasMapboxToken()
   const selectedProvider: DirectionsProvider = canUseMapbox ? 'mapbox' : 'straight_line'

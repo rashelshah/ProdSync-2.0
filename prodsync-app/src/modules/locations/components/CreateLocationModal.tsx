@@ -94,13 +94,13 @@ export function CreateLocationModal({
   const [gpsMessage, setGpsMessage] = useState('')
   const [linkOrSearchInput, setLinkOrSearchInput] = useState('')
   const [searchResults, setSearchResults] = useState<LocationSearchSuggestion[]>([])
+  const [searchProvider, setSearchProvider] = useState<'osm' | 'mapbox_fallback' | null>(null)
   const [isResolving, setIsResolving] = useState(false)
   const [resolvedHint, setResolvedHint] = useState<LocationResolutionRecord | null>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
 
   const searchAbortRef = useRef<AbortController | null>(null)
   const resolveAbortRef = useRef<AbortController | null>(null)
-  const searchTimerRef = useRef<number | null>(null)
 
   const isEditing = Boolean(editingLocation)
 
@@ -176,30 +176,32 @@ export function CreateLocationModal({
   }
 
   const handleSearchChange = (query: string) => {
+    // Nominatim Usage Policy: explicit Search/Enter only — never fire autocomplete on keystrokes
     setLinkOrSearchInput(query)
-    if (searchTimerRef.current) {
-      window.clearTimeout(searchTimerRef.current)
-    }
-
-    const trimmed = query.trim()
-    if (trimmed.length < 3 || /^https?:\/\//i.test(trimmed)) {
+    if (!query.trim()) {
       setSearchResults([])
-      return
+      setSearchProvider(null)
     }
+  }
 
-    searchTimerRef.current = window.setTimeout(async () => {
-      searchAbortRef.current?.abort()
-      const ctrl = new AbortController()
-      searchAbortRef.current = ctrl
-      try {
-        const results = await locationsService.searchLocationSuggestions(projectId, trimmed, ctrl.signal)
-        if (!ctrl.signal.aborted) {
-          setSearchResults(results)
-        }
-      } catch {
-        // Silent cancel or network fallback
+  const tryParseLocalCoordsOrUrl = (raw: string): { latitude: number; longitude: number } | null => {
+    const direct = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/)
+    if (direct) {
+      const lat = Number(direct[1])
+      const lng = Number(direct[2])
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+        return { latitude: Number(lat.toFixed(5)), longitude: Number(lng.toFixed(5)) }
       }
-    }, 300)
+    }
+    const gmapsAt = raw.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/)
+    if (gmapsAt) {
+      const lat = Number(gmapsAt[1])
+      const lng = Number(gmapsAt[2])
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+        return { latitude: Number(lat.toFixed(5)), longitude: Number(lng.toFixed(5)) }
+      }
+    }
+    return null
   }
 
   const handleResolveLinkOrCoords = async () => {
@@ -209,24 +211,78 @@ export function CreateLocationModal({
       return
     }
 
-    resolveAbortRef.current?.abort()
-    const ctrl = new AbortController()
-    resolveAbortRef.current = ctrl
-    setIsResolving(true)
-    try {
-      const resolved = await locationsService.resolveLocationInput(projectId, trimmed, ctrl.signal)
-      setResolvedHint(resolved)
+    const localCoords = tryParseLocalCoordsOrUrl(trimmed)
+    if (localCoords) {
       setSearchResults([])
+      setSearchProvider('osm')
       setDraft((prev) => ({
         ...prev,
-        address: resolved.address || prev.address,
-        latitude: resolved.latitude ?? prev.latitude,
-        longitude: resolved.longitude ?? prev.longitude,
+        latitude: localCoords.latitude,
+        longitude: localCoords.longitude,
+        address: prev.address.trim() || `${localCoords.latitude}, ${localCoords.longitude}`,
       }))
+      setResolvedHint({
+        projectId,
+        input: trimmed,
+        address: `${localCoords.latitude}, ${localCoords.longitude}`,
+        latitude: localCoords.latitude,
+        longitude: localCoords.longitude,
+        source: 'coordinates',
+        resolvedUrl: /^https?:\/\//i.test(trimmed) ? trimmed : null,
+      })
+      return
+    }
+
+    if (/^https?:\/\//i.test(trimmed)) {
+      resolveAbortRef.current?.abort()
+      const ctrl = new AbortController()
+      resolveAbortRef.current = ctrl
+      setIsResolving(true)
+      try {
+        const resolved = await locationsService.resolveLocationInput(projectId, trimmed, ctrl.signal)
+        setResolvedHint(resolved)
+        setSearchResults([])
+        setDraft((prev) => ({
+          ...prev,
+          address: resolved.address || prev.address,
+          latitude: resolved.latitude ?? prev.latitude,
+          longitude: resolved.longitude ?? prev.longitude,
+        }))
+      } catch (error) {
+        showError(error instanceof Error ? error.message : 'Could not resolve that location link.')
+      } finally {
+        setIsResolving(false)
+      }
+      return
+    }
+
+    if (trimmed.length < 3) {
+      showError('Enter at least 3 characters to search a location.')
+      return
+    }
+
+    searchAbortRef.current?.abort()
+    const ctrl = new AbortController()
+    searchAbortRef.current = ctrl
+    setIsResolving(true)
+    try {
+      const results = await locationsService.searchLocationSuggestions(projectId, trimmed, ctrl.signal)
+      if (!ctrl.signal.aborted) {
+        setSearchResults(results)
+        const usesMapbox = results.some((r) => r.source === 'mapbox_fallback')
+        setSearchProvider(usesMapbox ? 'mapbox_fallback' : 'osm')
+        if (results.length === 0) {
+          showError('No matching addresses found. Click the map below to drop a pin manually.')
+        }
+      }
     } catch (error) {
-      showError(error instanceof Error ? error.message : 'Could not resolve that location link.')
+      if (!ctrl.signal.aborted) {
+        showError(error instanceof Error ? error.message : 'Could not search this address. Drop a pin on the map manually.')
+      }
     } finally {
-      setIsResolving(false)
+      if (!ctrl.signal.aborted) {
+        setIsResolving(false)
+      }
     }
   }
 
@@ -455,41 +511,46 @@ export function CreateLocationModal({
                       type="button"
                       disabled={isSubmitting || isResolving}
                       onClick={() => void handleResolveLinkOrCoords()}
-                      className={cn(FORM_BTN_SECONDARY, 'px-2.5 text-xs')}
+                      className={cn(FORM_BTN_SECONDARY, 'px-3 text-xs')}
                     >
-                      {isResolving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Resolve'}
+                      {isResolving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Search'}
                     </button>
                   </div>
                 </FormField>
 
                 {searchResults.length > 0 ? (
-                  <div className="max-h-40 divide-y divide-[color:var(--app-hairline)] overflow-y-auto rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] settings-scrollbar">
-                    {searchResults.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setDraft((prev) => ({
-                            ...prev,
-                            name: prev.name.trim() ? prev.name : item.label,
-                            address: item.address,
-                            latitude: item.latitude,
-                            longitude: item.longitude,
-                          }))
-                          setLinkOrSearchInput(item.address)
-                          setSearchResults([])
-                        }}
-                        className="flex w-full items-start gap-2 px-3 py-2 text-left transition-colors hover:bg-[color:var(--app-surface-muted)]"
-                      >
-                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[color:var(--app-accent)]" />
-                        <div className="min-w-0">
-                          <p className="truncate text-[12.5px] font-medium text-[color:var(--app-text)]">
-                            {item.label}
-                          </p>
-                          <p className="truncate text-[11px] text-[color:var(--app-muted)]">{item.address}</p>
-                        </div>
-                      </button>
-                    ))}
+                  <div className="space-y-1">
+                    <div className="max-h-40 divide-y divide-[color:var(--app-hairline)] overflow-y-auto rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] settings-scrollbar">
+                      {searchResults.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setDraft((prev) => ({
+                              ...prev,
+                              name: prev.name.trim() ? prev.name : item.label,
+                              address: item.address,
+                              latitude: item.latitude,
+                              longitude: item.longitude,
+                            }))
+                            setLinkOrSearchInput(item.address)
+                            setSearchResults([])
+                          }}
+                          className="flex w-full items-start gap-2 px-3 py-2 text-left transition-colors hover:bg-[color:var(--app-surface-muted)]"
+                        >
+                          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[color:var(--app-accent)]" />
+                          <div className="min-w-0">
+                            <p className="truncate text-[12.5px] font-medium text-[color:var(--app-text)]">
+                              {item.label}
+                            </p>
+                            <p className="truncate text-[11px] text-[color:var(--app-muted)]">{item.address}</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-right text-[10.5px] text-[color:var(--app-muted)]">
+                      {searchProvider === 'mapbox_fallback' ? '© Mapbox' : '© OpenStreetMap contributors'}
+                    </p>
                   </div>
                 ) : null}
 

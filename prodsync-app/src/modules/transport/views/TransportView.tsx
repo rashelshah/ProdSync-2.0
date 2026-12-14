@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Fuel, MapPin, Navigation, Plus, Route } from 'lucide-react'
@@ -30,7 +31,11 @@ import type {
 import { transportService } from '@/services/transport.service'
 import { isProductionManagerUser, isTransportCaptain } from '@/utils/permissionGuard'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
-import { FullscreenTransportMapModal, type LeafletFocusLocation } from './TransportTrackingMap'
+import {
+  FullscreenTransportMapModal,
+  TransportTrackingMap,
+  type LeafletFocusLocation,
+} from './TransportTrackingMap'
 import {
   AddEditVehicleModal,
   EndTripModal,
@@ -68,6 +73,25 @@ export function TransportView() {
   const [tripFilters, setTripFilters] = useState<TripFilters>({})
   const [mapModeOverride, setMapModeOverride] = useState<MapProviderMode>('auto')
   const [fullscreenMapOpen, setFullscreenMapOpen] = useState(false)
+  const [focusedVehicleId, setFocusedVehicleId] = useState<string | null>(null)
+  const [fitAllSignal, setFitAllSignal] = useState(0)
+  const [inlineMapSlot, setInlineMapSlot] = useState<HTMLDivElement | null>(null)
+  const [fullscreenMapSlot, setFullscreenMapSlot] = useState<HTMLDivElement | null>(null)
+  const [mapHostEl] = useState<HTMLDivElement | null>(() => {
+    if (typeof document === 'undefined') return null
+    const el = document.createElement('div')
+    el.className = 'h-full w-full'
+    return el
+  })
+
+  useLayoutEffect(() => {
+    if (!mapHostEl) return
+    const target = fullscreenMapOpen ? fullscreenMapSlot : inlineMapSlot
+    if (target && mapHostEl.parentElement !== target) {
+      target.appendChild(mapHostEl)
+      window.dispatchEvent(new Event('resize'))
+    }
+  }, [fullscreenMapOpen, fullscreenMapSlot, inlineMapSlot, mapHostEl])
 
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false)
   const [vehicleEditTarget, setVehicleEditTarget] = useState<Vehicle | null>(null)
@@ -441,6 +465,7 @@ export function TransportView() {
           >
             {activeTab === 'live' ? (
               <LiveMapAndFleetTab
+                projectId={activeProjectId ?? undefined}
                 vehicles={vehicles}
                 liveLocations={liveLocations}
                 liveMeta={liveMeta}
@@ -448,6 +473,13 @@ export function TransportView() {
                 activeTrips={activeTrips}
                 leafletFocusLocation={leafletFocusLocation}
                 mapModeOverride={mapModeOverride}
+                focusedVehicleId={focusedVehicleId}
+                onFocusVehicle={setFocusedVehicleId}
+                onFitAll={() => {
+                  setFocusedVehicleId(null)
+                  setFitAllSignal((c) => c + 1)
+                }}
+                onAttachMapSlot={setInlineMapSlot}
                 onChangeMapMode={setMapModeOverride}
                 onExpandMap={() => setFullscreenMapOpen(true)}
                 onStartTrip={(v) => {
@@ -530,16 +562,45 @@ export function TransportView() {
 
       <TaperedDivider className="mt-4" />
 
+      {/* Single persistent live map instance shared between inline view and Expand Map */}
+      {mapHostEl && (activeTab === 'live' || fullscreenMapOpen)
+        ? createPortal(
+            <TransportTrackingMap
+              projectId={activeProjectId ?? undefined}
+              liveLocations={liveLocations}
+              liveMeta={liveMeta}
+              loading={trackingLoading}
+              hasActiveTrips={activeTrips.length > 0}
+              leafletFocusLocation={leafletFocusLocation}
+              mapModeOverride={mapModeOverride}
+              isMapVisible={activeTab === 'live' || fullscreenMapOpen}
+              focusedVehicleId={focusedVehicleId}
+              fitAllSignal={fitAllSignal}
+              heightClassName="h-full"
+              onSelectVehicle={(id) => setFocusedVehicleId(id)}
+            />,
+            mapHostEl,
+          )
+        : null}
+
       {/* Fullscreen Map Modal */}
       <FullscreenTransportMapModal
         open={fullscreenMapOpen}
         onClose={() => setFullscreenMapOpen(false)}
+        projectId={activeProjectId ?? undefined}
         liveLocations={liveLocations}
         liveMeta={liveMeta}
         loading={trackingLoading}
         hasActiveTrips={activeTrips.length > 0}
         leafletFocusLocation={leafletFocusLocation}
         mapModeOverride={mapModeOverride}
+        focusedVehicleId={focusedVehicleId}
+        onFocusVehicle={setFocusedVehicleId}
+        onFitAll={() => {
+          setFocusedVehicleId(null)
+          setFitAllSignal((c) => c + 1)
+        }}
+        onAttachMapSlot={setFullscreenMapSlot}
       />
 
       {/* Portalized Fleet & Trip Modals */}

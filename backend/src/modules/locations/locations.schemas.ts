@@ -185,7 +185,7 @@ export const upsertLocationAmenitySchema = z.object({
   longitude: optionalNumber(-180, 180),
   mapLink: nullableText(500),
   pinnedToCallSheet: optionalBoolean().optional(),
-  source: z.enum(['manual', 'mapbox']).default('manual'),
+  source: z.enum(['manual', 'osm_overpass', 'osm', 'mapbox']).default('manual'),
 })
 
 export const updateLocationAmenitySchema = z.object({

@@ -33,7 +33,6 @@ import type {
   CreateLocationPermissionInput,
   CreateLocationTimelineInput,
   LocationRecord,
-  NearbyHotelSuggestion,
   PaginatedLocationDocuments,
   PaginatedLocationMedia,
   UpdateLocationInput,
@@ -129,41 +128,20 @@ export function LocationsView() {
 
   const selectedLocation = detailQuery.data?.location ?? null
 
-  const nearbyAmenitiesQuery = useQuery({
-    queryKey: [
-      'location-nearby-amenities',
-      activeProjectId,
-      selectedLocationId,
-      selectedLocation?.latitude,
-      selectedLocation?.longitude,
-    ],
-    queryFn: () =>
-      locationsService.getNearbyAmenities(activeProjectId!, {
-        latitude: selectedLocation?.latitude ?? undefined,
-        longitude: selectedLocation?.longitude ?? undefined,
-      }),
-    enabled: Boolean(
-      activeProjectId &&
-        selectedLocationId &&
-        activeTab === 'amenities' &&
-        selectedLocation?.latitude != null &&
-        selectedLocation?.longitude != null,
-    ),
-    staleTime: 5 * 60 * 1000,
-  })
+  const [nearbyForceRefresh, setNearbyForceRefresh] = useState(false)
 
-  const nearbyHotelsQuery = useQuery<NearbyHotelSuggestion[]>({
+  const nearbyOverpassQuery = useQuery({
     queryKey: [
-      'location-nearby-hotels',
+      'location-nearby-overpass',
       activeProjectId,
       selectedLocationId,
       selectedLocation?.latitude,
       selectedLocation?.longitude,
+      nearbyForceRefresh,
     ],
     queryFn: () =>
-      locationsService.getNearbyHotels(activeProjectId!, {
-        latitude: selectedLocation?.latitude ?? undefined,
-        longitude: selectedLocation?.longitude ?? undefined,
+      locationsService.getLocationNearbyOverpassAmenities(activeProjectId!, selectedLocationId!, {
+        refresh: nearbyForceRefresh,
       }),
     enabled: Boolean(
       activeProjectId &&
@@ -172,7 +150,7 @@ export function LocationsView() {
         selectedLocation?.latitude != null &&
         selectedLocation?.longitude != null,
     ),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 60 * 1000,
   })
 
   const invalidateLocationData = async (locationId?: string | null) => {
@@ -663,10 +641,12 @@ export function LocationsView() {
                   projectId={activeProjectId}
                   location={selectedLocation}
                   savedAmenities={detailQuery.data.amenities}
-                  nearbySuggestions={nearbyAmenitiesQuery.data ?? []}
-                  nearbyHotels={nearbyHotelsQuery.data ?? []}
-                  isDiscovering={nearbyAmenitiesQuery.isFetching || nearbyHotelsQuery.isFetching}
+                  nearbySuggestions={nearbyOverpassQuery.data?.amenities ?? []}
+                  nearbyHotels={nearbyOverpassQuery.data?.hotels ?? []}
+                  isDiscovering={nearbyOverpassQuery.isFetching}
                   canManage={canManage}
+                  attribution={nearbyOverpassQuery.data?.attribution}
+                  notice={nearbyOverpassQuery.data?.notice}
                   isSavingAmenity={
                     upsertAmenityMutation.isPending || togglePinAmenityMutation.isPending
                   }
@@ -676,8 +656,11 @@ export function LocationsView() {
                   }
                   onDeleteAmenity={(amenityId) => deleteAmenityMutation.mutateAsync(amenityId)}
                   onRefreshNearby={() => {
-                    void nearbyAmenitiesQuery.refetch()
-                    void nearbyHotelsQuery.refetch()
+                    if (!nearbyForceRefresh) {
+                      setNearbyForceRefresh(true)
+                    } else {
+                      void nearbyOverpassQuery.refetch()
+                    }
                   }}
                 />
               )}

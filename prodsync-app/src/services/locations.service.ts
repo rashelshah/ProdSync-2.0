@@ -1,5 +1,4 @@
 import { apiFetch, apiOrigin, readApiJson } from '@/lib/api'
-import { MAP_CONFIG } from '@/config/map.config'
 import type { LocationPoint } from '@/modules/transport/types'
 import type {
   CreateLocationCommentInput,
@@ -61,39 +60,28 @@ function toAbsoluteApiUrl(url: string | null | undefined) {
   return new URL(url, apiOrigin()).toString()
 }
 
-type SearchResponseItem = {
-  name?: string
-  lat?: number | null
-  lng?: number | null
-}
-
-type MapboxSearchBoxFeature = {
-  id?: string
-  geometry?: {
-    coordinates?: [number, number]
-  }
-  properties?: {
-    name?: string
-    name_preferred?: string
-    full_address?: string
-    place_formatted?: string
-    address?: string
-    poi_category_ids?: string[]
-    feature_type?: string
-    phone?: string
-    phone_number?: string
-    metadata?: Record<string, unknown>
-  }
-}
-
 const locationSearchCache = new Map<string, LocationSearchSuggestion[]>()
 const reverseGeocodeCache = new Map<string, string>()
-const nearbyAmenitiesCache = new Map<string, NearbyAmenitySuggestion[]>()
-const nearbyHotelCache = new Map<string, NearbyHotelSuggestion[]>()
+const nearbyOverpassCache = new Map<
+  string,
+  {
+    amenities: NearbyAmenitySuggestion[]
+    hotels: NearbyHotelSuggestion[]
+    attribution: string
+    notice?: string
+  }
+>()
 const inflightLocationSearches = new Map<string, Promise<LocationSearchSuggestion[]>>()
 const inflightReverseLookups = new Map<string, Promise<string>>()
-const inflightNearbyLookups = new Map<string, Promise<NearbyAmenitySuggestion[]>>()
-const inflightHotelLookups = new Map<string, Promise<NearbyHotelSuggestion[]>>()
+const inflightNearbyOverpass = new Map<
+  string,
+  Promise<{
+    amenities: NearbyAmenitySuggestion[]
+    hotels: NearbyHotelSuggestion[]
+    attribution: string
+    notice?: string
+  }>
+>()
 const resolvedLocationCache = new Map<string, { expiresAt: number; value: LocationResolutionRecord }>()
 const inflightLocationResolutions = new Map<string, Promise<LocationResolutionRecord>>()
 const RESOLVED_LOCATION_CACHE_TTL_MS = 20 * 60 * 1000
@@ -120,181 +108,9 @@ function getLocationSearchKey(projectId: string, query: string) {
   return `${projectId}:${query.trim().toLowerCase()}`
 }
 
-function getNearbySearchKey(projectId: string, location: LocationPoint) {
-  if (typeof location.latitude !== 'number' || typeof location.longitude !== 'number') {
-    return null
-  }
-
-  return coordinateCacheKey(projectId, location.latitude, location.longitude)
-}
-
-function getResolvedLocationCacheKey(projectId: string, input: string) {
-  const normalized = input.trim().replace(/\s+/g, ' ')
-  const coordinateMatch = normalized.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/)
-  if (coordinateMatch) {
-    const latitude = Number(coordinateMatch[1])
-    const longitude = Number(coordinateMatch[2])
-    if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
-      return `${projectId}:coords:${normalizeCoordinate(latitude)},${normalizeCoordinate(longitude)}`
-    }
-  }
-
-  return `${projectId}:text:${normalized.toLowerCase()}`
-}
-
-function getDistanceKm(from: { latitude: number; longitude: number }, to: { latitude: number; longitude: number }) {
-  const earthRadiusKm = 6_371
-  const deltaLat = (to.latitude - from.latitude) * Math.PI / 180
-  const deltaLng = (to.longitude - from.longitude) * Math.PI / 180
-  const lat1 = from.latitude * Math.PI / 180
-  const lat2 = to.latitude * Math.PI / 180
-  const a =
-    Math.sin(deltaLat / 2) * Math.sin(deltaLat / 2) +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLng / 2) * Math.sin(deltaLng / 2)
-  return 2 * earthRadiusKm * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-}
-
-function normalizeMapboxText(value: string | null | undefined, fallback: string) {
+function normalizeGeocodeText(value: string | null | undefined, fallback: string) {
   const trimmed = value?.trim()
   return trimmed || fallback
-}
-
-function parseLocationSearchPayload(payload: SearchResponseItem[] | { suggestions?: LocationSearchSuggestion[] }) {
-  if (Array.isArray(payload)) {
-    return payload
-      .filter(item => typeof item.lat === 'number' && typeof item.lng === 'number')
-      .map((item, index) => {
-        const label = normalizeMapboxText(item.name, 'Location suggestion')
-        return {
-          id: `${label}-${item.lat}-${item.lng}-${index}`,
-          label,
-          address: label,
-          latitude: Number(item.lat),
-          longitude: Number(item.lng),
-          source: 'backend' as const,
-          meta: { cacheHit: false },
-        }
-      })
-  }
-
-  return payload.suggestions ?? []
-}
-
-function buildMapboxSearchUrl(query: string, location: LocationPoint) {
-  const params = new URLSearchParams({
-    q: query,
-    limit: '5',
-    auto_complete: 'true',
-    access_token: MAP_CONFIG.publicToken,
-  })
-
-  if (typeof location.longitude === 'number' && typeof location.latitude === 'number') {
-    params.set('proximity', `${location.longitude},${location.latitude}`)
-  }
-
-  return `https://api.mapbox.com/search/searchbox/v1/forward?${params.toString()}`
-}
-
-function parseMapboxSearchFeature(feature: MapboxSearchBoxFeature) {
-  const coordinates = feature.geometry?.coordinates
-  if (!coordinates || typeof coordinates[0] !== 'number' || typeof coordinates[1] !== 'number') {
-    return null
-  }
-
-  const properties = feature.properties ?? {}
-  const label = normalizeMapboxText(
-    properties.name_preferred ?? properties.name ?? properties.full_address ?? properties.place_formatted ?? properties.address,
-    'Nearby place',
-  )
-
-  return {
-    id: String(feature.id ?? `${label}-${coordinates[1]}-${coordinates[0]}`),
-    label,
-    address: normalizeMapboxText(
-      properties.full_address ?? properties.place_formatted ?? properties.address ?? label,
-      label,
-    ),
-    latitude: coordinates[1],
-    longitude: coordinates[0],
-    source: 'mapbox' as const,
-    meta: {
-      featureType: properties.feature_type,
-      poiCategories: properties.poi_category_ids,
-    },
-  }
-}
-
-async function fetchMapboxNearbySuggestions(query: string, location: LocationPoint, signal?: AbortSignal) {
-  if (!MAP_CONFIG.publicToken) {
-    return [] as LocationSearchSuggestion[]
-  }
-
-  const response = await fetch(buildMapboxSearchUrl(query, location), { signal })
-  if (!response.ok) {
-    throw new Error(`Mapbox search failed with status ${response.status}`)
-  }
-
-  const payload = await response.json() as { features?: MapboxSearchBoxFeature[] }
-  return (payload.features ?? [])
-    .map(parseMapboxSearchFeature)
-    .filter((item): item is NonNullable<ReturnType<typeof parseMapboxSearchFeature>> => Boolean(item))
-}
-
-function detectAmenityLabel(amenityType: NearbyAmenitySuggestion['amenityType']) {
-  switch (amenityType) {
-    case 'hospital':
-      return 'hospital'
-    case 'police_station':
-      return 'police station'
-    case 'petrol_bunk':
-      return 'petrol pump'
-    default:
-      return 'nearby place'
-  }
-}
-
-function detectHotelLabel() {
-  return 'hotel'
-}
-
-function toAmenitySuggestion(
-  amenityType: NearbyAmenitySuggestion['amenityType'],
-  item: LocationSearchSuggestion,
-  origin: LocationPoint & { latitude: number; longitude: number },
-) {
-  const distanceKm = getDistanceKm(origin, { latitude: item.latitude, longitude: item.longitude })
-  return {
-    id: `${amenityType}:${item.id}`,
-    amenityType,
-    name: item.label,
-    address: item.address,
-    phoneNumber: null,
-    distanceKm: Number(distanceKm.toFixed(2)),
-    latitude: item.latitude,
-    longitude: item.longitude,
-    mapLink: `https://www.google.com/maps?q=${encodeURIComponent(`${item.latitude},${item.longitude}`)}`,
-    source: 'mapbox' as const,
-    metadata: item.meta,
-  }
-}
-
-function toHotelSuggestion(
-  item: LocationSearchSuggestion,
-  origin: LocationPoint & { latitude: number; longitude: number },
-): NearbyHotelSuggestion {
-  const distanceKm = getDistanceKm(origin, { latitude: item.latitude, longitude: item.longitude })
-  return {
-    id: `hotel:${item.id}`,
-    name: item.label,
-    address: item.address,
-    phoneNumber: null,
-    distanceKm: Number(distanceKm.toFixed(2)),
-    latitude: item.latitude,
-    longitude: item.longitude,
-    mapLink: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${item.latitude},${item.longitude}`)}`,
-    source: 'mapbox',
-    metadata: item.meta,
-  }
 }
 
 function normalizeLocationRecord(record: LocationRecord): LocationRecord {
@@ -496,11 +312,16 @@ export const locationsService = {
     await readApiJson<{ ok: boolean }>(response)
   },
 
-  clearNearbyCaches(projectId: string, location: LocationPoint) {
-    const key = getNearbySearchKey(projectId, location)
-    if (key) {
-      nearbyAmenitiesCache.delete(key)
-      nearbyHotelCache.delete(key)
+  clearNearbyCaches(projectId: string, location?: LocationPoint & { id?: string }) {
+    if (location?.id) {
+      nearbyOverpassCache.delete(`${projectId}:${location.id}`)
+      return
+    }
+    const prefix = `${projectId}:`
+    for (const key of nearbyOverpassCache.keys()) {
+      if (key.startsWith(prefix)) {
+        nearbyOverpassCache.delete(key)
+      }
     }
   },
 
@@ -583,10 +404,37 @@ export const locationsService = {
     }
 
     const request = (async () => {
-      const response = await apiFetch(`/location/search?projectId=${encodeURIComponent(projectId)}&q=${encodeURIComponent(trimmedQuery)}`, { signal })
-      const payload = await readApiJson<SearchResponseItem[] | { suggestions?: LocationSearchSuggestion[] }>(response)
-      const results = parseLocationSearchPayload(payload)
-      locationSearchCache.set(cacheKey, results)
+      const response = await apiFetch('/locations/geocode', {
+        method: 'POST',
+        body: JSON.stringify({ projectId, query: trimmedQuery }),
+        signal,
+      })
+      const payload = await readApiJson<{
+        suggestions?: Array<{
+          id: string
+          label: string
+          address: string
+          latitude: number
+          longitude: number
+          source?: 'osm' | 'mapbox_fallback'
+        }>
+        provider?: 'osm' | 'mapbox_fallback'
+      }>(response)
+      const results: LocationSearchSuggestion[] = (payload.suggestions ?? [])
+        .filter(item => typeof item.latitude === 'number' && typeof item.longitude === 'number')
+        .map((item, idx) => ({
+          id: item.id || `geo-${idx}`,
+          label: normalizeGeocodeText(item.label, 'Location suggestion'),
+          address: normalizeGeocodeText(item.address, item.label),
+          latitude: Number(item.latitude),
+          longitude: Number(item.longitude),
+          source: item.source === 'mapbox_fallback' ? ('mapbox_fallback' as const) : ('osm' as const),
+        }))
+
+      // Never permanently cache unconfirmed Mapbox fallback responses client-side
+      if (payload.provider !== 'mapbox_fallback' && results.some(r => r.source !== 'mapbox_fallback')) {
+        locationSearchCache.set(cacheKey, results)
+      }
       return results
     })().finally(() => {
       inflightLocationSearches.delete(cacheKey)
@@ -613,15 +461,16 @@ export const locationsService = {
     }
 
     const request = (async () => {
-      const params = new URLSearchParams({
-        projectId,
-        lat: String(latitude),
-        lng: String(longitude),
+      const response = await apiFetch('/locations/reverse-geocode', {
+        method: 'POST',
+        body: JSON.stringify({ projectId, latitude, longitude }),
+        signal,
       })
-      const response = await apiFetch(`/location/reverse?${params.toString()}`, { signal })
-      const payload = await readApiJson<{ address?: string; name?: string }>(response)
-      const address = normalizeMapboxText(payload.name ?? payload.address, `${normalizeCoordinate(latitude)}, ${normalizeCoordinate(longitude)}`)
-      reverseGeocodeCache.set(cacheKey, address)
+      const payload = await readApiJson<{ address?: string; name?: string; provider?: string }>(response)
+      const address = normalizeGeocodeText(payload.address ?? payload.name, `${normalizeCoordinate(latitude)}, ${normalizeCoordinate(longitude)}`)
+      if (payload.provider !== 'mapbox_fallback') {
+        reverseGeocodeCache.set(cacheKey, address)
+      }
       return address
     })().finally(() => {
       inflightReverseLookups.delete(cacheKey)
@@ -631,112 +480,86 @@ export const locationsService = {
     return request
   },
 
-  async getNearbyAmenities(projectId: string, location: LocationPoint, signal?: AbortSignal): Promise<NearbyAmenitySuggestion[]> {
-    const cacheKey = getNearbySearchKey(projectId, location)
-    if (!cacheKey) {
-      return []
+  async getLocationNearbyOverpassAmenities(
+    projectId: string,
+    locationId: string,
+    options?: { refresh?: boolean; signal?: AbortSignal },
+  ): Promise<{
+    amenities: NearbyAmenitySuggestion[]
+    hotels: NearbyHotelSuggestion[]
+    attribution: string
+    notice?: string
+  }> {
+    const cacheKey = `${projectId}:${locationId}`
+    if (!options?.refresh) {
+      const cached = nearbyOverpassCache.get(cacheKey)
+      if (cached) return cached
     }
 
-    const cached = nearbyAmenitiesCache.get(cacheKey)
-    if (cached) {
-      return cached
-    }
-
-    const inflight = inflightNearbyLookups.get(cacheKey)
-    if (inflight) {
-      return inflight
-    }
+    const inflight = !options?.refresh ? inflightNearbyOverpass.get(cacheKey) : undefined
+    if (inflight) return inflight
 
     const request = (async () => {
-      const origin = {
-        latitude: location.latitude as number,
-        longitude: location.longitude as number,
-      }
-
-      const amenityQueries: Array<{ amenityType: NearbyAmenitySuggestion['amenityType']; query: string }> = [
-        { amenityType: 'hospital', query: detectAmenityLabel('hospital') },
-        { amenityType: 'police_station', query: detectAmenityLabel('police_station') },
-        { amenityType: 'petrol_bunk', query: detectAmenityLabel('petrol_bunk') },
-      ]
-
-      const queryResults = await Promise.allSettled(
-        amenityQueries.map(async ({ amenityType, query }) => {
-          const results = await fetchMapboxNearbySuggestions(query, origin, signal)
-          return results
-            .map(item => toAmenitySuggestion(amenityType, item, origin))
-            .filter(item => item.distanceKm <= 5)
-            .slice(0, 5)
-        }),
+      const refreshParam = options?.refresh ? '&refresh=true' : ''
+      const response = await apiFetch(
+        `/locations/${encodeURIComponent(locationId)}/nearby-amenities?${withProjectId(projectId)}${refreshParam}`,
+        { signal: options?.signal },
       )
+      const payload = await readApiJson<{
+        amenities?: NearbyAmenitySuggestion[]
+        hotels?: Array<{
+          id: string
+          name: string
+          address: string
+          phoneNumber: string | null
+          distanceKm: number
+          latitude: number | null
+          longitude: number | null
+          mapLink: string | null
+          source?: 'osm_overpass' | 'osm' | 'manual'
+        }>
+        attribution?: string
+        notice?: string
+      }>(response)
 
-      const amenityResults: NearbyAmenitySuggestion[] = []
-      queryResults.forEach((result, index) => {
-        if (result.status === 'fulfilled') {
-          amenityResults.push(...result.value)
-          return
-        }
-
-        const amenityType = amenityQueries[index]?.amenityType
-        if (amenityType) {
-          console.warn('[locations][amenities] mapbox lookup failed', {
-            projectId,
-            amenityType,
-            error: result.reason instanceof Error ? result.reason.message : result.reason,
-          })
-        }
-      })
-
-      const unique = Array.from(
-        new Map(amenityResults.map(item => [item.id, item])).values(),
-      ).sort((left, right) => left.distanceKm - right.distanceKm)
-
-      nearbyAmenitiesCache.set(cacheKey, unique)
-      return unique
+      const result = {
+        amenities: (payload.amenities ?? []).map(item => ({
+          ...item,
+          source: item.source ?? ('osm_overpass' as const),
+        })),
+        hotels: (payload.hotels ?? []).map(item => ({
+          ...item,
+          source: item.source ?? ('osm_overpass' as const),
+        })),
+        attribution: payload.attribution ?? 'Data © OpenStreetMap contributors',
+        notice: payload.notice,
+      }
+      nearbyOverpassCache.set(cacheKey, result)
+      return result
     })().finally(() => {
-      inflightNearbyLookups.delete(cacheKey)
+      inflightNearbyOverpass.delete(cacheKey)
     })
 
-    inflightNearbyLookups.set(cacheKey, request)
+    if (!options?.refresh) {
+      inflightNearbyOverpass.set(cacheKey, request)
+    }
     return request
   },
 
-  async getNearbyHotels(projectId: string, location: LocationPoint, signal?: AbortSignal): Promise<NearbyHotelSuggestion[]> {
-    const cacheKey = getNearbySearchKey(projectId, location)
-    if (!cacheKey) {
-      return []
+  async getNearbyAmenities(projectId: string, location: LocationPoint & { id?: string }, signal?: AbortSignal): Promise<NearbyAmenitySuggestion[]> {
+    if (location.id) {
+      const res = await this.getLocationNearbyOverpassAmenities(projectId, location.id, { signal })
+      return res.amenities
     }
+    return []
+  },
 
-    const cached = nearbyHotelCache.get(cacheKey)
-    if (cached) {
-      return cached
+  async getNearbyHotels(projectId: string, location: LocationPoint & { id?: string }, signal?: AbortSignal): Promise<NearbyHotelSuggestion[]> {
+    if (location.id) {
+      const res = await this.getLocationNearbyOverpassAmenities(projectId, location.id, { signal })
+      return res.hotels
     }
-
-    const inflight = inflightHotelLookups.get(cacheKey)
-    if (inflight) {
-      return inflight
-    }
-
-    const request = (async () => {
-      const origin = {
-        latitude: location.latitude as number,
-        longitude: location.longitude as number,
-      }
-
-      const results = await fetchMapboxNearbySuggestions(detectHotelLabel(), origin, signal)
-      const hotels = results
-        .map(item => toHotelSuggestion(item, origin))
-        .filter(item => item.distanceKm <= 8)
-        .slice(0, 6)
-
-      nearbyHotelCache.set(cacheKey, hotels)
-      return hotels
-    })().finally(() => {
-      inflightHotelLookups.delete(cacheKey)
-    })
-
-    inflightHotelLookups.set(cacheKey, request)
-
-    return request
+    return []
   },
 
   async resolveLocationInput(projectId: string, input: string, signal?: AbortSignal): Promise<LocationResolutionRecord> {
@@ -745,7 +568,7 @@ export const locationsService = {
       throw new Error('Paste a location link, coordinates, or an address.')
     }
 
-    const cacheKey = getResolvedLocationCacheKey(projectId, trimmed)
+    const cacheKey = `${projectId}:resolve:${trimmed.toLowerCase()}`
     const cached = resolvedLocationCache.get(cacheKey)
     if (cached && cached.expiresAt > Date.now()) {
       return cached.value

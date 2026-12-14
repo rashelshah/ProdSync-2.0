@@ -39,7 +39,23 @@ export const env = {
   mapboxStaticStyleOwner: runtimeProcess.env.MAPBOX_STATIC_STYLE_OWNER ?? 'mapbox',
   mapboxStaticStyleId: runtimeProcess.env.MAPBOX_STATIC_STYLE_ID ?? 'streets-v12',
   mapboxDailyLimit: Math.max(1, Number(runtimeProcess.env.MAPBOX_DAILY_LIMIT ?? 1500)),
-  mapboxMonthlyLimit: Math.max(1, Number(runtimeProcess.env.MAPBOX_MONTHLY_LIMIT ?? 30000)),
+  mapboxMonthlyLimit: Math.min(50_000, Math.max(1, Number(runtimeProcess.env.MAPBOX_MONTHLY_LIMIT ?? 50_000))),
+  mapboxSafeLimit: Math.min(
+    50_000,
+    Math.max(
+      1,
+      Number(
+        runtimeProcess.env.MAPBOX_SAFE_LIMIT ??
+          Math.floor(
+            Math.min(50_000, Number(runtimeProcess.env.MAPBOX_MONTHLY_LIMIT ?? 50_000)) *
+              Math.min(1, Math.max(0.1, Number(runtimeProcess.env.MAPBOX_SAFE_LIMIT_PCT ?? 0.9))),
+          ),
+      ),
+    ),
+  ),
+  osmUserAgent: runtimeProcess.env.OSM_USER_AGENT ?? 'ProdSync/1.0 (+https://prodsync.app; contact: support@prodsync.app)',
+  osmGeocoderBaseUrl: (runtimeProcess.env.OSM_GEOCODER_BASE_URL ?? 'https://nominatim.openstreetmap.org').replace(/\/+$/, ''),
+  overpassApiUrl: runtimeProcess.env.OVERPASS_API_URL ?? 'https://overpass-api.de/api/interpreter',
   transportTrackingIntervalMs: Math.max(5_000, Number(runtimeProcess.env.TRANSPORT_TRACKING_INTERVAL_MS ?? 10_000)),
   transportTrackingMinDistanceMeters: Math.max(10, Number(runtimeProcess.env.TRANSPORT_TRACKING_MIN_DISTANCE_METERS ?? 20)),
 }
