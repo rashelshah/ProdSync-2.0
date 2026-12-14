@@ -2,6 +2,7 @@ import type { Content, FunctionCall, FunctionDeclaration, GoogleGenAI as GoogleG
 import { Router, type Request } from 'express'
 import { z } from 'zod'
 import { authMiddleware } from '../../middleware/auth.middleware'
+import { assistantRateLimiter } from '../../middleware/rateLimit.middleware'
 import { adminClient } from '../../config/supabaseClient'
 import { getProjectAccess } from '../../services/project-access.service'
 import { asyncHandler } from '../../utils/asyncHandler'
@@ -374,6 +375,7 @@ assistantRouter.delete(
 assistantRouter.post(
   '/chat',
   authMiddleware,
+  assistantRateLimiter,
   asyncHandler(async (req, res) => {
     const payload = chatSchema.parse(req.body)
     const userId = req.authUser?.id ?? ''

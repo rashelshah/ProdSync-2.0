@@ -5,6 +5,7 @@ import { resolveBattaApprovalDecision } from '../../services/batta.service'
 import { recordBudgetHistory } from '../../services/budgetHistory.service'
 import { resolveTransportApprovalDecision } from '../../services/transportApproval.service'
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
+import { requireIdempotency } from '../../middleware/idempotency.middleware'
 import { HttpError } from '../../utils/httpError'
 import { resolveArtExpenseApprovalDecision } from '../art/art.service'
 import { requireModule } from '../../utils/projectRoles'
@@ -332,12 +333,31 @@ async function getApprovalsForProject(projectId: string) {
   return (data ?? []) as ApprovalRow[]
 }
 
+async function getProjectGuardrails(projectId: string): Promise<{ autoApproveThreshold: number; slaHours: number }> {
+  try {
+    const { data } = await adminClient
+      .from('projects')
+      .select('auto_approve_threshold, approval_sla_hours')
+      .eq('id', projectId)
+      .maybeSingle()
+    return {
+      autoApproveThreshold: Number((data as { auto_approve_threshold?: number } | null)?.auto_approve_threshold ?? 0),
+      slaHours: Number((data as { approval_sla_hours?: number } | null)?.approval_sla_hours ?? 12),
+    }
+  } catch {
+    return { autoApproveThreshold: 0, slaHours: 12 }
+  }
+}
+
 requestsRouter.get('/:projectId', authMiddleware, projectAccessMiddleware, requireModule('approvals'), async (req, res, next) => {
   try {
     const projectId = String(req.params.projectId ?? '')
     console.log('[requests][pending][list] route hit', { projectId })
 
-    const approvals = await getApprovalsForProject(projectId)
+    const [approvals, guardrails] = await Promise.all([
+      getApprovalsForProject(projectId),
+      getProjectGuardrails(projectId),
+    ])
     const pendingApprovals = approvals.filter(isPendingForProducer)
     const userIds = Array.from(
       new Set(
@@ -349,10 +369,16 @@ requestsRouter.get('/:projectId', authMiddleware, projectAccessMiddleware, requi
     )
     const userMap = await getUserMap(userIds)
 
+    const nowMs = Date.now()
     const requests = pendingApprovals.map(row => {
       const requester = userMap.get(row.requested_by)
       const requesterName = requester?.full_name ?? 'Requester'
       const metadata = asObject(row.metadata)
+      const submittedMs = new Date(row.submitted_at).getTime()
+      const hoursPending = Number.isFinite(submittedMs)
+        ? Math.max(0, Number(((nowMs - submittedMs) / 3_600_000).toFixed(1)))
+        : 0
+      const slaBreached = guardrails.slaHours > 0 && hoursPending >= guardrails.slaHours
       return {
         id: row.id,
         type: row.request_title || row.type,
@@ -367,7 +393,9 @@ requestsRouter.get('/:projectId', authMiddleware, projectAccessMiddleware, requi
         workflowStatus: approvalWorkflowStatus(row),
         stageLabel: stageLabelForPendingApproval(row),
         canAct: canActOnPendingApproval(req, row),
-        canOverride: isExecutiveProducerOrOwner(req),
+        canOverride: isExecutiveProducerOrOwner(req) || (slaBreached && canManageApprovals(req)),
+        hoursPending,
+        slaBreached,
         notes: pendingApprovalNote(row, userMap),
         description: row.request_description ?? undefined,
         sourceModule: row.source_module ?? null,
@@ -493,7 +521,7 @@ requestsRouter.get('/:projectId/kpis', authMiddleware, projectAccessMiddleware, 
   }
 })
 
-requestsRouter.post('/:projectId/:requestId/approve', authMiddleware, projectAccessMiddleware, async (req, res, next) => {
+requestsRouter.post('/:projectId/:requestId/approve', authMiddleware, projectAccessMiddleware, requireIdempotency('requests:approve'), async (req, res, next) => {
   try {
     const projectId = String(req.params.projectId ?? '')
     const requestId = String(req.params.requestId ?? '')
@@ -540,34 +568,46 @@ requestsRouter.post('/:projectId/:requestId/approve', authMiddleware, projectAcc
         throw new HttpError(409, 'This art expense is not awaiting approval.')
       }
 
+      const guardrails = await getProjectGuardrails(projectId)
+      const autoCompleteBelowThreshold =
+        artStatus === 'pending_art_director' &&
+        guardrails.autoApproveThreshold > 0 &&
+        Number(approval.amount ?? 0) <= guardrails.autoApproveThreshold
+
+      const effectiveFinal = artStatus === 'pending_producer' || autoCompleteBelowThreshold
+
       await resolveArtExpenseApprovalDecision({
         projectId,
         expenseId: approval.approvable_id,
         approvalId: requestId,
         reviewerId: reviewerId ?? null,
-        stage: artStatus === 'pending_art_director' ? 'art_director' : 'producer',
+        stage: effectiveFinal ? 'producer' : 'art_director',
         decision: 'approved',
-        reason: null,
+        reason: autoCompleteBelowThreshold
+          ? `Auto-approved below project threshold (${guardrails.autoApproveThreshold}).`
+          : null,
       })
 
       const { data, error } = await adminClient
         .from('approvals')
         .update({
-          approved_by: artStatus === 'pending_producer' ? reviewerId : null,
-          approved_at: artStatus === 'pending_producer' ? now : null,
+          approved_by: effectiveFinal ? reviewerId : null,
+          approved_at: effectiveFinal ? now : null,
           rejected_at: null,
           rejection_reason: null,
           metadata: {
             ...metadata,
-            workflowStatus: artStatus === 'pending_art_director' ? 'pending_producer' : 'approved',
-            decision: artStatus === 'pending_producer' ? 'approved' : null,
-            notes: artStatus === 'pending_art_director'
+            workflowStatus: effectiveFinal ? 'approved' : 'pending_producer',
+            decision: effectiveFinal ? 'approved' : null,
+            notes: !effectiveFinal
               ? 'Art Director approved. Awaiting producer approval.'
-              : (asString(metadata.notes) ?? approval.request_description ?? 'Approved from producer approvals.'),
+              : autoCompleteBelowThreshold
+                ? 'Art Director approved (auto-completed within petty spend threshold).'
+                : (asString(metadata.notes) ?? approval.request_description ?? 'Approved from producer approvals.'),
             artDirectorReviewedBy: artStatus === 'pending_art_director' ? reviewerId : asString(metadata.artDirectorReviewedBy),
             artDirectorReviewedAt: artStatus === 'pending_art_director' ? now : asString(metadata.artDirectorReviewedAt),
-            producerReviewedBy: artStatus === 'pending_producer' ? reviewerId : asString(metadata.producerReviewedBy),
-            producerReviewedAt: artStatus === 'pending_producer' ? now : asString(metadata.producerReviewedAt),
+            producerReviewedBy: effectiveFinal ? reviewerId : asString(metadata.producerReviewedBy),
+            producerReviewedAt: effectiveFinal ? now : asString(metadata.producerReviewedAt),
             updatedAt: now,
             actedBy: reviewerId,
           },
@@ -653,7 +693,7 @@ requestsRouter.post('/:projectId/:requestId/approve', authMiddleware, projectAcc
   }
 })
 
-requestsRouter.post('/:projectId/:requestId/reject', authMiddleware, projectAccessMiddleware, async (req, res, next) => {
+requestsRouter.post('/:projectId/:requestId/reject', authMiddleware, projectAccessMiddleware, requireIdempotency('requests:reject'), async (req, res, next) => {
   try {
     const projectId = String(req.params.projectId ?? '')
     const requestId = String(req.params.requestId ?? '')
@@ -798,15 +838,18 @@ requestsRouter.post('/:projectId/:requestId/reject', authMiddleware, projectAcce
   }
 })
 
-requestsRouter.post('/:projectId/:requestId/override', authMiddleware, projectAccessMiddleware, async (req, res, next) => {
+requestsRouter.post('/:projectId/:requestId/override', authMiddleware, projectAccessMiddleware, requireIdempotency('requests:override'), async (req, res, next) => {
   try {
     const projectId = String(req.params.projectId ?? '')
     const requestId = String(req.params.requestId ?? '')
     const reviewerId = req.authUser?.id
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
 
-    if (!isExecutiveProducerOrOwner(req)) {
-      throw new HttpError(403, 'Only Project Owners and Executive Producers can escalate or override pending stages.')
+    const guardrails = await getProjectGuardrails(projectId)
+    const isEpOwner = isExecutiveProducerOrOwner(req)
+    const isLp = canManageApprovals(req)
+    if (!isEpOwner && !isLp) {
+      throw new HttpError(403, 'Only Project Owners, Executive Producers, or authorized Line Producers after SLA breach can override pending stages.')
     }
 
     if (reason.length < 3) {
@@ -818,6 +861,13 @@ requestsRouter.post('/:projectId/:requestId/override', authMiddleware, projectAc
 
     if (!approval) {
       throw new HttpError(404, 'Approval request not found.')
+    }
+
+    const submittedMs = new Date(approval.submitted_at).getTime()
+    const hoursPending = Number.isFinite(submittedMs) ? (Date.now() - submittedMs) / 3_600_000 : 0
+    const slaBreached = guardrails.slaHours > 0 && hoursPending >= guardrails.slaHours
+    if (!isEpOwner && !slaBreached) {
+      throw new HttpError(403, `HOD stage override is only unlocked for Line Producers after ${guardrails.slaHours}h SLA breach.`)
     }
 
     if (isCompletedApproval(approval)) {

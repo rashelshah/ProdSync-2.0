@@ -9,6 +9,7 @@ import {
   resolveReportsScope,
 } from '../services/reportService'
 import { HttpError } from '../utils/httpError'
+import { withExportGuard } from '../utils/exportGuard'
 
 const exportQuerySchema = z.object({
   type: z.enum(['pdf', 'csv', 'xlsx']).default('pdf'),
@@ -58,10 +59,13 @@ export async function getReportAlerts(req: Request, res: Response) {
 
 export async function exportReport(req: Request, res: Response) {
   const projectId = requireProjectId(req)
+  const userId = req.authUser?.id ?? 'anon'
   const { type } = exportQuerySchema.parse(req.query)
-  const result = await buildScopedExport(projectId, resolveScope(req), type, {
-    generatedBy: req.authUser?.fullName ?? req.authUser?.email ?? null,
-  })
+  const result = await withExportGuard(userId, () =>
+    buildScopedExport(projectId, resolveScope(req), type, {
+      generatedBy: req.authUser?.fullName ?? req.authUser?.email ?? null,
+    }),
+  )
 
   res.setHeader('Content-Type', result.contentType)
   res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`)

@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AssetWrapModal } from '@/components/project/AssetWrapModal'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { invalidateProjectData } from '@/context/project-sync'
 import { toProjectUser } from '@/features/auth/access-rules'
@@ -7,7 +9,7 @@ import { usePreviewModeStore } from '@/features/auth/previewMode.store'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { canManageProjectWorkflowClient, formatProjectPhase, PROJECT_PHASE_OPTIONS } from '@/features/workflow/projectWorkflow'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
-import { projectsService } from '@/services/projects.service'
+import { projectsService, type AssetWrapCheckResult } from '@/services/projects.service'
 import { cn, formatDate } from '@/utils'
 import type { ProjectPhase, ProjectRecord } from '@/types'
 
@@ -36,6 +38,12 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
     staleTime: 30_000,
   })
 
+  const [wrapModalState, setWrapModalState] = useState<{
+    targetPhase: ProjectPhase
+    wrapCheck: AssetWrapCheckResult | null
+  } | null>(null)
+  const [isCheckingWrap, setIsCheckingWrap] = useState(false)
+
   const updatePhaseMutation = useMutation({
     mutationFn: (projectPhase: ProjectPhase) => projectsService.updateProjectPhase(project.id, projectPhase),
     onSuccess: async updatedProject => {
@@ -43,6 +51,7 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
         projectId: project.id,
         userId: user?.id,
       })
+      setWrapModalState(null)
       showSuccess(`Project phase updated to ${formatProjectPhase(updatedProject?.projectPhase ?? project.projectPhase)}.`, { id: `project-phase-${project.id}` })
     },
     onError: error => {
@@ -50,24 +59,53 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
     },
   })
 
-  function handlePhaseChange(nextPhase: ProjectPhase) {
-    if (nextPhase === project.projectPhase || !canManagePhase) return
+  async function handlePhaseChange(nextPhase: ProjectPhase) {
+    if (nextPhase === project.projectPhase || !canManagePhase || isCheckingWrap) return
+    if (nextPhase === 'post_production' || nextPhase === 'completed') {
+      setIsCheckingWrap(true)
+      try {
+        const wrapCheck = await projectsService.getAssetWrapCheck(project.id)
+        if (!wrapCheck.canWrapCleanly && wrapCheck.totalUnresolved > 0) {
+          setWrapModalState({ targetPhase: nextPhase, wrapCheck })
+          return
+        }
+      } catch {
+        // Fall through to standard update if check endpoint is unavailable.
+      } finally {
+        setIsCheckingWrap(false)
+      }
+    }
     showLoading('Updating project phase...', { id: `project-phase-${project.id}` })
     updatePhaseMutation.mutate(nextPhase)
   }
 
   if (bare) {
     return (
-      // No room next to the project name on phones; the project cards there carry the same control.
-      <div className="pointer-events-auto w-40 shrink-0 max-sm:hidden" title={canManagePhase ? undefined : 'Only producers can change the project phase.'}>
-        <AppSelect
-          value={project.projectPhase}
-          onChange={value => handlePhaseChange(value as ProjectPhase)}
-          disabled={!canManagePhase || updatePhaseMutation.isPending}
-          ariaLabel="Project phase"
-          options={PROJECT_PHASE_OPTIONS}
+      <>
+        {/* No room next to the project name on phones; the project cards there carry the same control. */}
+        <div className="pointer-events-auto w-40 shrink-0 max-sm:hidden" title={canManagePhase ? undefined : 'Only producers can change the project phase.'}>
+          <AppSelect
+            value={project.projectPhase}
+            onChange={value => { void handlePhaseChange(value as ProjectPhase) }}
+            disabled={!canManagePhase || updatePhaseMutation.isPending || isCheckingWrap}
+            ariaLabel="Project phase"
+            options={PROJECT_PHASE_OPTIONS}
+          />
+        </div>
+        <AssetWrapModal
+          open={Boolean(wrapModalState)}
+          targetPhase={wrapModalState?.targetPhase ?? null}
+          wrapCheck={wrapModalState?.wrapCheck ?? null}
+          isConfirming={updatePhaseMutation.isPending}
+          canOverride={canManagePhase}
+          onClose={() => setWrapModalState(null)}
+          onConfirmWrap={() => {
+            if (!wrapModalState) return
+            showLoading('Updating project phase...', { id: `project-phase-${project.id}` })
+            updatePhaseMutation.mutate(wrapModalState.targetPhase)
+          }}
         />
-      </div>
+      </>
     )
   }
 
@@ -80,8 +118,8 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
           </span>
           <AppSelect
             value={project.projectPhase}
-            onChange={(value) => handlePhaseChange(value as ProjectPhase)}
-            disabled={!canManagePhase || updatePhaseMutation.isPending}
+            onChange={(value) => { void handlePhaseChange(value as ProjectPhase) }}
+            disabled={!canManagePhase || updatePhaseMutation.isPending || isCheckingWrap}
             size="sm"
             className="min-w-[148px]"
             ariaLabel="Project phase"
@@ -94,8 +132,8 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
             <p className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">Current Phase</p>
             <AppSelect
               value={project.projectPhase}
-              onChange={(value) => handlePhaseChange(value as ProjectPhase)}
-              disabled={!canManagePhase || updatePhaseMutation.isPending}
+              onChange={(value) => { void handlePhaseChange(value as ProjectPhase) }}
+              disabled={!canManagePhase || updatePhaseMutation.isPending || isCheckingWrap}
               className="min-w-[190px]"
               ariaLabel="Project phase"
               options={PROJECT_PHASE_OPTIONS}
@@ -106,6 +144,19 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
           )}
         </div>
       )}
+      <AssetWrapModal
+        open={Boolean(wrapModalState)}
+        targetPhase={wrapModalState?.targetPhase ?? null}
+        wrapCheck={wrapModalState?.wrapCheck ?? null}
+        isConfirming={updatePhaseMutation.isPending}
+        canOverride={canManagePhase}
+        onClose={() => setWrapModalState(null)}
+        onConfirmWrap={() => {
+          if (!wrapModalState) return
+          showLoading('Updating project phase...', { id: `project-phase-${project.id}` })
+          updatePhaseMutation.mutate(wrapModalState.targetPhase)
+        }}
+      />
 
       {showHistory && (
         <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">

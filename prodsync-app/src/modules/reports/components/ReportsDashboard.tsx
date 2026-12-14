@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   FileText,
   TrendingUp,
+  Wallet,
 } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ActionMenu } from '@/components/shared/ActionMenu'
@@ -39,8 +40,9 @@ import { useReportsData } from '../hooks/useReportsData'
 import { BudgetComparison } from './BudgetComparison'
 import { BurnChart } from './BurnChart'
 import { DepartmentBreakdown } from './DepartmentBreakdown'
+import { VendorSettlementsTab } from './VendorSettlementsTab'
 
-type ReportsTabId = 'financial' | 'readiness' | 'exports'
+type ReportsTabId = 'financial' | 'readiness' | 'settlements' | 'exports'
 type TimeframeId = '7d' | '30d' | '90d' | 'all'
 
 function departmentRoute(department: ReportDepartmentRow['department']) {
@@ -82,7 +84,9 @@ export function ReportsDashboard() {
 
   const rawTab = searchParams.get('tab')
   const activeTab: ReportsTabId =
-    rawTab === 'readiness' || rawTab === 'exports' ? rawTab : 'financial'
+    rawTab === 'readiness' || rawTab === 'settlements' || rawTab === 'exports'
+      ? rawTab
+      : 'financial'
 
   const setActiveTab = (tab: ReportsTabId) => {
     setSearchParams(
@@ -326,6 +330,7 @@ export function ReportsDashboard() {
   const tabs: ModuleTabItem<ReportsTabId>[] = [
     { id: 'financial', label: 'Financial & Burn', icon: TrendingUp },
     { id: 'readiness', label: 'Department Readiness', icon: Activity },
+    { id: 'settlements', label: 'Vendors & Settlements', icon: Wallet },
     { id: 'exports', label: 'Exports & Snapshots', icon: FileSpreadsheet },
   ]
 
@@ -626,6 +631,8 @@ export function ReportsDashboard() {
               </button>
             ))}
           </div>
+        ) : activeTab === 'settlements' && activeProjectId ? (
+          <VendorSettlementsTab projectId={activeProjectId} currency={currency} />
         ) : (
           <div className="grid grid-cols-1 border-y border-[color:var(--app-border)] md:grid-cols-3 md:divide-x md:divide-[color:var(--app-hairline)]">
             {(

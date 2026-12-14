@@ -5,7 +5,7 @@ import { getUserFromAccessToken } from '../services/auth.service'
 import { getProjectAccess } from '../services/project-access.service'
 import { recordVehicleLocationUpdate } from '../services/tracking.service'
 import { env, isProduction } from '../utils/env'
-import { roleHasModule } from '../utils/projectRoles'
+import { getRoleDefinition, roleHasModule, roleSeesBudget, type ModuleId } from '../utils/projectRoles'
 import { getTransportAccessRoles, hasTransportTrackingViewerAccess } from '../utils/role'
 
 export interface TransportRealtimeEventPayload {
@@ -22,16 +22,35 @@ export interface ProjectRealtimeEventPayload {
 
 let io: Server | null = null
 
+const ALL_SUBSCRIBED_MODULES: readonly ModuleId[] = [
+  'dashboard', 'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe',
+  'accommodation', 'food-beverages', 'locations', 'approvals', 'reports', 'settings',
+]
+
 function projectRoom(projectId: string) {
   return `project:${projectId}`
+}
+
+function projectPublicRoom(projectId: string) {
+  return `project:${projectId}:public`
+}
+
+function projectDeptRoom(projectId: string, deptName: string) {
+  return `project:${projectId}:dept:${deptName}`
+}
+
+function projectFinanceRoom(projectId: string) {
+  return `project:${projectId}:finance`
+}
+
+function userRoom(userId: string) {
+  return `user:${userId}`
 }
 
 function trackingRoom(projectId: string) {
   return `tracking:${projectId}`
 }
 
-// Transport records carry costs, receipt links and driver details, so they are not sent to the whole
-// project. Producers and the Transport Captain see all of it; a driver only sees their own records.
 function transportManagersRoom(projectId: string) {
   return `transport-managers:${projectId}`
 }
@@ -48,8 +67,12 @@ function canSeeAllTransport(access: Access) {
   return roles.has('LINE_PRODUCER') || roles.has('TRANSPORT_CAPTAIN')
 }
 
-/** Puts a connection in the transport rooms its role allows, and takes it out of any it no longer allows. */
-async function syncTransportRooms(socket: { join(room: string): unknown; leave(room: string): unknown }, projectId: string, userId: string, access: Access | null) {
+async function syncTransportRooms(
+  socket: { join(room: string): unknown; leave(room: string): unknown },
+  projectId: string,
+  userId: string,
+  access: Access | null,
+) {
   const member = Boolean(access && (access.isMember || access.isOwner))
   const transport = member && roleHasModule(access?.projectRole, 'transport')
 
@@ -61,14 +84,49 @@ async function syncTransportRooms(socket: { join(room: string): unknown; leave(r
   }
 }
 
-function canAccessTrackingFeed(access: Awaited<ReturnType<typeof getProjectAccess>>) {
+async function syncSegmentedProjectRooms(
+  socket: { join(room: string): unknown; leave(room: string): unknown },
+  projectId: string,
+  access: Access | null,
+) {
+  const member = Boolean(access && (access.isMember || access.isOwner))
+  await (member ? socket.join(projectRoom(projectId)) : socket.leave(projectRoom(projectId)))
+  await (member ? socket.join(projectPublicRoom(projectId)) : socket.leave(projectPublicRoom(projectId)))
+
+  const canSeeFinance = member && roleSeesBudget(access?.projectRole)
+  await (canSeeFinance ? socket.join(projectFinanceRoom(projectId)) : socket.leave(projectFinanceRoom(projectId)))
+
+  const allowedModules = new Set(getRoleDefinition(access?.projectRole)?.modules ?? [])
+  for (const mod of ALL_SUBSCRIBED_MODULES) {
+    const room = projectDeptRoom(projectId, mod)
+    await (member && allowedModules.has(mod) ? socket.join(room) : socket.leave(room))
+  }
+}
+
+async function leaveOtherProjectRooms(
+  socket: { rooms: Set<string>; leave(room: string): unknown },
+  keepProjectId: string,
+) {
+  for (const room of Array.from(socket.rooms)) {
+    if (
+      (room.startsWith('project:') && !room.startsWith(`project:${keepProjectId}`)) ||
+      (room.startsWith('tracking:') && room !== trackingRoom(keepProjectId)) ||
+      (room.startsWith('transport-managers:') && room !== transportManagersRoom(keepProjectId)) ||
+      (room.startsWith('transport-user:') && !room.startsWith(`transport-user:${keepProjectId}:`))
+    ) {
+      await socket.leave(room)
+    }
+  }
+}
+
+function canAccessTrackingFeed(access: Access) {
   return roleHasModule(access.projectRole, 'transport') && hasTransportTrackingViewerAccess({ projectAccess: access })
 }
 
 export function initializeRealtimeServer(server: HttpServer) {
   io = new Server(server, {
     cors: {
-      origin: isProduction() ? env.clientOrigin : true,
+      origin: isProduction() ? env.clientOrigin.split(',').map(s => s.trim()) : true,
       credentials: true,
     },
   })
@@ -94,6 +152,11 @@ export function initializeRealtimeServer(server: HttpServer) {
   })
 
   io.on('connection', (socket) => {
+    const initialUserId = socket.data.user?.id as string | undefined
+    if (initialUserId) {
+      void socket.join(userRoom(initialUserId))
+    }
+
     socket.on('project:subscribe', async (projectId: string, callback?: (response: { ok: boolean; error?: string }) => void) => {
       try {
         const userId = socket.data.user?.id as string | undefined
@@ -108,7 +171,8 @@ export function initializeRealtimeServer(server: HttpServer) {
           return
         }
 
-        await socket.join(projectRoom(projectId))
+        await leaveOtherProjectRooms(socket, projectId)
+        await syncSegmentedProjectRooms(socket, projectId, access)
         await syncTransportRooms(socket, projectId, userId, access)
         callback?.({ ok: true })
       } catch (error) {
@@ -121,7 +185,7 @@ export function initializeRealtimeServer(server: HttpServer) {
         return
       }
 
-      await socket.leave(projectRoom(projectId))
+      await syncSegmentedProjectRooms(socket, projectId, null)
       const userId = socket.data.user?.id as string | undefined
       if (userId) await syncTransportRooms(socket, projectId, userId, null)
     })
@@ -193,28 +257,31 @@ export function initializeRealtimeServer(server: HttpServer) {
   return io
 }
 
-/**
- * Rooms are joined once and would otherwise keep delivering live data after a member is removed or
- * loses the right to see tracking, so drop them here. A removed member leaves both rooms.
- */
 export async function revokeProjectRealtime(projectId: string, userId: string, removed: boolean) {
   if (!io) return
 
   const access = removed ? null : await getProjectAccess(projectId, userId)
   const mayTrack = Boolean(access && canAccessTrackingFeed(access))
+
   for (const socket of await io.fetchSockets()) {
     if (socket.data.user?.id !== userId) continue
     if (!mayTrack) await socket.leave(trackingRoom(projectId))
-    if (removed) await socket.leave(projectRoom(projectId))
+    await syncSegmentedProjectRooms(socket, projectId, access)
     await syncTransportRooms(socket, projectId, userId, access)
+  }
+
+  if (removed) {
+    io.to(userRoom(userId)).emit('project:access_revoked', { projectId })
+  } else {
+    io.to(userRoom(userId)).emit('session:permissions_updated', { projectId })
   }
 }
 
-/**
- * `ownerUserId` is the driver the record belongs to; they receive their own records only.
- * Alerts go to producers and the Transport Captain alone.
- */
-export function emitTransportEvent(eventName: 'trip_started' | 'trip_ended' | 'fuel_logged' | 'alert_created' | 'vehicle_location_update', payload: TransportRealtimeEventPayload, ownerUserId?: string | null) {
+export function emitTransportEvent(
+  eventName: 'trip_started' | 'trip_ended' | 'fuel_logged' | 'alert_created' | 'vehicle_location_update',
+  payload: TransportRealtimeEventPayload,
+  ownerUserId?: string | null,
+) {
   if (!io) return
 
   if (eventName === 'vehicle_location_update') {
@@ -231,4 +298,17 @@ export function emitTransportEvent(eventName: 'trip_started' | 'trip_ended' | 'f
 
 export function emitProjectEvent(eventName: 'project_updated', payload: ProjectRealtimeEventPayload) {
   io?.to(projectRoom(payload.projectId)).emit(eventName, payload)
+  io?.to(projectPublicRoom(payload.projectId)).emit(eventName, payload)
+}
+
+export function emitFinanceEvent(projectId: string, eventName: string, data: unknown) {
+  io?.to(projectFinanceRoom(projectId)).emit(eventName, { projectId, data })
+}
+
+export function emitDepartmentEvent(projectId: string, department: ModuleId, eventName: string, data: unknown) {
+  io?.to(projectDeptRoom(projectId, department)).emit(eventName, { projectId, department, data })
+}
+
+export function emitUserEvent(userId: string, eventName: string, data: unknown) {
+  io?.to(userRoom(userId)).emit(eventName, data)
 }

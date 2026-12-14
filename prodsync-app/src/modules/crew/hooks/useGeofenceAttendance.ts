@@ -226,12 +226,16 @@ export function useGeofenceAttendance({
     for (const item of pending) {
       try {
         if (item.action === 'check_in') {
-          const result = await crewService.checkIn(projectId, {
-            lat: item.lat,
-            lng: item.lng,
-            accuracy: item.accuracy,
-            timestamp: item.timestamp,
-          })
+          const result = await crewService.checkIn(
+            projectId,
+            {
+              lat: item.lat,
+              lng: item.lng,
+              accuracy: item.accuracy,
+              timestamp: item.timestamp,
+            },
+            { idempotencyKey: `crew-checkin-${item.id}` },
+          )
           const attendanceId = (result as { attendance?: { attendance_id?: string } } | null)?.attendance?.attendance_id ?? item.id
           saveAttendanceProof(projectId, {
             attendanceId,
@@ -249,12 +253,16 @@ export function useGeofenceAttendance({
             anomalies: ['Pending Sync'],
           })
         } else {
-          await crewService.checkOut(projectId, {
-            lat: item.lat,
-            lng: item.lng,
-            accuracy: item.accuracy,
-            timestamp: item.timestamp,
-          })
+          await crewService.checkOut(
+            projectId,
+            {
+              lat: item.lat,
+              lng: item.lng,
+              accuracy: item.accuracy,
+              timestamp: item.timestamp,
+            },
+            { idempotencyKey: `crew-checkout-${item.id}` },
+          )
         }
         syncedCount += 1
       } catch (error) {

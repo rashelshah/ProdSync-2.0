@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express'
 import { HttpError } from '../../utils/httpError'
+import { assertValidUploadedFiles } from '../../utils/fileValidation'
 import {
   canAccessWardrobeModule,
   canDeleteWardrobeContinuity,
@@ -65,6 +66,10 @@ export async function createWardrobeContinuityController(req: Request, res: Resp
 
   if (files.length > 5) {
     throw new HttpError(400, 'You can upload up to 5 continuity images at a time.')
+  }
+
+  if (files.length > 0) {
+    assertValidUploadedFiles(files, { allowedKinds: ['jpeg', 'png', 'webp', 'heic'] })
   }
 
   const logs = await createContinuityLogs(payload, req.authUser?.id ?? null, files)

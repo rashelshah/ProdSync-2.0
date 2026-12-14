@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
 import { bridgeApproval, updateBridgedApprovalStatus } from '../../services/approvalBridge.service'
+import { checkAndRegisterReceipt } from '../../services/receiptHash.service'
+import { assertValidUploadedFiles } from '../../utils/fileValidation'
 import { HttpError } from '../../utils/httpError'
 import { createFoodBeverageInvoicePdf } from './food-beverages.pdf'
 import type {
@@ -1438,6 +1440,7 @@ export async function createFoodBeverageInvoice(input: FoodBeverageInvoiceInput,
   let uploadData: { storagePath: string } | null = null
   if (file) {
     validateInvoiceUpload(file)
+    assertValidUploadedFiles([file], { allowedKinds: ['jpeg', 'png', 'webp', 'pdf'] })
     uploadData = await saveInvoiceUpload(input.projectId, file)
   }
 
@@ -1485,6 +1488,18 @@ export async function createFoodBeverageInvoice(input: FoodBeverageInvoiceInput,
       await deleteStoredUpload(uploadData.storagePath)
     }
     throw error
+  }
+
+  if (file?.buffer) {
+    await checkAndRegisterReceipt({
+      projectId: input.projectId,
+      userId: actorUserId,
+      fileBuffer: file.buffer,
+      department: 'food',
+      recordId: String((data as DbRow).id ?? ''),
+      amount: resolvedAmount,
+      storagePath: uploadData?.storagePath ?? null,
+    })
   }
 
   let approvalId: string | null = null

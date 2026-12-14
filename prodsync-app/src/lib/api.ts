@@ -77,6 +77,13 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
     headers.set('Content-Type', 'application/json')
   }
 
+  if ((method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') && !headers.has('Idempotency-Key')) {
+    const generatedKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    headers.set('Idempotency-Key', generatedKey)
+  }
+
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`)
   }

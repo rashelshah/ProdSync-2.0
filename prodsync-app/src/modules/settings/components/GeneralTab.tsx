@@ -201,6 +201,59 @@ export function GeneralTab({
 
         <TaperedDivider />
 
+        {/* Approval Guardrails (EP / Owner) */}
+        <div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[11px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
+                Approval Guardrails
+              </h3>
+              <p className="mt-0.5 text-[13px] text-[color:var(--app-muted)]">
+                Set HOD petty auto-approval limits and stalled request escalation SLAs.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <SettingsField label={`Auto-Approve Threshold (${currency})`} htmlFor="settings-auto-approve-threshold">
+              <input
+                id="settings-auto-approve-threshold"
+                type="number"
+                min={0}
+                step="100"
+                value={form.autoApproveThreshold}
+                onChange={event => onFieldChange('autoApproveThreshold', event.target.value)}
+                disabled={!canEditProject}
+                placeholder="0 (disabled)"
+                className={SETTINGS_INPUT_CLASS}
+              />
+              <p className="mt-1 text-[11.5px] text-[color:var(--app-muted)]">
+                Expenses under this cap finalize cleanly upon HOD sign-off.
+              </p>
+            </SettingsField>
+
+            <SettingsField label="HOD Escalation SLA (Hours)" htmlFor="settings-approval-sla-hours">
+              <input
+                id="settings-approval-sla-hours"
+                type="number"
+                min={1}
+                max={720}
+                step={1}
+                value={form.approvalSlaHours}
+                onChange={event => onFieldChange('approvalSlaHours', event.target.value)}
+                disabled={!canEditProject}
+                placeholder="12"
+                className={SETTINGS_INPUT_CLASS}
+              />
+              <p className="mt-1 text-[11.5px] text-[color:var(--app-muted)]">
+                Flags overdue HOD approvals and enables Line Producer escalation.
+              </p>
+            </SettingsField>
+          </div>
+        </div>
+
+        <TaperedDivider />
+
         {/* Enabled Departments (Calm Tonal Pills) */}
         <div>
           <div className="mb-3">

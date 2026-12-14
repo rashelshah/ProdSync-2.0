@@ -5,6 +5,7 @@ import { useAuthStore } from '@/features/auth/auth.store'
 import { useProjectsStore } from '@/features/projects/projects.store'
 import { projectsService } from '@/services/projects.service'
 import { getTransportSocket } from '@/modules/transport/realtime'
+import { showError, showSuccess } from '@/lib/toast'
 import { invalidateProjectData } from './project-sync'
 
 interface ProjectContextValue {
@@ -107,6 +108,29 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       })
     }
 
+    const handlePermissionsUpdated = (payload: { projectId?: string } | undefined) => {
+      if (payload?.projectId && payload.projectId !== resolvedActiveProjectId) {
+        return
+      }
+      showSuccess('Your project permissions were updated.')
+      void invalidateProjectData(queryClient, {
+        projectId: resolvedActiveProjectId,
+        userId: user.id,
+      })
+    }
+
+    const handleAccessRevoked = (payload: { projectId?: string; reason?: string } | undefined) => {
+      if (payload?.projectId && payload.projectId !== resolvedActiveProjectId) {
+        return
+      }
+      showError(payload?.reason || 'Your access to this project was revoked.')
+      setActiveProject(null)
+      void queryClient.invalidateQueries({ queryKey: ['accessible-projects', user.id] })
+      if (typeof window !== 'undefined' && window.location.pathname !== '/projects') {
+        window.location.assign('/projects')
+      }
+    }
+
     void getTransportSocket().then(socket => {
       if (cancelled || !socket) {
         return
@@ -115,14 +139,18 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       subscribedSocket = socket
       socket.emit('project:subscribe', resolvedActiveProjectId)
       socket.on('project_updated', handleProjectUpdated)
+      socket.on('session:permissions_updated', handlePermissionsUpdated)
+      socket.on('project:access_revoked', handleAccessRevoked)
     })
 
     return () => {
       cancelled = true
       subscribedSocket?.off('project_updated', handleProjectUpdated)
+      subscribedSocket?.off('session:permissions_updated', handlePermissionsUpdated)
+      subscribedSocket?.off('project:access_revoked', handleAccessRevoked)
       subscribedSocket?.emit('project:unsubscribe', resolvedActiveProjectId)
     }
-  }, [queryClient, resolvedActiveProjectId, user?.id])
+  }, [queryClient, resolvedActiveProjectId, setActiveProject, user?.id])
 
   return (
     <ProjectContext.Provider
@@ -142,6 +170,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useProject() {
   const context = useContext(ProjectContext)
 

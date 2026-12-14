@@ -1,9 +1,10 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
+import { AssetWrapModal } from '@/components/project/AssetWrapModal'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { formatProjectPhase, PROJECT_PHASE_OPTIONS } from '@/features/workflow/projectWorkflow'
-import { projectsService } from '@/services/projects.service'
+import { projectsService, type AssetWrapCheckResult } from '@/services/projects.service'
 import { cn, formatDate } from '@/utils'
 import type { ProjectPhase } from '@/types'
 import { BoundedScrollArea, SettingsField, SettingsSelect } from './SettingsControls'
@@ -35,6 +36,31 @@ export function PhaseHistoryTab({
     )
   }, [historyQ.data])
 
+  const [wrapModalState, setWrapModalState] = useState<{
+    targetPhase: ProjectPhase
+    wrapCheck: AssetWrapCheckResult | null
+  } | null>(null)
+  const [isCheckingWrap, setIsCheckingWrap] = useState(false)
+
+  async function handleSelectPhase(nextPhase: ProjectPhase) {
+    if (nextPhase === projectPhase || !canEditProject || isCheckingWrap) return
+    if (nextPhase === 'post_production' || nextPhase === 'completed') {
+      setIsCheckingWrap(true)
+      try {
+        const wrapCheck = await projectsService.getAssetWrapCheck(projectId)
+        if (!wrapCheck.canWrapCleanly && wrapCheck.totalUnresolved > 0) {
+          setWrapModalState({ targetPhase: nextPhase, wrapCheck })
+          return
+        }
+      } catch {
+        // Allow transition if wrap check endpoint cannot be reached.
+      } finally {
+        setIsCheckingWrap(false)
+      }
+    }
+    onPhaseChange(nextPhase)
+  }
+
   return (
     <div className="max-w-4xl space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -42,8 +68,8 @@ export function PhaseHistoryTab({
           <SettingsSelect
             id="settings-current-phase"
             value={projectPhase}
-            disabled={!canEditProject}
-            onChange={event => onPhaseChange(event.target.value as ProjectPhase)}
+            disabled={!canEditProject || isCheckingWrap}
+            onChange={event => { void handleSelectPhase(event.target.value as ProjectPhase) }}
           >
             {PROJECT_PHASE_OPTIONS.map(option => (
               <option key={option.value} value={option.value}>
@@ -52,6 +78,20 @@ export function PhaseHistoryTab({
             ))}
           </SettingsSelect>
         </SettingsField>
+
+        <AssetWrapModal
+          open={Boolean(wrapModalState)}
+          targetPhase={wrapModalState?.targetPhase ?? null}
+          wrapCheck={wrapModalState?.wrapCheck ?? null}
+          canOverride={canEditProject}
+          onClose={() => setWrapModalState(null)}
+          onConfirmWrap={() => {
+            if (!wrapModalState) return
+            const chosen = wrapModalState.targetPhase
+            setWrapModalState(null)
+            onPhaseChange(chosen)
+          }}
+        />
 
         {!canEditProject && (
           <span className="inline-flex items-center gap-1.5 rounded-md border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[color:var(--app-muted)]">

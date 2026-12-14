@@ -1196,3 +1196,34 @@ export async function buildTrackingMapImageForActor(
     provider: 'internal',
   }
 }
+
+export async function purgeExpiredTelemetry(retentionDays = 90) {
+  const cutoffIso = new Date(Date.now() - Math.max(1, retentionDays) * 24 * 60 * 60 * 1000).toISOString()
+  let purgedGps = 0
+  let purgedSelfies = 0
+
+  try {
+    const { data: gpsDeleted } = await adminClient
+      .from('gps_logs')
+      .delete()
+      .lt('created_at', cutoffIso)
+      .select('id')
+    purgedGps = gpsDeleted?.length ?? 0
+  } catch {
+    // Non-fatal if table or column varies
+  }
+
+  try {
+    const { data: attendanceUpdated } = await adminClient
+      .from('attendance_logs')
+      .update({ selfie_url: null })
+      .lt('created_at', cutoffIso)
+      .not('selfie_url', 'is', null)
+      .select('id')
+    purgedSelfies = attendanceUpdated?.length ?? 0
+  } catch {
+    // Non-fatal fallback
+  }
+
+  return { cutoffIso, purgedGps, purgedSelfies }
+}

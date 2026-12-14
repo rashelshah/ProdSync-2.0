@@ -1010,12 +1010,19 @@ export function ActorsView() {
       >
         {activeTab === 'call-sheets' ? (
           <ActorsCallSheetsTab
+            projectId={activeProjectId ?? undefined}
             projectName={activeProject?.name ?? 'ProdSync Project'}
             groups={callSheetGroups}
             projectStartDate={activeProject?.startDate}
             projectEndDate={activeProject?.endDate}
             canManageActors={canManageActors}
             onCreateCallSheet={openCallSheetDrawer}
+            onShiftApplied={() => {
+              void invalidateProjectData(queryClient, {
+                projectId: activeProjectId,
+                userId: user?.id,
+              })
+            }}
           />
         ) : null}
 

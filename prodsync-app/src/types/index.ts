@@ -81,6 +81,8 @@ export interface ProjectRecord {
   endDate: string
   enabledDepartments: ProjectDepartment[]
   otRulesLabel: string
+  autoApproveThreshold?: number
+  approvalSlaHours?: number
 }
 
 export interface ProjectProgressSnapshot {
@@ -250,6 +252,8 @@ export interface CrewProjectLocation {
   isActive: boolean
   createdAt: string
   mapLink: string
+  source?: 'call_sheet' | 'project_base'
+  shootLocationName?: string | null
 }
 
 export interface CrewMember {
