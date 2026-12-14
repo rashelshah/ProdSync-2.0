@@ -2087,11 +2087,19 @@
 }
 
 @media (min-width: 768px) and (min-height: 560px) {
-  main:has(> .sheet-page) {
+  main:has(.sheet-page) {
     display: flex;
     flex-direction: column;
     height: 100dvh;
     padding-bottom: 0;
+  }
+
+  /* AppLayout's page transition wrapper: pass the height on to the page. */
+  main > :has(> .sheet-page) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
   }
 
   .sheet-page {
@@ -2142,7 +2150,7 @@
   opacity: 0.38;
 }
 
-/* Each colour is a soft blob following the box's outline, one behind the other.
+/* Soft blobs follow the box's outline so close together that they blend into one gradient.
    One lap takes about 5s of the 16s cycle; the rest of the time the box is plain. */
 .beam i {
   position: absolute;
@@ -2152,7 +2160,7 @@
   background: radial-gradient(closest-side, var(--c), transparent);
   offset-path: inset(0 round 14px);
   animation: beam-lap 16s linear infinite;
-  animation-delay: calc(1s + var(--i) * 0.35s);
+  animation-delay: calc(1s + var(--i) * 0.085s);
 }
 
 .beam-glow i {
@@ -2164,7 +2172,7 @@
 .beam-thinking i {
   opacity: 1;
   animation: beam-flow 9s linear infinite;
-  animation-delay: calc(var(--i) * 0.62s - 9s);
+  animation-delay: calc(var(--i) * 0.15s - 9s);
 }
 
 @keyframes beam-flow {
