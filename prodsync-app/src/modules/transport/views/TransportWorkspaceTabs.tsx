@@ -348,6 +348,7 @@ export function DriverCockpitView({
 /* -------------------------------------------------------------------------- */
 
 export function LiveMapAndFleetTab({
+  projectId,
   vehicles,
   liveLocations,
   liveMeta,
@@ -355,6 +356,10 @@ export function LiveMapAndFleetTab({
   activeTrips,
   leafletFocusLocation,
   mapModeOverride,
+  focusedVehicleId: controlledFocusedVehicleId,
+  onFocusVehicle,
+  onFitAll,
+  onAttachMapSlot,
   onChangeMapMode,
   onExpandMap,
   onStartTrip,
@@ -363,6 +368,7 @@ export function LiveMapAndFleetTab({
   onEditVehicle,
   onAddVehicle,
 }: {
+  projectId?: string
   vehicles: Vehicle[]
   liveLocations: LiveVehicleLocation[]
   liveMeta: LiveTrackingMeta | null
@@ -370,6 +376,10 @@ export function LiveMapAndFleetTab({
   activeTrips: TripUI[]
   leafletFocusLocation: LeafletFocusLocation | null
   mapModeOverride: MapProviderMode
+  focusedVehicleId?: string | null
+  onFocusVehicle?: (id: string | null) => void
+  onFitAll?: () => void
+  onAttachMapSlot?: (slot: HTMLDivElement | null) => void
   onChangeMapMode: (mode: MapProviderMode) => void
   onExpandMap: () => void
   onStartTrip: (vehicle: Vehicle) => void
@@ -379,8 +389,10 @@ export function LiveMapAndFleetTab({
   onAddVehicle: () => void
 }) {
   const [mapFilter, setMapFilter] = useState<'all' | 'live' | 'static'>('all')
-  const [focusedVehicleId, setFocusedVehicleId] = useState<string | null>(null)
+  const [localFocusedVehicleId, setLocalFocusedVehicleId] = useState<string | null>(null)
   const [fitAllSignal, setFitAllSignal] = useState(0)
+  const focusedVehicleId = controlledFocusedVehicleId !== undefined ? controlledFocusedVehicleId : localFocusedVehicleId
+  const setFocusedVehicleId = onFocusVehicle ?? setLocalFocusedVehicleId
   const [presenceSearch, setPresenceSearch] = useState('')
   const [rosterSearch, setRosterSearch] = useState('')
   const [rosterStatus, setRosterStatus] = useState<'all' | 'active' | 'idle' | 'maintenance'>('all')
@@ -491,6 +503,7 @@ export function LiveMapAndFleetTab({
                 onClick={() => {
                   setFocusedVehicleId(null)
                   setFitAllSignal((c) => c + 1)
+                  onFitAll?.()
                 }}
                 className={cn(FORM_BTN_SECONDARY, 'h-7 px-2.5 text-[11.5px]')}
               >
@@ -521,18 +534,23 @@ export function LiveMapAndFleetTab({
             </div>
           </div>
 
-          <TransportTrackingMap
-            liveLocations={mapLocations}
-            liveMeta={liveMeta}
-            loading={trackingLoading}
-            hasActiveTrips={activeTrips.length > 0}
-            leafletFocusLocation={leafletFocusLocation}
-            mapModeOverride={mapModeOverride}
-            focusedVehicleId={focusedVehicleId}
-            fitAllSignal={fitAllSignal}
-            heightClassName="h-[380px] sm:h-[420px]"
-            onSelectVehicle={(id) => setFocusedVehicleId(id)}
-          />
+          {onAttachMapSlot ? (
+            <div ref={onAttachMapSlot} className="h-[380px] w-full sm:h-[420px]" />
+          ) : (
+            <TransportTrackingMap
+              projectId={projectId}
+              liveLocations={mapLocations}
+              liveMeta={liveMeta}
+              loading={trackingLoading}
+              hasActiveTrips={activeTrips.length > 0}
+              leafletFocusLocation={leafletFocusLocation}
+              mapModeOverride={mapModeOverride}
+              focusedVehicleId={focusedVehicleId}
+              fitAllSignal={fitAllSignal}
+              heightClassName="h-[380px] sm:h-[420px]"
+              onSelectVehicle={(id) => setFocusedVehicleId(id)}
+            />
+          )}
         </div>
 
         {/* Right 4-Col Fleet Presence & Telemetry Panel */}

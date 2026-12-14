@@ -15,6 +15,7 @@ import type { TransportAccessRole } from '../utils/role'
 import { runtimeBuffer } from '../utils/runtime'
 import { getCacheJson, getCacheStrings, setCacheJson } from './cache.service'
 import { getMapboxBudgetState, getMapProvider, hasMapboxToken } from './location.service'
+import { checkAndConsumeQuota } from './mapQuotaService'
 import { haversineDistanceKm, roundDistance } from '../utils/location'
 import {
   buildHybridTrackingPolicy,
@@ -610,6 +611,11 @@ function renderTrackingSvg(locations: LiveVehicleLocationRecord[], width: number
 }
 
 async function fetchMapboxStaticMap(locations: LiveVehicleLocationRecord[], width: number, height: number) {
+  const quota = await checkAndConsumeQuota('mapbox_static_images', 1)
+  if (!quota.allowed) {
+    throw new Error('Mapbox static images monthly 45K safe quota reached; switching to OSM/internal fallback.')
+  }
+
   const token = getMapboxToken()
   const markers = locations.slice(0, 10).map((location, index) => {
     const label = `${(index + 1) % 10}`
@@ -628,7 +634,6 @@ async function fetchMapboxStaticMap(locations: LiveVehicleLocationRecord[], widt
     throw new Error(`Mapbox static map failed with status ${response.status}`)
   }
 
-  await incrementMapboxUsage()
   return runtimeBuffer.from(await response.arrayBuffer())
 }
 

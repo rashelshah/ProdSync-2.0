@@ -10,6 +10,7 @@ import { AppModal } from '@/components/shared/AppModal'
 import { FORM_BTN_SECONDARY } from '@/components/shared/formClasses'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { MAP_CONFIG, type MapProviderMode } from '@/config/map.config'
+import { apiFetch, readApiJson } from '@/lib/api'
 import { cn, timeAgo } from '@/utils'
 import type { LiveTrackingMeta, LiveVehicleLocation } from '../types'
 
@@ -21,6 +22,7 @@ export type LeafletFocusLocation = {
 }
 
 type TransportTrackingMapProps = {
+  projectId?: string
   liveLocations: LiveVehicleLocation[]
   liveMeta: LiveTrackingMeta | null
   loading: boolean
@@ -416,6 +418,7 @@ function LeafletTrackingMap({
   focusedVehicleId,
   fitAllSignal,
   heightClassName,
+  fallbackReason,
   onSelectVehicle,
 }: {
   liveLocations: LiveVehicleLocation[]
@@ -425,6 +428,7 @@ function LeafletTrackingMap({
   focusedVehicleId?: string | null
   fitAllSignal?: number
   heightClassName: string
+  fallbackReason?: string | null
   onSelectVehicle?: (vehicleId: string) => void
 }) {
   const center: LatLngExpression = liveLocations[0]
@@ -440,8 +444,14 @@ function LeafletTrackingMap({
       className={cn(
         'relative overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)]',
         theme === 'dark' ? 'prodsync-leaflet-dark' : '',
+        heightClassName === 'h-full' && 'h-full',
       )}
     >
+      {fallbackReason ? (
+        <span className="pointer-events-none absolute left-3 top-3 z-[400] rounded-md border border-amber-500/35 bg-zinc-950/85 px-2.5 py-1 text-[11px] font-medium text-amber-300 backdrop-blur-sm">
+          {fallbackReason}
+        </span>
+      ) : null}
       <MapContainer
         center={center}
         zoom={12}
@@ -508,6 +518,7 @@ function LeafletTrackingMap({
 }
 
 export const TransportTrackingMap = memo(function TransportTrackingMap({
+  projectId,
   liveLocations,
   liveMeta,
   loading,
@@ -528,6 +539,7 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
   const hasFitBoundsRef = useRef(false)
   const [mapReady, setMapReady] = useState(false)
   const [mapUnavailable, setMapUnavailable] = useState(false)
+  const [quotaGuardOpen, setQuotaGuardOpen] = useState(false)
   const [tabVisible, setTabVisible] = useState(() =>
     typeof document === 'undefined' ? true : document.visibilityState === 'visible',
   )
@@ -571,53 +583,75 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
     let map: mapboxgl.Map | null = null
     const markers = markersRef.current
 
-    void import('mapbox-gl')
-      .then((module) => {
-        if (disposed || !containerRef.current) return
-
-        const mapbox = module.default
-        mapboxRef.current = mapbox
-        mapbox.accessToken = MAP_CONFIG.publicToken
-        map = new mapbox.Map({
-          container: containerRef.current,
-          style: mapboxStyle,
-          attributionControl: false,
+    void (async () => {
+      try {
+        const loadCheckRes = await apiFetch('/maps/mapbox-load-check', {
+          method: 'POST',
+          body: JSON.stringify({ projectId }),
         })
-
-        map.addControl(new mapbox.NavigationControl({ showCompass: false }), 'top-right')
-        map.on('load', () => {
-          if (disposed) return
-
-          if (!map?.getSource(ROUTE_SOURCE_ID)) {
-            map?.addSource(ROUTE_SOURCE_ID, {
-              type: 'geojson',
-              data: buildRouteCollection([]),
-            })
+        const loadQuota = await readApiJson<{ allowed: boolean; fallbackEngine?: string | null }>(loadCheckRes)
+        if (!loadQuota.allowed) {
+          if (!disposed) {
+            setQuotaGuardOpen(true)
+            setMapUnavailable(true)
           }
+          return
+        }
+      } catch {
+        if (!disposed) {
+          setQuotaGuardOpen(true)
+          setMapUnavailable(true)
+        }
+        return
+      }
 
-          map?.addLayer({
-            id: `${ROUTE_SOURCE_ID}-halo`,
-            type: 'line',
-            source: ROUTE_SOURCE_ID,
-            layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': '#FDBA74', 'line-width': 7, 'line-opacity': 0.28 },
+      if (disposed || !containerRef.current) return
+
+      const module = await import('mapbox-gl')
+      if (disposed || !containerRef.current) return
+
+      const mapbox = module.default
+      mapboxRef.current = mapbox
+      mapbox.accessToken = MAP_CONFIG.publicToken
+      map = new mapbox.Map({
+        container: containerRef.current,
+        style: mapboxStyle,
+        attributionControl: false,
+      })
+
+      map.addControl(new mapbox.NavigationControl({ showCompass: false }), 'top-right')
+      map.on('load', () => {
+        if (disposed) return
+
+        if (!map?.getSource(ROUTE_SOURCE_ID)) {
+          map?.addSource(ROUTE_SOURCE_ID, {
+            type: 'geojson',
+            data: buildRouteCollection([]),
           })
+        }
 
-          map?.addLayer({
-            id: `${ROUTE_SOURCE_ID}-path`,
-            type: 'line',
-            source: ROUTE_SOURCE_ID,
-            layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': '#FF6B00', 'line-width': 3.5, 'line-opacity': 0.94 },
-          })
-
-          mapRef.current = map
-          setMapReady(true)
+        map?.addLayer({
+          id: `${ROUTE_SOURCE_ID}-halo`,
+          type: 'line',
+          source: ROUTE_SOURCE_ID,
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#FDBA74', 'line-width': 7, 'line-opacity': 0.28 },
         })
+
+        map?.addLayer({
+          id: `${ROUTE_SOURCE_ID}-path`,
+          type: 'line',
+          source: ROUTE_SOURCE_ID,
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#FF6B00', 'line-width': 3.5, 'line-opacity': 0.94 },
+        })
+
+        mapRef.current = map
+        setMapReady(true)
       })
-      .catch(() => {
-        if (!disposed) setMapUnavailable(true)
-      })
+    })().catch(() => {
+      if (!disposed) setMapUnavailable(true)
+    })
 
     return () => {
       disposed = true
@@ -632,7 +666,7 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
       map?.remove()
       mapRef.current = null
     }
-  }, [mapboxStyle, shouldUseMapbox])
+  }, [mapboxStyle, projectId, shouldUseMapbox])
 
   // Keep Mapbox sized properly when sidebar toggles or fullscreen opens
   useEffect(() => {
@@ -748,13 +782,23 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
         focusedVehicleId={focusedVehicleId}
         fitAllSignal={fitAllSignal}
         heightClassName={heightClassName}
+        fallbackReason={
+          quotaGuardOpen || liveMeta?.fallbackActive || liveMeta?.mode === 'fallback'
+            ? 'OSM Failsafe · Quota Guard'
+            : null
+        }
         onSelectVehicle={onSelectVehicle}
       />
     )
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)]">
+    <div
+      className={cn(
+        'overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)]',
+        heightClassName === 'h-full' && 'h-full',
+      )}
+    >
       <div ref={containerRef} className={cn('w-full', heightClassName)} />
     </div>
   )
@@ -767,25 +811,37 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
 export function FullscreenTransportMapModal({
   open,
   onClose,
+  projectId,
   liveLocations,
   liveMeta,
   loading,
   hasActiveTrips,
   leafletFocusLocation,
   mapModeOverride,
+  focusedVehicleId: controlledFocusedVehicleId,
+  onFocusVehicle,
+  onFitAll,
+  onAttachMapSlot,
 }: {
   open: boolean
   onClose: () => void
+  projectId?: string
   liveLocations: LiveVehicleLocation[]
   liveMeta: LiveTrackingMeta | null
   loading: boolean
   hasActiveTrips: boolean
   leafletFocusLocation?: LeafletFocusLocation | null
   mapModeOverride?: MapProviderMode
+  focusedVehicleId?: string | null
+  onFocusVehicle?: (id: string | null) => void
+  onFitAll?: () => void
+  onAttachMapSlot?: (slot: HTMLDivElement | null) => void
 }) {
   const [filterMode, setFilterMode] = useState<'all' | 'live' | 'static' | 'stale'>('all')
-  const [focusedVehicleId, setFocusedVehicleId] = useState<string | null>(null)
+  const [localFocusedVehicleId, setLocalFocusedVehicleId] = useState<string | null>(null)
   const [fitAllSignal, setFitAllSignal] = useState(0)
+  const focusedVehicleId = controlledFocusedVehicleId !== undefined ? controlledFocusedVehicleId : localFocusedVehicleId
+  const setFocusedVehicleId = onFocusVehicle ?? setLocalFocusedVehicleId
   const [drawerOpen, setDrawerOpen] = useState(true)
 
   const validLocations = useMemo(
@@ -852,6 +908,7 @@ export function FullscreenTransportMapModal({
             onClick={() => {
               setFocusedVehicleId(null)
               setFitAllSignal((c) => c + 1)
+              onFitAll?.()
             }}
             className={cn(FORM_BTN_SECONDARY, 'h-7 px-2.5 text-[11.5px]')}
           >
@@ -872,19 +929,24 @@ export function FullscreenTransportMapModal({
       {/* Main Split Map + Collapsible Drawer */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="min-h-0 flex-1 p-3">
-          <TransportTrackingMap
-            liveLocations={filteredLocations}
-            liveMeta={liveMeta}
-            loading={loading}
-            hasActiveTrips={hasActiveTrips}
-            leafletFocusLocation={leafletFocusLocation}
-            mapModeOverride={mapModeOverride}
-            isMapVisible={open}
-            focusedVehicleId={focusedVehicleId}
-            fitAllSignal={fitAllSignal}
-            heightClassName="h-[calc(88dvh-165px)]"
-            onSelectVehicle={(id) => setFocusedVehicleId(id)}
-          />
+          {onAttachMapSlot ? (
+            <div ref={onAttachMapSlot} className="h-[calc(88dvh-165px)] w-full" />
+          ) : (
+            <TransportTrackingMap
+              projectId={projectId}
+              liveLocations={filteredLocations}
+              liveMeta={liveMeta}
+              loading={loading}
+              hasActiveTrips={hasActiveTrips}
+              leafletFocusLocation={leafletFocusLocation}
+              mapModeOverride={mapModeOverride}
+              isMapVisible={open}
+              focusedVehicleId={focusedVehicleId}
+              fitAllSignal={fitAllSignal}
+              heightClassName="h-[calc(88dvh-165px)]"
+              onSelectVehicle={(id) => setFocusedVehicleId(id)}
+            />
+          )}
         </div>
 
         {drawerOpen ? (

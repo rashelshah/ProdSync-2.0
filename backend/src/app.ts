@@ -120,6 +120,7 @@ export function createApp() {
   app.use('/api/food-beverages', foodBeveragesRouter)
   app.use('/api/reports', reportsRouter)
   app.use('/api/map', mapRouter)
+  app.use('/api/maps', mapRouter)
   app.use('/api/locations', locationsRouter)
   app.use('/api/assistant', assistantRouter)
   app.use('/api', transportRouter)

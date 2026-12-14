@@ -143,7 +143,7 @@ export interface LocationAmenityRecord {
   latitude: number | null
   longitude: number | null
   mapLink: string | null
-  source: 'manual' | 'mapbox'
+  source: 'manual' | 'osm_overpass' | 'osm' | 'mapbox'
   pinnedToCallSheet?: boolean
   updatedAt: string
 }

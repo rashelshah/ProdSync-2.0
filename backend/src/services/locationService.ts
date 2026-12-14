@@ -1,12 +1,14 @@
+import { adminClient } from '../config/supabaseClient'
 import type { LocationPoint } from '../models/transport.types'
+import { env } from '../utils/env'
 import { getCacheJson, setCacheJson } from './cache.service'
+import { checkAndConsumeQuota } from './mapQuotaService'
 import {
   getMapboxToken,
   getMapboxUsageState,
   hasMapboxToken,
   incrementMapboxUsage,
   mapboxUsageSnapshot,
-  safeMapboxCall,
   type MapboxUsageState,
   type MapProviderRole,
 } from './mapboxUsageService'
@@ -15,7 +17,7 @@ export { hasMapboxToken }
 export { incrementMapboxUsage }
 export type { MapProviderRole }
 
-export type GeocodeProvider = 'cache' | 'osm' | 'mapbox'
+export type GeocodeProvider = 'cache' | 'osm' | 'mapbox_fallback'
 
 export interface LocationSuggestionRecord {
   id: string
@@ -44,12 +46,12 @@ export interface ForwardGeocodeResult {
 
 interface ReverseCacheEntry {
   address: string
-  provider: Exclude<GeocodeProvider, 'cache'>
+  provider: 'osm'
 }
 
 interface SearchCacheEntry {
   suggestions: LocationSuggestionRecord[]
-  provider: Exclude<GeocodeProvider, 'cache'>
+  provider: 'osm'
 }
 
 type NormalizedLocation = {
@@ -57,12 +59,14 @@ type NormalizedLocation = {
   longitude: number
 }
 
-const CACHE_TTL_SECONDS = 24 * 60 * 60
+const CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
 const OSM_THROTTLE_MS = 1_000
 const REQUEST_TIMEOUT_MS = 8_000
-const OSM_REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse'
-const OSM_FORWARD_URL = 'https://nominatim.openstreetmap.org/search'
-const MAPBOX_FORWARD_URL = 'https://api.mapbox.com/search/geocode/v6/forward'
+const MAPBOX_FALLBACK_TIMEOUT_MS = 5_000
+const OSM_REVERSE_URL = `${env.osmGeocoderBaseUrl}/reverse`
+const OSM_FORWARD_URL = `${env.osmGeocoderBaseUrl}/search`
+const MAPBOX_FORWARD_URL = 'https://api.mapbox.com/search/searchbox/v1/forward'
+const MAPBOX_REVERSE_URL = 'https://api.mapbox.com/search/geocode/v6/reverse'
 
 const reverseInflight = new Map<string, Promise<ReverseGeocodeResult>>()
 const searchInflight = new Map<string, Promise<ForwardGeocodeResult>>()
@@ -74,15 +78,22 @@ function sleep(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-function getRequestHeaders() {
+function getOsmRequestHeaders() {
   return {
     Accept: 'application/json',
-    'User-Agent': 'ProdSync/2.0 transport-location-service',
+    'User-Agent': env.osmUserAgent,
+  }
+}
+
+function getMapboxRequestHeaders() {
+  return {
+    Accept: 'application/json',
+    'User-Agent': env.osmUserAgent,
   }
 }
 
 function normalizeCoordinate(value: number) {
-  return Number(value.toFixed(5))
+  return Number(value.toFixed(4))
 }
 
 function normalizeLocation(latitude: number, longitude: number): NormalizedLocation {
@@ -93,7 +104,7 @@ function normalizeLocation(latitude: number, longitude: number): NormalizedLocat
 }
 
 function formatCoordinate(value: number) {
-  return normalizeCoordinate(value).toFixed(5)
+  return normalizeCoordinate(value).toFixed(4)
 }
 
 function coordinateFallback(location: NormalizedLocation) {
@@ -108,13 +119,13 @@ function searchCacheKey(query: string) {
   return `search:${(query ?? '').trim().toLowerCase()}`
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
+async function fetchJson<T>(url: string, headers: Record<string, string>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
 
   try {
     const response = await fetch(url, {
-      headers: getRequestHeaders(),
+      headers,
       signal: controller.signal,
     })
 
@@ -148,14 +159,6 @@ function normalizeAddress(value: string | null | undefined, fallback: string) {
   return trimmed || fallback
 }
 
-function normalizeText(value: string | null | undefined) {
-  return (value ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .replace(/\s+/g, ' ')
-}
-
 function extractAddressParts(properties: Record<string, unknown>) {
   return [
     properties.name,
@@ -186,7 +189,7 @@ export function getMapProvider(userRole: MapProviderRole, budget?: MapboxBudgetS
     return 'osm'
   }
 
-  if (budget && (!budget.enabled || budget.mode === 'disabled')) {
+  if (budget && (!budget.enabled || budget.mode === 'disabled' || budget.circuitOpen)) {
     return 'osm'
   }
 
@@ -198,23 +201,11 @@ export function getMapProvider(userRole: MapProviderRole, budget?: MapboxBudgetS
 }
 
 export async function getMapboxBudgetState(): Promise<MapboxBudgetState> {
-  return getMapboxUsageState()
+  return getMapboxUsageState('mapbox_search_box')
 }
 
-function canUseMapboxForFallback(userRole: MapProviderRole, budget: MapboxBudgetState) {
-  return getMapProvider(userRole, budget) === 'mapbox' && budget.mode !== 'disabled'
-}
-
-function canUseMapboxForWeakSearch(userRole: MapProviderRole, budget: MapboxBudgetState) {
-  return getMapProvider(userRole, budget) === 'mapbox' && budget.mode === 'normal'
-}
-
-export function providerOrder(userRole: MapProviderRole, budget: MapboxBudgetState): Array<Exclude<GeocodeProvider, 'cache'>> {
-  if (getMapProvider(userRole, budget) !== 'mapbox' || budget.mode === 'disabled') {
-    return ['osm']
-  }
-
-  return ['osm', 'mapbox']
+export function providerOrder(_userRole: MapProviderRole, _budget: MapboxBudgetState): Array<Exclude<GeocodeProvider, 'cache'>> {
+  return ['osm', 'mapbox_fallback']
 }
 
 async function reverseWithOsm(location: NormalizedLocation) {
@@ -226,8 +217,41 @@ async function reverseWithOsm(location: NormalizedLocation) {
     addressdetails: '1',
   })
 
-  const payload = await scheduleOsmRequest(() => fetchJson<{ display_name?: string }>(`${OSM_REVERSE_URL}?${params.toString()}`))
-  return normalizeAddress(payload.display_name, coordinateFallback(location))
+  const payload = await scheduleOsmRequest(() =>
+    fetchJson<{ display_name?: string }>(`${OSM_REVERSE_URL}?${params.toString()}`, getOsmRequestHeaders()),
+  )
+  return normalizeAddress(payload.display_name, '')
+}
+
+async function reverseWithMapboxFallback(location: NormalizedLocation): Promise<string | null> {
+  const quota = await checkAndConsumeQuota('mapbox_geocoding', 1)
+  if (!quota.allowed) {
+    return null
+  }
+  const token = getMapboxToken()
+  if (!token) return null
+
+  const params = new URLSearchParams({
+    longitude: String(location.longitude),
+    latitude: String(location.latitude),
+    limit: '1',
+    access_token: token,
+  })
+  const payload = await fetchJson<{
+    features?: Array<{
+      properties?: Record<string, unknown>
+      place_name?: string
+      name_preferred?: string
+    }>
+  }>(`${MAPBOX_REVERSE_URL}?${params.toString()}`, getMapboxRequestHeaders(), MAPBOX_FALLBACK_TIMEOUT_MS)
+
+  const feature = payload.features?.[0]
+  if (!feature) return null
+  const label = buildSuggestionLabel(
+    feature.properties ?? {},
+    normalizeAddress(feature.place_name ?? feature.name_preferred, ''),
+  )
+  return label || null
 }
 
 async function searchWithOsm(query: string) {
@@ -238,13 +262,15 @@ async function searchWithOsm(query: string) {
     addressdetails: '1',
   })
 
-  const payload = await scheduleOsmRequest(() => fetchJson<Array<{
-    lat?: string
-    lon?: string
-    display_name?: string
-    place_id?: number
-    name?: string
-  }>>(`${OSM_FORWARD_URL}?${params.toString()}`))
+  const payload = await scheduleOsmRequest(() =>
+    fetchJson<Array<{
+      lat?: string
+      lon?: string
+      display_name?: string
+      place_id?: number
+      name?: string
+    }>>(`${OSM_FORWARD_URL}?${params.toString()}`, getOsmRequestHeaders()),
+  )
 
   return payload.reduce<LocationSuggestionRecord[]>((accumulator, item, index) => {
     const latitude = Number(item.lat)
@@ -268,14 +294,30 @@ async function searchWithOsm(query: string) {
   }, []).slice(0, 5)
 }
 
-async function searchWithMapbox(query: string) {
+async function searchWithMapboxFallback(
+  query: string,
+  options?: { proximity?: { latitude: number; longitude: number } | null; country?: string | null },
+) {
+  const quota = await checkAndConsumeQuota('mapbox_search_box', 1)
+  if (!quota.allowed) {
+    return []
+  }
+
   const token = getMapboxToken()
+  if (!token) return []
+
   const params = new URLSearchParams({
     q: query,
     access_token: token,
     limit: '5',
-    autocomplete: 'true',
+    auto_complete: 'false',
   })
+  if (options?.proximity && Number.isFinite(options.proximity.latitude) && Number.isFinite(options.proximity.longitude)) {
+    params.set('proximity', `${options.proximity.longitude},${options.proximity.latitude}`)
+  }
+  if (options?.country) {
+    params.set('country', options.country)
+  }
 
   const payload = await fetchJson<{
     features?: Array<{
@@ -286,9 +328,9 @@ async function searchWithMapbox(query: string) {
       name_preferred?: string
       text?: string
     }>
-  }>(`${MAPBOX_FORWARD_URL}?${params.toString()}`)
+  }>(`${MAPBOX_FORWARD_URL}?${params.toString()}`, getMapboxRequestHeaders(), MAPBOX_FALLBACK_TIMEOUT_MS)
 
-  const suggestions = (payload.features ?? []).reduce<LocationSuggestionRecord[]>((accumulator, feature, index) => {
+  return (payload.features ?? []).reduce<LocationSuggestionRecord[]>((accumulator, feature, index) => {
     const latitude = feature.geometry?.coordinates?.[1]
     const longitude = feature.geometry?.coordinates?.[0]
 
@@ -315,42 +357,103 @@ async function searchWithMapbox(query: string) {
 
     return accumulator
   }, []).slice(0, 5)
-
-  await incrementMapboxUsage()
-  return suggestions
 }
 
-function osmSearchLooksWeak(query: string, suggestions: LocationSuggestionRecord[]) {
-  if (suggestions.length === 0) {
-    return true
+async function readReverseCache(location: NormalizedLocation): Promise<ReverseCacheEntry | null> {
+  const key = reverseCacheKey(location)
+  const mem = await getCacheJson<ReverseCacheEntry>(key)
+  if (mem?.address && mem.provider === 'osm') return mem
+
+  try {
+    const { data, error } = await adminClient
+      .from('osm_geocode_cache')
+      .select('response_json, source_provider, expires_at')
+      .eq('cache_key', key)
+      .eq('lookup_type', 'reverse')
+      .maybeSingle()
+
+    if (!error && data) {
+      const row = data as { response_json?: { address?: string }; expires_at?: string }
+      if (row.expires_at && new Date(row.expires_at).getTime() > Date.now() && row.response_json?.address) {
+        const hit: ReverseCacheEntry = { address: row.response_json.address, provider: 'osm' }
+        await setCacheJson(key, hit, CACHE_TTL_SECONDS)
+        return hit
+      }
+    }
+  } catch {
+    // Non-fatal if migration 035 not yet applied
   }
+  return null
+}
 
-  const normalizedQuery = normalizeText(query)
-  const queryTokens = normalizedQuery.split(' ').filter(token => token.length >= 2)
-  if (queryTokens.length === 0) {
-    return false
+async function readSearchCache(query: string): Promise<SearchCacheEntry | null> {
+  const key = searchCacheKey(query)
+  const mem = await getCacheJson<SearchCacheEntry>(key)
+  if (mem && mem.provider === 'osm' && mem.suggestions.length > 0) return mem
+
+  try {
+    const { data, error } = await adminClient
+      .from('osm_geocode_cache')
+      .select('response_json, source_provider, expires_at')
+      .eq('cache_key', key)
+      .eq('lookup_type', 'search')
+      .maybeSingle()
+
+    if (!error && data) {
+      const row = data as { response_json?: { suggestions?: LocationSuggestionRecord[] }; expires_at?: string }
+      const suggestions = row.response_json?.suggestions ?? []
+      if (row.expires_at && new Date(row.expires_at).getTime() > Date.now() && suggestions.length > 0) {
+        const hit: SearchCacheEntry = { suggestions, provider: 'osm' }
+        await setCacheJson(key, hit, CACHE_TTL_SECONDS)
+        return hit
+      }
+    }
+  } catch {
+    // Non-fatal if migration 035 not yet applied
   }
-
-  return !suggestions.slice(0, 3).some(suggestion => {
-    const label = normalizeText(`${suggestion.label} ${suggestion.address}`)
-    return queryTokens.every(token => label.includes(token))
-  })
+  return null
 }
 
-async function readReverseCache(location: NormalizedLocation) {
-  return getCacheJson<ReverseCacheEntry>(reverseCacheKey(location))
+async function writeReverseOsmCache(location: NormalizedLocation, address: string) {
+  if (!address || address === 'Location unavailable') return
+  const key = reverseCacheKey(location)
+  const entry: ReverseCacheEntry = { address, provider: 'osm' }
+  await setCacheJson(key, entry, CACHE_TTL_SECONDS)
+  try {
+    await adminClient.from('osm_geocode_cache').upsert(
+      {
+        cache_key: key,
+        lookup_type: 'reverse',
+        response_json: { address },
+        source_provider: 'osm',
+        expires_at: new Date(Date.now() + CACHE_TTL_SECONDS * 1000).toISOString(),
+      },
+      { onConflict: 'cache_key' },
+    )
+  } catch {
+    // Non-fatal if migration 035 not yet applied
+  }
 }
 
-async function readSearchCache(query: string) {
-  return getCacheJson<SearchCacheEntry>(searchCacheKey(query))
-}
-
-async function writeReverseCache(location: NormalizedLocation, entry: ReverseCacheEntry) {
-  await setCacheJson(reverseCacheKey(location), entry, CACHE_TTL_SECONDS)
-}
-
-async function writeSearchCache(query: string, entry: SearchCacheEntry) {
-  await setCacheJson(searchCacheKey(query), entry, CACHE_TTL_SECONDS)
+async function writeSearchOsmCache(query: string, suggestions: LocationSuggestionRecord[]) {
+  if (suggestions.length === 0) return
+  const key = searchCacheKey(query)
+  const entry: SearchCacheEntry = { suggestions, provider: 'osm' }
+  await setCacheJson(key, entry, CACHE_TTL_SECONDS)
+  try {
+    await adminClient.from('osm_geocode_cache').upsert(
+      {
+        cache_key: key,
+        lookup_type: 'search',
+        response_json: { suggestions },
+        source_provider: 'osm',
+        expires_at: new Date(Date.now() + CACHE_TTL_SECONDS * 1000).toISOString(),
+      },
+      { onConflict: 'cache_key' },
+    )
+  } catch {
+    // Non-fatal if migration 035 not yet applied
+  }
 }
 
 export async function reverseGeocode(
@@ -376,7 +479,7 @@ export async function reverseGeocode(
       return {
         address: cached.address,
         provider: 'cache',
-        sourceProvider: cached.provider,
+        sourceProvider: 'osm',
         cacheHit: true,
         budget: mapboxBudgetSnapshot(budget),
       }
@@ -391,13 +494,15 @@ export async function reverseGeocode(
     const request = (async () => {
       try {
         const address = await reverseWithOsm(location)
-        await writeReverseCache(location, { address, provider: 'osm' })
-        return {
-          address,
-          provider: 'osm' as const,
-          sourceProvider: 'osm' as const,
-          cacheHit: false,
-          budget: mapboxBudgetSnapshot(await getMapboxBudgetState()),
+        if (address) {
+          await writeReverseOsmCache(location, address)
+          return {
+            address,
+            provider: 'osm' as const,
+            sourceProvider: 'osm' as const,
+            cacheHit: false,
+            budget: mapboxBudgetSnapshot(await getMapboxBudgetState()),
+          }
         }
       } catch (error) {
         console.warn('[location][reverse] osm failed', {
@@ -407,10 +512,26 @@ export async function reverseGeocode(
         })
       }
 
-      const fallbackAddress = 'Location unavailable'
-      await writeReverseCache(location, { address: fallbackAddress, provider: 'osm' })
+      // Single guarded Mapbox fallback ONLY when OSM fails or yields empty address
+      try {
+        const mapboxAddress = await reverseWithMapboxFallback(location)
+        if (mapboxAddress) {
+          return {
+            address: mapboxAddress,
+            provider: 'mapbox_fallback' as const,
+            sourceProvider: 'mapbox_fallback' as const,
+            cacheHit: false,
+            budget: mapboxBudgetSnapshot(await getMapboxBudgetState()),
+          }
+        }
+      } catch (err) {
+        console.warn('[location][reverse] mapbox fallback skipped', {
+          error: err instanceof Error ? err.message : err,
+        })
+      }
+
       return {
-        address: fallbackAddress,
+        address: coordinateFallback(location),
         provider: 'osm' as const,
         sourceProvider: 'osm' as const,
         cacheHit: false,
@@ -435,11 +556,12 @@ export async function reverseGeocode(
 
 export async function forwardGeocode(
   query: string | null | undefined,
-  userRole: MapProviderRole = 'MEMBER',
+  _userRole: MapProviderRole = 'MEMBER',
+  options?: { proximity?: { latitude: number; longitude: number } | null; country?: string | null },
 ): Promise<ForwardGeocodeResult> {
   const normalizedQuery = (query ?? '').trim()
   const budget = await getMapboxBudgetState()
-  if (normalizedQuery.length < 2) {
+  if (normalizedQuery.length < 3) {
     return {
       suggestions: [],
       provider: 'cache',
@@ -455,7 +577,7 @@ export async function forwardGeocode(
       return {
         suggestions: cached.suggestions,
         provider: 'cache',
-        sourceProvider: cached.provider,
+        sourceProvider: 'osm',
         cacheHit: true,
         budget: mapboxBudgetSnapshot(budget),
       }
@@ -469,13 +591,12 @@ export async function forwardGeocode(
 
     const request = (async () => {
       let osmSuggestions: LocationSuggestionRecord[] = []
+      let osmErrored = false
 
       try {
         osmSuggestions = await searchWithOsm(normalizedQuery)
-        const shouldFallbackToMapbox = osmSearchLooksWeak(normalizedQuery, osmSuggestions)
-
-        if (!shouldFallbackToMapbox) {
-          await writeSearchCache(normalizedQuery, { suggestions: osmSuggestions, provider: 'osm' })
+        if (osmSuggestions.length > 0) {
+          await writeSearchOsmCache(normalizedQuery, osmSuggestions)
           return {
             suggestions: osmSuggestions,
             provider: 'osm' as const,
@@ -484,41 +605,36 @@ export async function forwardGeocode(
             budget: mapboxBudgetSnapshot(await getMapboxBudgetState()),
           }
         }
-
-        const allowMapbox = osmSuggestions.length === 0
-          ? canUseMapboxForFallback(userRole, budget)
-          : canUseMapboxForWeakSearch(userRole, budget)
-
-        if (allowMapbox) {
-          const mapboxSuggestions = await safeMapboxCall(() => searchWithMapbox(normalizedQuery))
-          if (mapboxSuggestions && mapboxSuggestions.length > 0) {
-            await writeSearchCache(normalizedQuery, { suggestions: mapboxSuggestions, provider: 'mapbox' })
-            return {
-              suggestions: mapboxSuggestions,
-              provider: 'mapbox' as const,
-              sourceProvider: 'mapbox' as const,
-              cacheHit: false,
-              budget: mapboxBudgetSnapshot(await getMapboxBudgetState()),
-            }
-          }
-        }
-
-        await writeSearchCache(normalizedQuery, { suggestions: osmSuggestions, provider: 'osm' })
-        return {
-          suggestions: osmSuggestions,
-          provider: 'osm' as const,
-          sourceProvider: 'osm' as const,
-          cacheHit: false,
-          budget: mapboxBudgetSnapshot(await getMapboxBudgetState()),
-        }
       } catch (error) {
+        osmErrored = true
         console.warn('[location][search] osm failed', {
           query: normalizedQuery,
           error: error instanceof Error ? error.message : error,
         })
       }
 
-      await writeSearchCache(normalizedQuery, { suggestions: [], provider: 'osm' })
+      // Guarded single fallback ONLY if OSM failed OR returned 0 usable results
+      if (osmErrored || osmSuggestions.length === 0) {
+        try {
+          const mapboxSuggestions = await searchWithMapboxFallback(normalizedQuery, options)
+          if (mapboxSuggestions.length > 0) {
+            // Mapbox ToS compliance: never permanently cache unconfirmed Mapbox suggestions
+            return {
+              suggestions: mapboxSuggestions,
+              provider: 'mapbox_fallback' as const,
+              sourceProvider: 'mapbox_fallback' as const,
+              cacheHit: false,
+              budget: mapboxBudgetSnapshot(await getMapboxBudgetState()),
+            }
+          }
+        } catch (err) {
+          console.warn('[location][search] mapbox fallback failed', {
+            query: normalizedQuery,
+            error: err instanceof Error ? err.message : err,
+          })
+        }
+      }
+
       return {
         suggestions: [],
         provider: 'osm' as const,

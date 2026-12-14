@@ -130,7 +130,7 @@ export interface LocationAmenityRecord {
   latitude: number | null
   longitude: number | null
   mapLink: string | null
-  source: 'manual' | 'mapbox'
+  source: 'manual' | 'osm_overpass' | 'osm' | 'mapbox'
   pinnedToCallSheet?: boolean
   updatedAt: string
 }
@@ -253,7 +253,7 @@ export interface LocationSearchSuggestion {
   address: string
   latitude: number
   longitude: number
-  source: 'backend' | 'mapbox'
+  source: 'backend' | 'osm' | 'mapbox' | 'mapbox_fallback'
   meta?: {
     featureType?: string
     poiCategories?: string[]
@@ -271,7 +271,7 @@ export interface NearbyAmenitySuggestion {
   latitude: number | null
   longitude: number | null
   mapLink: string | null
-  source: 'mapbox' | 'manual'
+  source: 'mapbox' | 'manual' | 'osm_overpass' | 'osm'
   metadata?: {
     featureType?: string
     poiCategories?: string[]
@@ -287,7 +287,7 @@ export interface NearbyHotelSuggestion {
   latitude: number | null
   longitude: number | null
   mapLink: string | null
-  source: 'mapbox' | 'manual'
+  source: 'mapbox' | 'manual' | 'osm_overpass' | 'osm'
   metadata?: {
     featureType?: string
     poiCategories?: string[]
@@ -339,7 +339,7 @@ export interface UpsertLocationAmenityInput {
   longitude?: number
   mapLink?: string | null
   pinnedToCallSheet?: boolean
-  source?: 'manual' | 'mapbox'
+  source?: 'manual' | 'osm_overpass' | 'osm' | 'mapbox'
 }
 
 export interface CreateLocationCommentInput {

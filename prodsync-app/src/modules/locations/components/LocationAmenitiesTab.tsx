@@ -64,7 +64,7 @@ interface MergedAmenityItem {
   latitude: number | null
   longitude: number | null
   mapLink: string | null
-  source: 'manual' | 'mapbox'
+  source: 'manual' | 'osm_overpass' | 'osm' | 'mapbox'
   pinnedToCallSheet: boolean
 }
 
@@ -77,6 +77,8 @@ export function LocationAmenitiesTab({
   isDiscovering,
   canManage,
   isSavingAmenity,
+  attribution,
+  notice,
   onSaveAmenity,
   onTogglePinAmenity,
   onDeleteAmenity,
@@ -90,6 +92,8 @@ export function LocationAmenitiesTab({
   isDiscovering: boolean
   canManage: boolean
   isSavingAmenity: boolean
+  attribution?: string
+  notice?: string
   onSaveAmenity: (values: UpsertLocationAmenityInput) => Promise<unknown>
   onTogglePinAmenity: (amenityId: string, pinned: boolean) => Promise<unknown>
   onDeleteAmenity: (amenityId: string) => Promise<unknown>
@@ -161,7 +165,7 @@ export function LocationAmenitiesTab({
         latitude: item.latitude,
         longitude: item.longitude,
         mapLink: item.mapLink,
-        source: 'mapbox',
+        source: item.source ?? 'osm_overpass',
         pinnedToCallSheet: false,
       })
     }
@@ -180,7 +184,7 @@ export function LocationAmenitiesTab({
         latitude: hotel.latitude,
         longitude: hotel.longitude,
         mapLink: hotel.mapLink,
-        source: 'mapbox',
+        source: hotel.source ?? 'osm_overpass',
         pinnedToCallSheet: false,
       })
     }
@@ -532,6 +536,16 @@ export function LocationAmenitiesTab({
           />
         </div>
       )}
+
+      {notice ? (
+        <div className="border-l-2 border-amber-500/70 bg-amber-500/[0.06] px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+          {notice}
+        </div>
+      ) : null}
+
+      <p className="pt-1 text-right text-[11px] text-[color:var(--app-muted)]">
+        {attribution || 'Data © OpenStreetMap contributors'}
+      </p>
 
       {/* Add Custom Spot Modal */}
       <AppModal

@@ -2,10 +2,12 @@ import { adminClient } from '../config/supabaseClient'
 import { env } from '../utils/env'
 import { runtimeProcess } from '../utils/runtime'
 import { getCacheString, incrementCacheCounter } from './cache.service'
+import { checkAndConsumeQuota, currentUtcPeriodYm, type MapboxServiceKey } from './mapQuotaService'
 
 export type MapboxMode = 'normal' | 'restricted' | 'disabled'
 export type MapProvider = 'mapbox' | 'osm'
 export type MapProviderRole = 'ADMIN' | 'PRODUCER' | 'CAPTAIN' | 'DRIVER' | 'MEMBER'
+export type { MapboxServiceKey }
 
 export interface MapboxUsageState {
   dailyCount: number
@@ -22,13 +24,13 @@ export interface MapboxUsageState {
 
 export const LIMITS = {
   SAFE: 70,
-  CIRCUIT_OPEN: 85,
+  CIRCUIT_OPEN: 90,
   WARNING: 85,
   CRITICAL: 100,
 } as const
 
 function currentPeriodYm() {
-  return new Date().toISOString().slice(0, 7)
+  return currentUtcPeriodYm()
 }
 
 function dailyUsageKey() {
@@ -82,33 +84,37 @@ function logModeTransition(mode: MapboxMode) {
     console.warn('Mapbox -> Restricted mode')
   }
   if (mode === 'disabled') {
-    console.warn('Mapbox -> Circuit breaker open (85%+ quota or disabled), switching to OSM')
+    console.warn('Mapbox -> Circuit breaker open (90% / 45K quota or disabled), switching to OSM')
   }
   lastLoggedMode = mode
 }
 
-async function readDbMonthlyQuota(): Promise<{ count: number; limit: number; circuitOpen: boolean } | null> {
+async function readDbMonthlyQuota(serviceKey: MapboxServiceKey = 'mapbox_web_loads'): Promise<{ count: number; limit: number; safeLimit: number; circuitOpen: boolean } | null> {
   try {
     const period = currentPeriodYm()
     const { data, error } = await adminClient
       .from('api_quota_usage')
-      .select('request_count, monthly_limit, circuit_open')
-      .eq('provider', 'mapbox')
+      .select('request_count, monthly_limit, safe_limit, circuit_open')
+      .eq('provider', serviceKey)
       .eq('period_ym', period)
       .maybeSingle()
 
     if (error || !data) return null
+    const typed = data as { request_count?: number; monthly_limit?: number; safe_limit?: number; circuit_open?: boolean }
+    const limit = Math.min(50_000, Number(typed.monthly_limit ?? env.mapboxMonthlyLimit))
+    const safeLimit = Math.min(limit, Number(typed.safe_limit ?? env.mapboxSafeLimit))
     return {
-      count: Number((data as { request_count?: number }).request_count ?? 0),
-      limit: Number((data as { monthly_limit?: number }).monthly_limit ?? env.mapboxMonthlyLimit),
-      circuitOpen: Boolean((data as { circuit_open?: boolean }).circuit_open),
+      count: Number(typed.request_count ?? 0),
+      limit,
+      safeLimit,
+      circuitOpen: Boolean(typed.circuit_open) || Number(typed.request_count ?? 0) >= safeLimit,
     }
   } catch {
     return null
   }
 }
 
-export async function getMapboxUsageState(): Promise<MapboxUsageState> {
+export async function getMapboxUsageState(serviceKey: MapboxServiceKey = 'mapbox_web_loads'): Promise<MapboxUsageState> {
   if (!hasMapboxToken()) {
     logModeTransition('disabled')
     return {
@@ -125,18 +131,20 @@ export async function getMapboxUsageState(): Promise<MapboxUsageState> {
     }
   }
 
-  const [dailyResult, monthlyResult, dbQuota] = await Promise.all([
+  const [dailyResult, monthlyResult, fallbackCounterResult, dbQuota] = await Promise.all([
     getCacheString(dailyUsageKey()).catch(() => null),
     getCacheString(monthlyUsageKey()).catch(() => null),
-    readDbMonthlyQuota(),
+    getCacheString(`mapbox:quota:${serviceKey}:${currentPeriodYm()}`).catch(() => null),
+    readDbMonthlyQuota(serviceKey),
   ])
 
   const dailyCount = Number(dailyResult ?? 0)
-  const monthlyCount = Math.max(Number(monthlyResult ?? 0), dbQuota?.count ?? 0)
+  const monthlyCount = Math.max(Number(monthlyResult ?? 0), Number(fallbackCounterResult ?? 0), dbQuota?.count ?? 0)
   const monthlyLimit = dbQuota?.limit ?? env.mapboxMonthlyLimit
+  const safeLimit = dbQuota?.safeLimit ?? env.mapboxSafeLimit
   const percentages = calculateUsagePercent(dailyCount, monthlyCount, monthlyLimit)
 
-  if (dbQuota?.circuitOpen || percentages.usagePercent >= LIMITS.CIRCUIT_OPEN) {
+  if (dbQuota?.circuitOpen || monthlyCount >= safeLimit || percentages.monthlyUsagePercent >= LIMITS.CIRCUIT_OPEN) {
     logModeTransition('disabled')
     return {
       dailyCount,
@@ -146,7 +154,7 @@ export async function getMapboxUsageState(): Promise<MapboxUsageState> {
       circuitOpen: true,
       mapEngineOverride: 'osm',
       mode: 'disabled',
-      reason: 'Monthly quota circuit breaker tripped (>=85%)',
+      reason: 'Monthly quota circuit breaker tripped (>=90% / 45,000)',
     }
   }
 
@@ -175,41 +183,16 @@ export async function getMapboxUsageState(): Promise<MapboxUsageState> {
   }
 }
 
-export async function incrementMapboxUsage() {
+export async function incrementMapboxUsage(serviceKey: MapboxServiceKey = 'mapbox_web_loads') {
   if (!hasMapboxToken()) {
     return
   }
 
-  const [, monthlyRes] = await Promise.allSettled([
+  await Promise.allSettled([
     incrementCacheCounter(dailyUsageKey(), secondsUntilEndOfDay()),
     incrementCacheCounter(monthlyUsageKey(), secondsUntilEndOfMonth()),
+    checkAndConsumeQuota(serviceKey, 1),
   ])
-
-  const period = currentPeriodYm()
-  const monthlyCount = monthlyRes.status === 'fulfilled' ? Number(monthlyRes.value ?? 1) : 1
-  const monthlyLimit = env.mapboxMonthlyLimit || 200_000
-  const circuitOpen = monthlyLimit > 0 && (monthlyCount / monthlyLimit) * 100 >= LIMITS.CIRCUIT_OPEN
-
-  try {
-    const existing = await readDbMonthlyQuota()
-    const nextCount = Math.max((existing?.count ?? 0) + 1, monthlyCount)
-    const shouldOpen = circuitOpen || (monthlyLimit > 0 && (nextCount / monthlyLimit) * 100 >= LIMITS.CIRCUIT_OPEN)
-    await adminClient
-      .from('api_quota_usage')
-      .upsert(
-        {
-          provider: 'mapbox',
-          period_ym: period,
-          request_count: nextCount,
-          monthly_limit: monthlyLimit,
-          circuit_open: shouldOpen,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'provider,period_ym' },
-      )
-  } catch {
-    // Non-fatal fallback when DB migration 034 has not been applied yet
-  }
 }
 
 export function mapboxUsageSnapshot(state: MapboxUsageState) {

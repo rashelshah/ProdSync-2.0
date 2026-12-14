@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireAuth } from '../../middlewares/auth'
 import { authorizeRoles, requireProjectAccess } from '../../middlewares/rbac'
 import { getLocationProviderRole } from '../../services/location.service'
+import { checkAndConsumeQuota, getQuotaStatusSummary } from '../../services/mapQuotaService'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { getSecureDirections, getSecureMapRuntimeConfig } from './map.service'
 
@@ -27,6 +28,39 @@ mapRouter.get(
     const userRole = getLocationProviderRole(req)
     const config = await getSecureMapRuntimeConfig(userRole)
     res.json(config)
+  }),
+)
+
+mapRouter.post(
+  '/mapbox-load-check',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const projectId =
+      typeof req.body?.projectId === 'string' && req.body.projectId.trim()
+        ? req.body.projectId.trim()
+        : typeof req.query.projectId === 'string' && req.query.projectId.trim()
+          ? req.query.projectId.trim()
+          : undefined
+
+    const quota = await checkAndConsumeQuota('mapbox_web_loads', 1, { projectId })
+    res.json({
+      allowed: quota.allowed,
+      usagePct: quota.usagePct,
+      fallbackEngine: quota.fallbackEngine,
+      remaining: quota.remaining,
+      circuitOpen: quota.circuitOpen,
+    })
+  }),
+)
+
+mapRouter.get(
+  '/quota-status',
+  requireAuth,
+  requireProjectAccess,
+  authorizeRoles(['EP', 'LP']),
+  asyncHandler(async (_req, res) => {
+    const summary = await getQuotaStatusSummary()
+    res.json(summary)
   }),
 )
 

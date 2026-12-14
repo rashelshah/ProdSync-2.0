@@ -1,4 +1,8 @@
 import type { Request, Response } from 'express'
+import { z } from 'zod'
+import { fetchNearbyAmenitiesForLocation } from '../../services/osmAmenitiesService'
+import { getLocationProviderRole } from '../../services/location.service'
+import { forwardGeocode, reverseGeocode } from '../../services/locationService'
 import { HttpError } from '../../utils/httpError'
 import { canCommentOnLocations, canManageLocations, canUploadLocationMedia, canViewAllLocations, canViewLocations } from './locations.access'
 import {
@@ -289,4 +293,69 @@ export async function deleteLocationCostController(req: Request, res: Response) 
   const query = locationsProjectQuerySchema.parse(req.query)
   await deleteLocationCost(query.projectId, String(req.params.id ?? ''), String(req.params.costId ?? ''), req.authUser?.id ?? null)
   res.json({ ok: true })
+}
+
+export async function getLocationNearbyAmenitiesController(req: Request, res: Response) {
+  requireViewAccess(req)
+  const query = locationsProjectQuerySchema.parse(req.query)
+  const refresh = req.query.refresh === 'true' || req.query.refresh === '1'
+  const result = await fetchNearbyAmenitiesForLocation(query.projectId, String(req.params.id ?? ''), {
+    forceRefresh: refresh,
+  })
+  res.json(result)
+}
+
+const proxyGeocodeSchema = z.object({
+  projectId: z.string().uuid(),
+  query: z.string().trim().min(3).max(200),
+  proximity: z
+    .object({
+      latitude: z.coerce.number().min(-90).max(90),
+      longitude: z.coerce.number().min(-180).max(180),
+    })
+    .optional(),
+  country: z.string().trim().max(8).optional(),
+})
+
+export async function geocodeLocationProxyController(req: Request, res: Response) {
+  requireViewAccess(req)
+  const payload = proxyGeocodeSchema.parse(req.body)
+  const userRole = getLocationProviderRole(req)
+  const result = await forwardGeocode(payload.query, userRole, {
+    proximity: payload.proximity ?? null,
+    country: payload.country ?? null,
+  })
+  res.json({
+    suggestions: result.suggestions.map((item, idx) => ({
+      id: item.id || `geo-${idx}`,
+      label: item.label,
+      address: item.address,
+      latitude: item.location.latitude,
+      longitude: item.location.longitude,
+      source: result.sourceProvider === 'mapbox_fallback' ? 'mapbox_fallback' : 'osm',
+    })),
+    provider: result.sourceProvider,
+    cacheHit: result.cacheHit,
+  })
+}
+
+const proxyReverseGeocodeSchema = z.object({
+  projectId: z.string().uuid(),
+  latitude: z.coerce.number().min(-90).max(90),
+  longitude: z.coerce.number().min(-180).max(180),
+})
+
+export async function reverseGeocodeLocationProxyController(req: Request, res: Response) {
+  requireViewAccess(req)
+  const payload = proxyReverseGeocodeSchema.parse(req.body)
+  const userRole = getLocationProviderRole(req)
+  const result = await reverseGeocode(payload.latitude, payload.longitude, userRole)
+  res.json({
+    address: result.address,
+    name: result.address,
+    latitude: payload.latitude,
+    longitude: payload.longitude,
+    provider: result.sourceProvider,
+    cacheHit: result.cacheHit,
+  })
 }

@@ -14,7 +14,9 @@ import {
   deleteLocationDocumentController,
   deleteLocationMediaController,
   deleteLocationPermissionController,
+  geocodeLocationProxyController,
   getLocationDetailController,
+  getLocationNearbyAmenitiesController,
   getLocationsDashboardController,
   getLocationsReportsController,
   listLocationAmenitiesController,
@@ -25,6 +27,7 @@ import {
   listLocationPermissionsController,
   listLocationsController,
   listLocationTimelineController,
+  reverseGeocodeLocationProxyController,
   updateLocationAmenityController,
   updateLocationController,
   updateLocationCostController,
@@ -43,10 +46,14 @@ locationsRouter.post('/', authMiddleware, projectAccessMiddleware, asyncHandler(
 
 locationsRouter.get('/dashboard', authMiddleware, projectAccessMiddleware, asyncHandler(getLocationsDashboardController))
 locationsRouter.get('/reports', authMiddleware, projectAccessMiddleware, asyncHandler(getLocationsReportsController))
+locationsRouter.post('/geocode', authMiddleware, projectAccessMiddleware, asyncHandler(geocodeLocationProxyController))
+locationsRouter.post('/reverse-geocode', authMiddleware, projectAccessMiddleware, asyncHandler(reverseGeocodeLocationProxyController))
 
 locationsRouter.get('/:id', authMiddleware, projectAccessMiddleware, asyncHandler(getLocationDetailController))
 locationsRouter.patch('/:id', authMiddleware, projectAccessMiddleware, asyncHandler(updateLocationController))
 locationsRouter.delete('/:id', authMiddleware, projectAccessMiddleware, asyncHandler(deleteLocationController))
+
+locationsRouter.get('/:id/nearby-amenities', authMiddleware, projectAccessMiddleware, asyncHandler(getLocationNearbyAmenitiesController))
 
 locationsRouter.get('/:id/media', authMiddleware, projectAccessMiddleware, asyncHandler(listLocationMediaController))
 locationsRouter.post('/:id/media', authMiddleware, ...gateUpload('locations', locationMediaUpload.single('file')), asyncHandler(uploadLocationMediaController))
