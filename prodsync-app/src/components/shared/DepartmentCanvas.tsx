@@ -52,7 +52,7 @@ export function OpenKpiStrip({
             item.tone === 'critical'
               ? 'text-red-500 dark:text-red-400'
               : item.tone === 'warning'
-                ? 'text-amber-600 dark:text-amber-400'
+                ? 'text-warn'
                 : item.tone === 'success'
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-[color:var(--app-muted)]'
@@ -158,13 +158,13 @@ export function OperationalAlertBanner({
         'flex flex-wrap items-center justify-between gap-3 border-l-2 px-4 py-2.5',
         isCritical
           ? 'border-red-500/80 bg-red-500/[0.06]'
-          : 'border-amber-500/70 bg-amber-500/[0.06]',
+          : 'border-warn-fill/70 bg-warn-fill/[0.06]',
         className,
       )}
     >
       <div className="flex min-w-0 items-center gap-2.5">
         <AlertTriangle
-          className={cn('h-4 w-4 shrink-0', isCritical ? 'text-red-500' : 'text-amber-500')}
+          className={cn('h-4 w-4 shrink-0', isCritical ? 'text-red-500' : 'text-warn')}
           strokeWidth={1.75}
           aria-hidden="true"
         />
@@ -182,7 +182,7 @@ export function OperationalAlertBanner({
           'inline-flex shrink-0 items-center gap-1 text-[12.5px] font-medium transition-colors',
           isCritical
             ? 'text-red-600 hover:text-red-500 dark:text-red-400 dark:hover:text-red-300'
-            : 'text-amber-600 hover:text-amber-500 dark:text-amber-400 dark:hover:text-amber-300',
+            : 'text-warn',
         )}
       >
         <span>{actionLabel}</span>

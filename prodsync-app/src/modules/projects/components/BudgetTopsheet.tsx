@@ -8,7 +8,7 @@ import { reportsService } from '@/services/reports.service'
 import { cn, formatCurrency } from '@/utils'
 import type { ProjectCurrency } from '@/types'
 
-/** Share of the estimate already spent: green while there is room, orange close to the limit, red past it. */
+/** Share of the estimate already spent: green while there is room, ink close to the limit, red past it. */
 function VarianceBar({ estimate, actual }: { estimate: number; actual: number | null }) {
   if (actual === null || (estimate <= 0 && actual <= 0)) return <span className="opacity-40">—</span>
   const percent = estimate > 0 ? Math.round((actual / estimate) * 100) : 100
@@ -16,7 +16,7 @@ function VarianceBar({ estimate, actual }: { estimate: number; actual: number | 
   return (
     <span className="flex items-center gap-3" title={over ? 'Over the estimate' : 'Spent so far'}>
       <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-current/15">
-        <span className={cn('block h-full rounded-full', over ? 'bg-red-500' : percent >= 90 ? 'bg-orange-500' : 'bg-emerald-500')} style={{ width: `${Math.min(percent, 100)}%` }} />
+        <span className={cn('block h-full rounded-full', over ? 'bg-red-500' : percent >= 90 ? 'bg-brand-500' : 'bg-emerald-500')} style={{ width: `${Math.min(percent, 100)}%` }} />
       </span>
       <span className="w-11 text-right text-[12px]">{estimate > 0 ? `${percent}%` : 'Over'}</span>
     </span>

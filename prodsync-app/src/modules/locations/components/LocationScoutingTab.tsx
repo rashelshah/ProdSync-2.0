@@ -272,7 +272,7 @@ export function LocationScoutingTab({
                     ) : null}
                     {item.latitude != null && item.longitude != null ? (
                       <span className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-black/65 px-1.5 py-0.5 font-mono text-[10px] text-white backdrop-blur-sm">
-                        <MapPin className="h-2.5 w-2.5 text-[#FF8C38]" />
+                        <MapPin className="h-2.5 w-2.5 text-white" />
                         GPS
                       </span>
                     ) : null}
@@ -292,7 +292,7 @@ export function LocationScoutingTab({
                           title="Set as Play-Card cover photo"
                           className="inline-flex h-7 items-center gap-1 rounded-md bg-black/65 px-2 text-[10.5px] font-medium text-neutral-100 backdrop-blur-sm transition-colors hover:bg-black/85"
                         >
-                          <Sparkles className="h-3 w-3 text-[#FF8C38]" />
+                          <Sparkles className="h-3 w-3 text-white" />
                           <span>Cover</span>
                         </button>
                       ) : null}

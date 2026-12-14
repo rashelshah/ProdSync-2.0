@@ -700,7 +700,7 @@ export function CrewView() {
                   onClick={() => setShowEpSelfPunch((v) => !v)}
                   className={FORM_BTN_SECONDARY}
                 >
-                  <Clock className="h-3.5 w-3.5 text-orange-500" />
+                  <Clock className="h-3.5 w-3.5 text-brand-500" />
                   {showEpSelfPunch ? 'Hide My Punch' : 'My Punch'}
                 </button>
               ) : null}

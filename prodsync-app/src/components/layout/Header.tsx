@@ -138,11 +138,11 @@ export function Header({
                             alert.severity === 'critical'
                               ? 'text-red-500'
                               : alert.severity === 'warning'
-                                ? 'text-[color:var(--app-accent)]'
-                                : 'text-[color:var(--app-muted)]',
+                                ? 'text-warn'
+                                : 'text-blue-600 dark:text-blue-400',
                           )}
                         >
-                          {alert.severity === 'critical' ? 'error' : 'warning'}
+                          {alert.severity === 'critical' ? 'error' : alert.severity}
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[13px] font-medium text-[color:var(--app-text)]">{alert.title}</p>

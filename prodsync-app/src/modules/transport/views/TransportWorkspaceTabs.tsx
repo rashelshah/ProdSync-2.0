@@ -83,7 +83,7 @@ function TripStatusPill({ status }: { status: TripUI['status'] }) {
   if (status === 'active') return <StatusBadge variant="active" label="En Route" />
   if (status === 'completed') return <StatusBadge variant="completed" label="Completed" />
   if (status === 'flagged') return <StatusBadge variant="flagged" label="Flagged" />
-  if (status === 'planned') return <StatusBadge variant="pending" label="Planned" />
+  if (status === 'planned') return <StatusBadge variant="info" label="Planned" />
   return <StatusBadge variant="idle" label="Cancelled" />
 }
 
@@ -91,9 +91,7 @@ function OcrStatusPill({ status }: { status?: FuelOcrStatus }) {
   if (status === 'verified') return <StatusBadge variant="active" label="OCR Verified" />
   if (status === 'overridden') {
     return (
-      <span className="inline-flex items-center rounded-md border border-[color:var(--app-accent-border)] bg-[color:var(--app-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-accent-soft-text)]">
-        Overridden
-      </span>
+      <StatusBadge variant="warning" label="Overridden" />
     )
   }
   if (status === 'mismatch') return <StatusBadge variant="flagged" label="Mismatch" />
@@ -1427,13 +1425,13 @@ export function TransportAlertsTab({
                 key={alert.id}
                 className={cn(
                   'flex flex-col justify-between gap-3 border-l-2 bg-[color:var(--app-surface-recessed)] px-4 py-3.5',
-                  isCritical ? 'border-red-500' : 'border-amber-500/80',
+                  isCritical ? 'border-red-500' : 'border-warn-fill/80',
                 )}
               >
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <AlertTriangle
-                      className={cn('h-4 w-4 shrink-0', isCritical ? 'text-red-500' : 'text-amber-500')}
+                      className={cn('h-4 w-4 shrink-0', isCritical ? 'text-red-500' : 'text-warn')}
                       strokeWidth={1.75}
                     />
                     <StatusBadge

@@ -117,7 +117,7 @@ export function permissionStatusVariant(status: LocationPermissionStatus) {
     case 'approved':
       return 'approved' as const
     case 'submitted':
-      return 'active' as const
+      return 'info' as const
     case 'rejected':
     case 'expired':
       return 'rejected' as const

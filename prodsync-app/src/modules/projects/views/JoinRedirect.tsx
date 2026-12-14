@@ -19,7 +19,7 @@ import { getThemeVars, surfaceStyle, insetStyle, StageFrame, StepFooter } from '
 
 const statusTone: Record<ProjectStage, string> = {
   'pre-production': 'bg-zinc-100 text-zinc-700 dark:bg-white/8 dark:text-zinc-300',
-  shooting: 'bg-orange-100 text-orange-700 dark:bg-orange-500/12 dark:text-orange-400',
+  shooting: 'bg-brand-100 text-brand-700 dark:bg-brand-500/12 dark:text-brand-400',
   post: 'bg-sky-100 text-sky-700 dark:bg-sky-500/12 dark:text-sky-300',
 }
 
@@ -195,7 +195,7 @@ export function JoinRedirect() {
           modalStep === 'department' ? (
             <StageFrame width="810px" panelKey={stepKey}>
               <div style={{ marginBottom: '20px' }}>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 14px', borderRadius: '999px', background: 'rgba(255,106,61,0.12)', color: '#cf4c23', fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', marginBottom: '14px' }}>Joining Project • Step 1</div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 14px', borderRadius: '999px', background: 'var(--app-accent-soft)', color: 'var(--app-accent)', fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', marginBottom: '14px' }}>Joining Project • Step 1</div>
                 <h1 style={sectionTitleStyle}>Choose Your Department</h1>
                 <p style={copyStyle}>
                   Select the department you will be working under for <span style={{ color: 'var(--auth-text)', fontWeight: 600 }}>{projectPreview.name}</span>.
@@ -207,13 +207,13 @@ export function JoinRedirect() {
                   const Icon = departmentIcons[option.id]
                   const selected = joinDepartment === option.id
                   return (
-                    <button key={option.id} type="button" onClick={() => setJoinDepartment(option.id)} style={{ position: 'relative', borderRadius: '26px', padding: '18px 16px', textAlign: 'left', cursor: 'pointer', transform: selected ? 'translateY(-2px)' : 'none', ...surfaceStyle(isDark), boxShadow: selected ? '0 16px 28px rgba(255,106,61,0.12), var(--card-shadow)' : 'var(--card-shadow)', border: selected ? '1px solid rgba(255,106,61,0.3)' : isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.8)' }}>
-                      <span style={{ width: '48px', height: '48px', borderRadius: '16px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#c94d23', marginBottom: '16px', ...surfaceStyle(isDark) }}>
+                    <button key={option.id} type="button" onClick={() => setJoinDepartment(option.id)} style={{ position: 'relative', borderRadius: '26px', padding: '18px 16px', textAlign: 'left', cursor: 'pointer', transform: selected ? 'translateY(-2px)' : 'none', ...surfaceStyle(isDark), boxShadow: selected ? '0 16px 28px var(--app-accent-soft), var(--card-shadow)' : 'var(--card-shadow)', border: selected ? '1px solid var(--app-accent)' : isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.8)' }}>
+                      <span style={{ width: '48px', height: '48px', borderRadius: '16px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--app-accent)', marginBottom: '16px', ...surfaceStyle(isDark) }}>
                         <Icon size={21} />
                       </span>
                       <div style={{ fontSize: '0.98rem', fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.35, color: 'var(--auth-text)' }}>{option.label}</div>
                       <div style={{ marginTop: '8px', fontSize: '0.86rem', lineHeight: 1.62, color: 'var(--auth-muted)' }}>{option.description}</div>
-                      {selected ? <span style={{ position: 'absolute', right: '18px', bottom: '18px', color: '#ff6a3d' }}><CheckCircle2 size={18} /></span> : null}
+                      {selected ? <span style={{ position: 'absolute', right: '18px', bottom: '18px', color: 'var(--app-accent)' }}><CheckCircle2 size={18} /></span> : null}
                     </button>
                   )
                 })}
@@ -230,7 +230,7 @@ export function JoinRedirect() {
           ) : (
             <StageFrame width="810px" panelKey={stepKey}>
               <div style={{ marginBottom: '20px' }}>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 14px', borderRadius: '999px', background: 'rgba(255,106,61,0.12)', color: '#cf4c23', fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', marginBottom: '14px' }}>Joining Project • Step 2</div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 14px', borderRadius: '999px', background: 'var(--app-accent-soft)', color: 'var(--app-accent)', fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', marginBottom: '14px' }}>Joining Project • Step 2</div>
                 <h1 style={sectionTitleStyle}>Select Your Role</h1>
                 <p style={copyStyle}>Only roles mapped to {selectedDepartment.label.toLowerCase()} are shown here.</p>
               </div>
@@ -240,14 +240,14 @@ export function JoinRedirect() {
                   const Icon = roleIcons[option.id] ?? ShieldCheck
                   const selected = joinRole === option.id
                   return (
-                    <button key={option.id} type="button" onClick={() => setJoinRole(option.id)} style={{ position: 'relative', borderRadius: '26px', padding: '18px 16px', textAlign: 'left', cursor: 'pointer', transform: selected ? 'translateY(-2px)' : 'none', ...surfaceStyle(isDark), boxShadow: selected ? '0 16px 28px rgba(255,106,61,0.12), var(--card-shadow)' : 'var(--card-shadow)', border: selected ? '1px solid rgba(255,106,61,0.3)' : isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.8)' }}>
-                      <span style={{ width: '48px', height: '48px', borderRadius: '16px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#c94d23', marginBottom: '16px', ...surfaceStyle(isDark) }}>
+                    <button key={option.id} type="button" onClick={() => setJoinRole(option.id)} style={{ position: 'relative', borderRadius: '26px', padding: '18px 16px', textAlign: 'left', cursor: 'pointer', transform: selected ? 'translateY(-2px)' : 'none', ...surfaceStyle(isDark), boxShadow: selected ? '0 16px 28px var(--app-accent-soft), var(--card-shadow)' : 'var(--card-shadow)', border: selected ? '1px solid var(--app-accent)' : isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.8)' }}>
+                      <span style={{ width: '48px', height: '48px', borderRadius: '16px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--app-accent)', marginBottom: '16px', ...surfaceStyle(isDark) }}>
                         <Icon size={21} />
                       </span>
                       <div style={{ fontSize: '0.98rem', fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.35, color: 'var(--auth-text)' }}>{option.label}</div>
                       <div style={{ marginTop: '8px', fontSize: '0.86rem', lineHeight: 1.62, color: 'var(--auth-muted)' }}>{option.description}</div>
                       <div style={{ marginTop: '16px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--auth-soft)' }}>Mapped access: {option.accessRole}</div>
-                      {selected ? <span style={{ position: 'absolute', right: '18px', bottom: '18px', color: '#ff6a3d' }}><CheckCircle2 size={18} /></span> : null}
+                      {selected ? <span style={{ position: 'absolute', right: '18px', bottom: '18px', color: 'var(--app-accent)' }}><CheckCircle2 size={18} /></span> : null}
                     </button>
                   )
                 })}
@@ -309,7 +309,7 @@ export function JoinRedirect() {
               <button onClick={() => navigate('/projects')} className="btn-soft flex-1 py-3 text-base">
                 Cancel
               </button>
-              <button onClick={() => setShowRoleModal(true)} className="btn-primary flex-[2] py-3 text-base shadow-lg shadow-orange-500/20">
+              <button onClick={() => setShowRoleModal(true)} className="btn-primary flex-[2] py-3 text-base shadow-lg shadow-brand-500/20">
                 Join Project
               </button>
             </div>

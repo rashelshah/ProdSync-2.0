@@ -600,7 +600,7 @@ export function LocationAmenitiesTab({
       )}
 
       {notice ? (
-        <div className="border-l-2 border-amber-500/70 bg-amber-500/[0.06] px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+        <div className="border-l-2 border-warn-fill/70 bg-warn-fill/[0.06] px-3 py-2 text-[12px] text-warn">
           {notice}
         </div>
       ) : null}

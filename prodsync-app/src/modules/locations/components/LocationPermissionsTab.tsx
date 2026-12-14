@@ -574,7 +574,7 @@ export function LocationPermissionsTab({
                           isOverdue
                             ? 'text-red-500 dark:text-red-400'
                             : expiringSoon
-                              ? 'text-amber-600 dark:text-amber-400'
+                              ? 'text-warn'
                               : 'text-[color:var(--app-text)]',
                         )}
                       >

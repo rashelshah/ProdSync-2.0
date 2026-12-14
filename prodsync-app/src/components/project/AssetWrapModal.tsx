@@ -78,7 +78,7 @@ export function AssetWrapModal({
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex items-start gap-2.5 border-l-2 border-amber-500/70 bg-amber-500/[0.07] px-3.5 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">
+          <div className="flex items-start gap-2.5 border-l-2 border-warn-fill/70 bg-warn-fill/[0.07] px-3.5 py-2.5 text-[12.5px] text-warn">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <div>
               <p className="font-medium">
@@ -112,7 +112,7 @@ export function AssetWrapModal({
                       <p className="truncate font-medium text-[color:var(--app-text)]">{item.name}</p>
                       <p className="truncate text-[11.5px] text-[color:var(--app-muted)]">{item.detail}</p>
                     </div>
-                    <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10.5px] font-medium uppercase text-amber-600 dark:text-amber-300">
+                    <span className="shrink-0 rounded border border-warn-fill/30 bg-warn-fill/10 px-2 py-0.5 text-[10.5px] font-medium uppercase text-warn">
                       {item.status.replace(/_/g, ' ')}
                     </span>
                   </div>
@@ -143,7 +143,7 @@ export function AssetWrapModal({
                       <p className="truncate font-medium text-[color:var(--app-text)]">{item.name}</p>
                       <p className="truncate text-[11.5px] text-[color:var(--app-muted)]">{item.detail}</p>
                     </div>
-                    <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10.5px] font-medium uppercase text-amber-600 dark:text-amber-300">
+                    <span className="shrink-0 rounded border border-warn-fill/30 bg-warn-fill/10 px-2 py-0.5 text-[10.5px] font-medium uppercase text-warn">
                       {item.status.replace(/_/g, ' ')}
                     </span>
                   </div>
@@ -174,7 +174,7 @@ export function AssetWrapModal({
                       <p className="truncate font-medium text-[color:var(--app-text)]">{item.name}</p>
                       <p className="truncate text-[11.5px] text-[color:var(--app-muted)]">{item.detail}</p>
                     </div>
-                    <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10.5px] font-medium uppercase text-amber-600 dark:text-amber-300">
+                    <span className="shrink-0 rounded border border-warn-fill/30 bg-warn-fill/10 px-2 py-0.5 text-[10.5px] font-medium uppercase text-warn">
                       {item.status.replace(/_/g, ' ')}
                     </span>
                   </div>

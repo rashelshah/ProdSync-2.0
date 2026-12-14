@@ -20,6 +20,7 @@ import {
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ProjectPhaseControl } from '@/components/project/ProjectPhaseControl'
 import { ConfirmAppModal } from '@/components/shared/AppModal'
+import { StatusBadge } from '@/components/shared/StatusBadge'
 import { AppSelect } from '@/components/shared/AppSelect'
 import {
   CANVAS_ROW,
@@ -912,7 +913,7 @@ export function ProjectsView() {
             {joinLookupError ? (
               <div
                 role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-amber-500 bg-amber-500/[0.08] px-4 py-3 text-[13px] text-[color:var(--app-text)]"
+                className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-warn-fill bg-warn-fill/[0.08] px-4 py-3 text-[13px] text-[color:var(--app-text)]"
               >
                 <div>
                   <p className="font-medium">{joinLookupError}</p>
@@ -1173,9 +1174,7 @@ function ProjectRowCard({
               </span>
             ) : null}
             {isActive ? (
-              <span className="rounded-md border border-[color:var(--app-accent-soft-border)] bg-[color:var(--app-accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--app-accent-soft-text)]">
-                Active
-              </span>
+              <StatusBadge variant="active" />
             ) : (
               <button
                 type="button"

@@ -108,7 +108,7 @@ function RequestBattaModalInner({
               className={cn(
                 'h-7 rounded-md border px-2.5 text-[12px] font-medium tabular-nums transition-colors',
                 Number(amount) === preset
-                  ? 'border-orange-500 bg-orange-500/15 text-orange-400'
+                  ? 'border-brand-500 bg-brand-500/15 text-brand-400'
                   : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-white/[0.08] dark:text-neutral-400 dark:hover:bg-white/[0.04]',
               )}
             >
@@ -295,9 +295,9 @@ function ShiftVerificationModalInner({
               <button
                 type="button"
                 onClick={() => inputRef.current?.click()}
-                className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-dashed border-zinc-300 bg-zinc-50/60 px-4 py-6 text-[13px] font-medium text-zinc-700 transition-colors hover:border-orange-500/60 hover:bg-orange-500/[0.04] dark:border-white/[0.14] dark:bg-white/[0.02] dark:text-neutral-200"
+                className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-dashed border-zinc-300 bg-zinc-50/60 px-4 py-6 text-[13px] font-medium text-zinc-700 transition-colors hover:border-brand-500/60 hover:bg-brand-500/[0.04] dark:border-white/[0.14] dark:bg-white/[0.02] dark:text-neutral-200"
               >
-                <Camera className="h-4 w-4 text-orange-500" strokeWidth={1.75} />
+                <Camera className="h-4 w-4 text-brand-500" strokeWidth={1.75} />
                 <span>Tap to Capture Live Selfie</span>
               </button>
             )}
@@ -404,7 +404,7 @@ function SettleBattaModalInner({
                 className={cn(
                   'h-9 rounded-lg border text-[13px] font-medium transition-colors',
                   method === option
-                    ? 'border-orange-500 bg-orange-500/15 text-orange-400'
+                    ? 'border-brand-500 bg-brand-500/15 text-brand-400'
                     : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-white/[0.1] dark:text-neutral-300 dark:hover:bg-white/[0.04]',
                 )}
               >
@@ -569,8 +569,8 @@ function ResolveFlaggedShiftModalInner({
     >
       <div className="space-y-4">
         {shift.anomalies.length > 0 ? (
-          <div className="border-l-2 border-amber-500/75 bg-amber-500/[0.06] px-3 py-2 text-[12.5px] text-zinc-700 dark:text-neutral-200">
-            <div className="flex items-center gap-2 font-medium text-amber-400">
+          <div className="border-l-2 border-warn-fill/75 bg-warn-fill/[0.06] px-3 py-2 text-[12.5px] text-zinc-700 dark:text-neutral-200">
+            <div className="flex items-center gap-2 font-medium text-warn">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               <span>Detected Flags: {shift.anomalies.join(' · ')}</span>
             </div>
@@ -584,7 +584,7 @@ function ResolveFlaggedShiftModalInner({
             className={cn(
               'h-9 rounded-lg border text-[13px] font-medium transition-colors',
               mode === 'resolved'
-                ? 'border-orange-500 bg-orange-500/15 text-orange-400'
+                ? 'border-brand-500 bg-brand-500/15 text-brand-400'
                 : 'border-zinc-200 text-zinc-600 dark:border-white/[0.1] dark:text-neutral-300',
             )}
           >
@@ -596,7 +596,7 @@ function ResolveFlaggedShiftModalInner({
             className={cn(
               'h-9 rounded-lg border text-[13px] font-medium transition-colors',
               mode === 'adjusted'
-                ? 'border-orange-500 bg-orange-500/15 text-orange-400'
+                ? 'border-brand-500 bg-brand-500/15 text-brand-400'
                 : 'border-zinc-200 text-zinc-600 dark:border-white/[0.1] dark:text-neutral-300',
             )}
           >
@@ -678,7 +678,7 @@ export function ImportPlannedRolesDrawer({
                   <h3 className="text-[14px] font-semibold text-zinc-900 dark:text-neutral-100">
                     {dept.name}
                   </h3>
-                  <span className="text-[12.5px] font-semibold tabular-nums text-orange-500">
+                  <span className="text-[12.5px] font-semibold tabular-nums text-brand-500">
                     {formatCurrency(deptTotal, currency)}
                   </span>
                 </div>

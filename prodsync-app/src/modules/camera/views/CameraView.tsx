@@ -1280,7 +1280,7 @@ export function CameraView() {
                 <button
                   type="button"
                   onClick={openRequestModal}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-orange-500 px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-orange-400"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-500 px-3.5 text-[13px] font-medium text-brand-fg transition-colors hover:bg-brand-400"
                 >
                   <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
                   Request Gear

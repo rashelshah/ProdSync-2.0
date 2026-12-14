@@ -1,6 +1,8 @@
 import { cn } from '@/utils'
 
 type StatusVariant =
+  | 'critical'
+  | 'info'
   | 'active'
   | 'completed'
   | 'flagged'
@@ -18,23 +20,32 @@ type StatusVariant =
   | 'over'
   | 'stable'
 
+/** Tag colours by how much attention they need: red = act now, yellow = waiting or at risk, blue = for information, green = good, grey = over or inactive. */
+const red = 'bg-red-50 text-red-700 ring-red-600/25 dark:bg-red-500/15 dark:text-red-300 dark:ring-red-400/30'
+const yellow = 'bg-warn-fill/15 text-warn ring-warn-fill/45 dark:ring-warn-fill/35'
+const blue = 'bg-blue-50 text-blue-700 ring-blue-600/25 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-400/30'
+const green = 'bg-emerald-50 text-emerald-700 ring-emerald-600/25 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/30'
+const grey = 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-text-secondary)] ring-[color:var(--app-border-strong)]'
+
 const variants: Record<StatusVariant, string> = {
-  active: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
-  live: 'bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)]',
-  completed: 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-text)]',
-  flagged: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
-  pending: 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]',
-  approved: 'bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)]',
-  rejected: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
-  ot: 'bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)]',
-  idle: 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-text)]',
-  verified: 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-text)]',
-  mismatch: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
-  requested: 'bg-[color:var(--app-surface-strong)] text-[color:var(--app-text)] border border-[color:var(--app-border)]',
-  paid: 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-text)]',
-  warning: 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]',
-  over: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
-  stable: 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-text)]',
+  critical: red,
+  flagged: red,
+  rejected: red,
+  mismatch: red,
+  over: red,
+  warning: yellow,
+  pending: yellow,
+  ot: yellow,
+  info: blue,
+  requested: blue,
+  active: green,
+  live: green,
+  approved: green,
+  verified: green,
+  paid: green,
+  completed: grey,
+  idle: grey,
+  stable: grey,
 }
 
 interface StatusBadgeProps {
@@ -47,7 +58,7 @@ export function StatusBadge({ variant, label, className }: StatusBadgeProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.16em]',
+        'inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] ring-1 ring-inset',
         variants[variant],
         className,
       )}

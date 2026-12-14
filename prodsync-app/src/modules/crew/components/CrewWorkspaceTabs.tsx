@@ -86,13 +86,13 @@ function ShiftOtMicroBar({
       ) : null}
       {otPct > 0 ? (
         <div
-          className="h-full bg-orange-500"
+          className="h-full bg-brand-500"
           style={{ width: `${otPct}%` }}
         />
       ) : null}
       {isOpen ? (
         <div
-          className="h-full flex-1 border-l border-dashed border-orange-400/70 bg-orange-500/20"
+          className="h-full flex-1 border-l border-dashed border-brand-400/70 bg-brand-500/20"
         />
       ) : null}
     </div>
@@ -110,7 +110,7 @@ function VerificationPill({
     return (
       <span
         title={anomalies?.join(', ') || 'Queued offline for sync'}
-        className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-400"
+        className="inline-flex items-center gap-1 rounded-md border border-warn-fill/35 bg-warn-fill/10 px-2 py-0.5 text-[11px] font-medium text-warn"
       >
         <WifiOff className="h-3 w-3" />
         Offline Sync
@@ -121,7 +121,7 @@ function VerificationPill({
     return (
       <span
         title={anomalies?.join(', ') || 'Flagged shift'}
-        className="inline-flex items-center gap-1 rounded-md border border-red-500/35 bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-400"
+        className="inline-flex items-center gap-1 rounded-md border border-red-500/35 bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400"
       >
         <AlertTriangle className="h-3 w-3" />
         Flagged
@@ -129,7 +129,7 @@ function VerificationPill({
     )
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-400">
+    <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
       <ShieldCheck className="h-3 w-3" />
       Verified
     </span>
@@ -163,7 +163,7 @@ function ToolbarSearch({
           }
         }}
         placeholder={placeholder}
-        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500"
+        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-brand-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500"
       />
       {value ? (
         <button
@@ -232,11 +232,11 @@ function ShiftProofSubrow({
           {item.accuracyMeters !== null ? ` · ±${item.accuracyMeters}m` : ''}
         </p>
         {item.anomalies.length > 0 ? (
-          <p className="mt-0.5 text-[11.5px] text-amber-400">
+          <p className="mt-0.5 text-[11.5px] text-warn">
             Flags: {item.anomalies.join(' · ')}
           </p>
         ) : item.resolutionStatus ? (
-          <p className="mt-0.5 text-[11.5px] text-emerald-400">
+          <p className="mt-0.5 text-[11.5px] text-emerald-700 dark:text-emerald-400">
             Resolved ({item.resolutionStatus === 'adjusted' && item.adjustedOutTime ? `Wrap adjusted to ${item.adjustedOutTime}` : 'Approved by EP'})
           </p>
         ) : (
@@ -253,7 +253,7 @@ function ShiftProofSubrow({
             <button
               type="button"
               onClick={() => onOpenSelfie(item.selfieDataUrl!, `${item.name ?? 'Crew'} · ${formatDate(item.dateKey)}`)}
-              className="group relative h-9 w-9 shrink-0 overflow-hidden rounded-md border border-white/[0.12] hover:border-orange-500"
+              className="group relative h-9 w-9 shrink-0 overflow-hidden rounded-md border border-white/[0.12] hover:border-brand-500"
               title="Inspect check-in selfie"
             >
               <img src={item.selfieDataUrl} alt="Check-in selfie" className="h-full w-full object-cover" />
@@ -279,7 +279,7 @@ function ShiftProofSubrow({
           </p>
           <p className="mt-1 font-medium tabular-nums text-zinc-900 dark:text-neutral-100">
             Base {formatCurrency(item.estimatedBasePay, currency)} + OT {formatCurrency(item.estimatedOtPay, currency)} ={' '}
-            <span className="text-orange-500">{formatCurrency(item.estimatedTotalPay, currency)}</span>
+            <span className="text-brand-500">{formatCurrency(item.estimatedTotalPay, currency)}</span>
           </p>
           <p className="mt-0.5 text-[11px] tabular-nums text-zinc-500 dark:text-neutral-400">
             Est. day rate {formatCurrency(item.dailyRateUsed, currency)} · OT {Math.round(item.otMinutes)}m
@@ -303,7 +303,7 @@ function ShiftProofSubrow({
             onClick={() => onResolveFlag(item)}
             className={cn(FORM_BTN_SECONDARY, 'h-8 px-3 text-[12px]')}
           >
-            <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+            <ShieldAlert className="h-3.5 w-3.5 text-warn" />
             Resolve Flag / Adjust
           </button>
         ) : item.mapLink ? (
@@ -381,11 +381,11 @@ export function CrewPunchZone({
 
   const statusToneClass =
     geofenceStatus === 'inside'
-      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-400'
+      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
       : geofenceStatus === 'outside' || geofenceStatus === 'gps_error'
-        ? 'border-red-500/35 bg-red-500/10 text-red-400'
+        ? 'border-red-500/35 bg-red-500/10 text-red-600 dark:text-red-400'
         : geofenceStatus === 'weak_gps' || geofenceStatus === 'offline'
-          ? 'border-amber-500/35 bg-amber-500/10 text-amber-400'
+          ? 'border-warn-fill/35 bg-warn-fill/10 text-warn'
           : 'border-zinc-300 bg-zinc-100 text-zinc-600 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-neutral-300'
 
   const isCheckedIn = myShift.state === 'checked_in'
@@ -427,7 +427,7 @@ export function CrewPunchZone({
             </button>
 
             {offlineQueue.length > 0 ? (
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-400">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-warn-fill/35 bg-warn-fill/10 px-2 py-0.5 text-[11px] font-medium text-warn">
                 <WifiOff className="h-3 w-3" />
                 <span>{offlineQueue.length} Pending Sync (Offline)</span>
                 {isOnline ? (
@@ -435,7 +435,7 @@ export function CrewPunchZone({
                     type="button"
                     disabled={isSyncingQueue}
                     onClick={onSyncOffline}
-                    className="ml-1 underline hover:text-amber-300"
+                    className="ml-1 underline"
                   >
                     {isSyncingQueue ? 'Syncing...' : 'Sync now'}
                   </button>
@@ -461,7 +461,7 @@ export function CrewPunchZone({
               <p
                 className={cn(
                   'mt-0.5 text-[13px] font-medium tabular-nums',
-                  otInfo.inOt ? 'text-orange-500' : 'text-zinc-700 dark:text-neutral-300',
+                  otInfo.inOt ? 'text-brand-500' : 'text-zinc-700 dark:text-neutral-300',
                 )}
               >
                 {otInfo.label}
@@ -501,7 +501,7 @@ export function CrewPunchZone({
               className={cn(
                 FORM_BTN_PRIMARY,
                 'h-10 w-full px-5 sm:h-9 sm:w-auto',
-                isCheckedIn && 'border border-orange-500/40 bg-orange-500/15 text-orange-400 hover:bg-orange-500/25',
+                isCheckedIn && 'border border-brand-500/40 bg-brand-500/15 text-brand-400 hover:bg-brand-500/25',
               )}
             >
               {isPunching ? (
@@ -518,7 +518,7 @@ export function CrewPunchZone({
               </span>
             </button>
           ) : (
-            <span className="inline-flex h-9 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 text-[13px] font-medium text-emerald-400">
+            <span className="inline-flex h-9 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 text-[13px] font-medium text-emerald-700 dark:text-emerald-400">
               <Check className="mr-1.5 h-4 w-4" />
               Shift Wrapped for Today
             </span>
@@ -649,7 +649,7 @@ export function CrewSelfShiftsTab({
                         <span className="text-[12.5px] tabular-nums text-zinc-800 dark:text-neutral-200">
                           {(item.durationMinutes / 60).toFixed(1)}h
                           {item.otMinutes > 0 ? (
-                            <span className="ml-1 text-orange-500">+{Math.round(item.otMinutes)}m</span>
+                            <span className="ml-1 text-brand-500">+{Math.round(item.otMinutes)}m</span>
                           ) : null}
                         </span>
                       </div>
@@ -757,7 +757,7 @@ export function CrewSelfBattaTab({
                     {clientRes?.paymentReference ? ` · Ref: ${clientRes.paymentReference}` : ''}
                   </p>
                   {clientRes?.status === 'rejected' && clientRes.reason ? (
-                    <p className="mt-1 text-[12px] text-red-400">Reason: {clientRes.reason}</p>
+                    <p className="mt-1 text-[12px] text-red-600 dark:text-red-400">Reason: {clientRes.reason}</p>
                   ) : null}
                 </div>
               </div>
@@ -889,7 +889,7 @@ export function CrewRollCallTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   filter === pill.id
-                    ? 'border border-orange-500/40 bg-orange-500/15 text-orange-400'
+                    ? 'border border-brand-500/40 bg-brand-500/15 text-brand-400'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -905,7 +905,7 @@ export function CrewRollCallTab({
             onClick={onBulkWrap}
             className={cn(FORM_BTN_SECONDARY, 'h-9 text-[12.5px]')}
           >
-            <Check className="h-3.5 w-3.5 text-orange-500" />
+            <Check className="h-3.5 w-3.5 text-brand-500" />
             Bulk Mark Wrap ({activeCheckedInCount})
           </button>
         ) : null}
@@ -1017,7 +1017,7 @@ export function CrewRollCallTab({
                         </td>
                         <td className="px-3 py-3.5 text-[13px] tabular-nums text-zinc-700 dark:text-neutral-300">
                           {member.checkInTime} →{' '}
-                          <span className={!isCheckedOut ? 'text-orange-500 font-medium' : ''}>
+                          <span className={!isCheckedOut ? 'text-brand-500 font-medium' : ''}>
                             {outLabel}
                           </span>
                         </td>
@@ -1031,7 +1031,7 @@ export function CrewRollCallTab({
                             <span className="text-[12.5px] tabular-nums text-zinc-800 dark:text-neutral-200">
                               {member.shiftHours.toFixed(1)}h
                               {otMinutes > 0 ? (
-                                <span className="ml-1 text-orange-500">+{Math.round(otMinutes)}m</span>
+                                <span className="ml-1 text-brand-500">+{Math.round(otMinutes)}m</span>
                               ) : null}
                             </span>
                           </div>
@@ -1046,7 +1046,7 @@ export function CrewRollCallTab({
                                 {formatCurrency(estPay, currency)}
                               </p>
                               {otPay > 0 ? (
-                                <p className="text-[11px] text-orange-500">incl. {formatCurrency(otPay, currency)} OT</p>
+                                <p className="text-[11px] text-brand-500">incl. {formatCurrency(otPay, currency)} OT</p>
                               ) : null}
                             </div>
                           ) : (
@@ -1062,7 +1062,7 @@ export function CrewRollCallTab({
                               <button
                                 type="button"
                                 onClick={() => onOpenResolveFlag(hist)}
-                                className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-500/35 px-2 text-[11.5px] font-medium text-amber-400 hover:bg-amber-500/10"
+                                className="inline-flex h-7 items-center gap-1 rounded-md border border-warn-fill/35 px-2 text-[11.5px] font-medium text-warn hover:bg-warn-fill/10"
                               >
                                 Resolve
                               </button>
@@ -1185,7 +1185,7 @@ export function CrewWagesBattaTab({
                       <span className="text-[13.5px] font-medium text-zinc-900 dark:text-neutral-100">
                         {item.crewName}
                       </span>
-                      <span className="text-[13.5px] font-semibold tabular-nums text-orange-500">
+                      <span className="text-[13.5px] font-semibold tabular-nums text-brand-500">
                         {formatCurrency(item.amount, currency)}
                       </span>
                       <StatusBadge
@@ -1291,7 +1291,7 @@ export function CrewWagesBattaTab({
                         <button
                           type="button"
                           onClick={() => onSettlePayout(pendingPayout)}
-                          className="text-[12px] font-medium text-orange-500 hover:text-orange-400"
+                          className="text-[12px] font-medium text-brand-500 hover:text-brand-400"
                         >
                           Mark Settled
                         </button>
@@ -1521,7 +1521,7 @@ export function CrewGeofenceRulesTab({
                   onClick={onUseMyGps}
                   className={cn(FORM_BTN_SECONDARY, 'flex-1 sm:flex-none')}
                 >
-                  <Navigation className="h-3.5 w-3.5 text-orange-500" />
+                  <Navigation className="h-3.5 w-3.5 text-brand-500" />
                   My GPS
                 </button>
               </div>
@@ -1561,7 +1561,7 @@ export function CrewGeofenceRulesTab({
               <div>
                 <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-neutral-400">
                   <span>Radius Limit</span>
-                  <span className="tabular-nums text-orange-500">{radiusMeters}m</span>
+                  <span className="tabular-nums text-brand-500">{radiusMeters}m</span>
                 </div>
                 <input
                   type="range"
@@ -1570,7 +1570,7 @@ export function CrewGeofenceRulesTab({
                   step={25}
                   value={radiusMeters}
                   onChange={(e) => onRadiusChange(Number(e.target.value))}
-                  className="mt-2 w-full accent-orange-500"
+                  className="mt-2 w-full accent-brand-500"
                 />
               </div>
             </div>
@@ -1709,14 +1709,14 @@ export function CrewGeofenceRulesTab({
               className={cn(
                 'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors',
                 shiftRules.requireLiveSelfie
-                  ? 'border-orange-500 bg-orange-500'
+                  ? 'border-brand-500 bg-brand-500'
                   : 'border-zinc-300 bg-zinc-200 dark:border-white/[0.15] dark:bg-white/[0.08]',
               )}
             >
               <span
                 className={cn(
                   'inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform',
-                  shiftRules.requireLiveSelfie ? 'translate-x-4' : 'translate-x-0.5',
+                  shiftRules.requireLiveSelfie ? 'translate-x-4 bg-brand-fg' : 'translate-x-0.5',
                 )}
               />
             </button>
@@ -1744,14 +1744,14 @@ export function CrewGeofenceRulesTab({
               className={cn(
                 'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors',
                 shiftRules.requireDailyPin
-                  ? 'border-orange-500 bg-orange-500'
+                  ? 'border-brand-500 bg-brand-500'
                   : 'border-zinc-300 bg-zinc-200 dark:border-white/[0.15] dark:bg-white/[0.08]',
               )}
             >
               <span
                 className={cn(
                   'inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform',
-                  shiftRules.requireDailyPin ? 'translate-x-4' : 'translate-x-0.5',
+                  shiftRules.requireDailyPin ? 'translate-x-4 bg-brand-fg' : 'translate-x-0.5',
                 )}
               />
             </button>
@@ -1759,7 +1759,7 @@ export function CrewGeofenceRulesTab({
         </div>
 
         {/* Tier-3 Daily Rotating PIN & Set QR Strip */}
-        <div className="border-l-2 border-orange-500/70 bg-zinc-50 px-3.5 py-3 dark:bg-white/[0.025]">
+        <div className="border-l-2 border-brand-500/70 bg-zinc-50 px-3.5 py-3 dark:bg-white/[0.025]">
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-[10.5px] font-medium uppercase tracking-wider text-zinc-500 dark:text-neutral-400">
@@ -1775,7 +1775,7 @@ export function CrewGeofenceRulesTab({
                 onClick={() => void handleCopy(shiftRules.dailyPinCode, 'pin')}
                 className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200 px-2.5 text-[11.5px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-white/[0.1] dark:text-neutral-200 dark:hover:bg-white/[0.05]"
               >
-                {pinCopied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                {pinCopied ? <Check className="h-3 w-3 text-emerald-700 dark:text-emerald-400" /> : <Copy className="h-3 w-3" />}
                 {pinCopied ? 'Copied' : 'Copy PIN'}
               </button>
               <button
@@ -1783,7 +1783,7 @@ export function CrewGeofenceRulesTab({
                 onClick={() => void handleCopy(qrPayload, 'qr')}
                 className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200 px-2.5 text-[11.5px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-white/[0.1] dark:text-neutral-200 dark:hover:bg-white/[0.05]"
               >
-                <KeyRound className="h-3 w-3 text-orange-500" />
+                <KeyRound className="h-3 w-3 text-brand-500" />
                 {qrCopied ? 'QR Copied' : 'Set QR Code'}
               </button>
               <button
@@ -1940,7 +1940,7 @@ export function CrewAttendanceHistoryTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   preset === opt.id
-                    ? 'border border-orange-500/45 bg-orange-500/15 text-orange-400'
+                    ? 'border border-brand-500/45 bg-brand-500/15 text-brand-400'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -1965,7 +1965,7 @@ export function CrewAttendanceHistoryTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   viewMode === mode.id
-                    ? 'bg-orange-500 text-black'
+                    ? 'bg-brand-500 text-brand-fg'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -2025,7 +2025,7 @@ export function CrewAttendanceHistoryTab({
           <span className="text-zinc-500 dark:text-neutral-400">Shifts</span>
         </span>
         <span>
-          <strong className="font-semibold text-orange-500">{rollup.otHours} OT hrs</strong>
+          <strong className="font-semibold text-brand-500">{rollup.otHours} OT hrs</strong>
         </span>
         {canSeeFinancials ? (
           <span>
@@ -2036,11 +2036,11 @@ export function CrewAttendanceHistoryTab({
           </span>
         ) : null}
         {rollup.flaggedCount > 0 ? (
-          <span className="text-amber-400">
+          <span className="text-warn">
             <strong>{rollup.flaggedCount}</strong> Flagged
           </span>
         ) : (
-          <span className="text-emerald-400">0 Flagged</span>
+          <span className="text-emerald-700 dark:text-emerald-400">0 Flagged</span>
         )}
       </div>
 
@@ -2082,7 +2082,7 @@ export function CrewAttendanceHistoryTab({
                       · {dayItems.length} crew · {dayOtHrs} OT hrs
                     </span>
                     {dayFlagged > 0 ? (
-                      <span className="text-[12px] font-medium text-amber-400">
+                      <span className="text-[12px] font-medium text-warn">
                         · {dayFlagged} flagged
                       </span>
                     ) : null}
@@ -2189,7 +2189,7 @@ export function CrewAttendanceHistoryTab({
                                       <span className="text-[12.5px] tabular-nums text-zinc-800 dark:text-neutral-200">
                                         {(item.durationMinutes / 60).toFixed(1)}h
                                         {item.otMinutes > 0 ? (
-                                          <span className="ml-1 text-orange-500">+{(item.otMinutes / 60).toFixed(1)}h</span>
+                                          <span className="ml-1 text-brand-500">+{(item.otMinutes / 60).toFixed(1)}h</span>
                                         ) : null}
                                       </span>
                                     </div>
@@ -2274,13 +2274,13 @@ export function CrewAttendanceHistoryTab({
                       <td className="px-3 py-3.5 text-right text-[13px] tabular-nums text-zinc-700 dark:text-neutral-300">
                         {person.regularHours.toFixed(1)}h{' '}
                         {person.otHours > 0 ? (
-                          <span className="text-orange-500">+ {person.otHours.toFixed(1)}h OT</span>
+                          <span className="text-brand-500">+ {person.otHours.toFixed(1)}h OT</span>
                         ) : null}
                       </td>
                       <td className="px-3 py-3.5 text-[12.5px] tabular-nums">
-                        <span className="text-emerald-400">{person.verifiedCount} ok</span>
+                        <span className="text-emerald-700 dark:text-emerald-400">{person.verifiedCount} ok</span>
                         {person.flaggedCount > 0 ? (
-                          <span className="ml-2 text-amber-400">· {person.flaggedCount} flagged</span>
+                          <span className="ml-2 text-warn">· {person.flaggedCount} flagged</span>
                         ) : null}
                       </td>
                       <td className="px-3 py-3.5 text-right text-[13.5px] font-semibold tabular-nums text-zinc-900 dark:text-neutral-100">
@@ -2316,7 +2316,7 @@ export function CrewAttendanceHistoryTab({
                                         e.stopPropagation()
                                         onOpenResolveFlag(shift)
                                       }}
-                                      className="text-[11.5px] font-medium text-amber-400 hover:underline"
+                                      className="text-[11.5px] font-medium text-warn hover:underline"
                                     >
                                       Resolve
                                     </button>
@@ -2344,15 +2344,15 @@ export function CrewAttendanceHistoryTab({
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-4 text-[11.5px] text-zinc-500 dark:text-neutral-400">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-neutral-300" />
+              <span className="h-2 w-2 rounded-full bg-zinc-400 dark:bg-neutral-500" />
               Present
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-orange-500" />
+              <span className="h-2 w-2 rounded-full bg-brand-500" />
               Overtime
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-amber-400" />
+              <span className="h-2 w-2 rounded-full bg-red-500" />
               Flagged / Offline
             </span>
             <span>· Absent (—)</span>
@@ -2404,10 +2404,10 @@ export function CrewAttendanceHistoryTab({
 
                       const dotColor =
                         cell.verificationState !== 'Verified'
-                          ? 'bg-amber-400'
+                          ? 'bg-red-500'
                           : cell.otMinutes > 0
-                            ? 'bg-orange-500'
-                            : 'bg-zinc-600 dark:bg-neutral-300'
+                            ? 'bg-brand-500'
+                            : 'bg-zinc-400 dark:bg-neutral-500'
 
                       return (
                         <td key={dateKey} className="px-2.5 py-2.5 text-center">

@@ -58,7 +58,7 @@ export function SectionSelectorSheet({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-orange-200 hover:bg-orange-50 hover:text-orange-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-orange-500/20 dark:hover:bg-orange-500/10 dark:hover:text-orange-300"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-brand-500/20 dark:hover:bg-brand-500/10 dark:hover:text-brand-300"
             >
               <span className="material-symbols-outlined text-[18px]">close</span>
             </button>
@@ -77,18 +77,18 @@ export function SectionSelectorSheet({
                   className={cn(
                     'flex w-full items-start gap-3 rounded-3xl border px-4 py-4 text-left transition',
                     active
-                      ? 'border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-500/20 dark:bg-orange-500/10 dark:text-orange-300'
-                      : 'border-zinc-200 bg-white text-zinc-900 hover:border-orange-200 hover:bg-orange-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white dark:hover:border-orange-500/20 dark:hover:bg-orange-500/10',
+                      ? 'border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-500/20 dark:bg-brand-500/10 dark:text-brand-300'
+                      : 'border-zinc-200 bg-white text-zinc-900 hover:border-brand-200 hover:bg-brand-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white dark:hover:border-brand-500/20 dark:hover:bg-brand-500/10',
                   )}
                 >
-                  <span className={cn('material-symbols-outlined mt-0.5 text-[20px]', active ? 'text-orange-600 dark:text-orange-300' : 'text-zinc-500 dark:text-zinc-400')}>
+                  <span className={cn('material-symbols-outlined mt-0.5 text-[20px]', active ? 'text-brand-600 dark:text-brand-300' : 'text-zinc-500 dark:text-zinc-400')}>
                     {option.icon ?? 'chevron_right'}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold">{option.label}</span>
                     {option.description && <span className="mt-1 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{option.description}</span>}
                   </span>
-                  {active && <span className="material-symbols-outlined mt-0.5 text-[18px] text-orange-500">check</span>}
+                  {active && <span className="material-symbols-outlined mt-0.5 text-[18px] text-brand-500">check</span>}
                 </button>
               )
             })}

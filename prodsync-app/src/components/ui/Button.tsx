@@ -8,21 +8,21 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          'bg-orange-500 text-black font-semibold hover:bg-orange-600 focus-visible:ring-orange-500/40',
+          'bg-brand-500 text-brand-fg font-semibold hover:bg-brand-600 focus-visible:ring-brand-500/40',
         approve:
           'border border-emerald-500/40 bg-emerald-500/[0.08] text-emerald-700 hover:border-emerald-500/60 hover:bg-emerald-500/15 hover:text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200 focus-visible:ring-emerald-500/40',
         danger:
           'border border-red-200 bg-red-50 text-red-600 hover:border-red-300 hover:bg-red-100 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/20 focus-visible:ring-red-500/40',
         soft:
-          'border border-zinc-200 bg-white text-zinc-900 hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white dark:hover:border-zinc-700 dark:hover:bg-zinc-800 focus-visible:ring-orange-500/40',
+          'border border-zinc-200 bg-white text-zinc-900 hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white dark:hover:border-zinc-700 dark:hover:bg-zinc-800 focus-visible:ring-brand-500/40',
         ghost:
-          'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-white focus-visible:ring-orange-500/40',
+          'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-white focus-visible:ring-brand-500/40',
         clayPrimary:
-          'bg-orange-500 text-black font-semibold hover:bg-orange-600 focus-visible:ring-orange-500/40',
+          'bg-brand-500 text-brand-fg font-semibold hover:bg-brand-600 focus-visible:ring-brand-500/40',
         clayApprove:
           'border border-emerald-500/40 bg-emerald-500/[0.08] text-emerald-700 hover:bg-emerald-500/15 hover:border-emerald-500/60 hover:text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200 focus-visible:ring-emerald-500/40',
         clayGhost:
-          'border border-zinc-200 bg-white text-zinc-700 hover:text-orange-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-orange-400 focus-visible:ring-orange-500/40',
+          'border border-zinc-200 bg-white text-zinc-700 hover:text-brand-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-brand-400 focus-visible:ring-brand-500/40',
       },
       size: {
         default: 'h-9 px-3.5 text-[13px]',

@@ -58,7 +58,7 @@ function AllocationStatusBadge({ status }: { status: BookingStatus }) {
   if (status === 'checked_in') return <StatusBadge variant="active" label="Checked In" />
   if (status === 'checked_out') return <StatusBadge variant="completed" label="Checked Out" />
   if (status === 'cancelled') return <StatusBadge variant="idle" label="Cancelled" />
-  return <StatusBadge variant="pending" label="Confirmed" />
+  return <StatusBadge variant="info" label="Confirmed" />
 }
 
 /* -------------------------------------------------------------------------- */
@@ -599,7 +599,7 @@ function RoomRowGroup({
               {!directoryHotel && !row.hotelId ? (
                 <span
                   title="Hotel not linked to directory"
-                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn-fill"
                 />
               ) : null}
             </div>
@@ -1152,7 +1152,7 @@ export function PickupsAndRemindersTab({
                         {alloc.personName} · {isCheckin ? 'Check-In Due' : 'Check-Out Due'}
                       </p>
                       <StatusBadge
-                        variant={isOverdue ? 'flagged' : rem.status === 'sent' ? 'active' : 'pending'}
+                        variant={isOverdue ? 'flagged' : rem.status === 'sent' ? 'active' : 'info'}
                         label={isOverdue ? 'Overdue' : rem.status === 'sent' ? 'Done' : 'Upcoming'}
                       />
                     </div>
@@ -1227,7 +1227,7 @@ export function StayAlertsTab({
             key={alert.dedupKey ?? alert.id ?? `${alert.timestamp}-${idx}`}
             className={cn(
               'flex flex-col justify-between gap-3 border-l-2 bg-[color:var(--app-surface-recessed)] px-4 py-3.5',
-              isCritical ? 'border-red-500' : 'border-amber-500/80',
+              isCritical ? 'border-red-500' : 'border-warn-fill/80',
             )}
           >
             <div className="flex items-start justify-between gap-3">
@@ -1236,7 +1236,7 @@ export function StayAlertsTab({
                   <AlertTriangle
                     className={cn(
                       'h-4 w-4 shrink-0',
-                      isCritical ? 'text-red-500' : 'text-amber-500',
+                      isCritical ? 'text-red-500' : 'text-warn',
                     )}
                     strokeWidth={1.75}
                   />

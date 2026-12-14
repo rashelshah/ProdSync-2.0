@@ -1,6 +1,7 @@
 import { ArrowRight, Check, Eye, ShieldAlert } from 'lucide-react'
 import { ActionMenu } from '@/components/shared/ActionMenu'
 import { CANVAS_ROW, CANVAS_TH, CANVAS_THEAD_ROW } from '@/components/shared/DepartmentCanvas'
+import { StatusBadge } from '@/components/shared/StatusBadge'
 import { formatPriorityLabel } from '@/modules/approvals/utils/formatPriorityLabel'
 import type { ApprovalRequest, ProjectCurrency } from '@/types'
 import { cn, formatCurrency, timeAgo } from '@/utils'
@@ -170,9 +171,7 @@ export function PendingApprovalsTable({
                       {(item.sourceModule || item.department || 'Production').replace(/_/g, ' ')}
                     </span>
                     {(item.priority === 'emergency' || item.priority === 'high') && (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-[color:var(--app-accent-soft-border)] bg-[color:var(--app-accent-soft)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[color:var(--app-accent-soft-text)]">
-                        {formatPriorityLabel(item.priority)}
-                      </span>
+                      <StatusBadge variant={item.priority === 'emergency' ? 'critical' : 'warning'} label={formatPriorityLabel(item.priority)} />
                     )}
                   </div>
                   <p className="mt-0.5 truncate text-[12px] text-[color:var(--app-muted)]">

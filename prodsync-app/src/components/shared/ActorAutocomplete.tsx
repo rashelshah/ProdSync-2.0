@@ -130,7 +130,7 @@ export function ActorAutocomplete({
                 className={cn(
                   'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors',
                   idx === activeIndex
-                    ? 'bg-orange-500/15 text-orange-600 dark:text-orange-300'
+                    ? 'bg-brand-500/15 text-brand-600 dark:text-brand-300'
                     : 'text-zinc-800 hover:bg-zinc-100 dark:text-neutral-200 dark:hover:bg-white/[0.05]',
                 )}
               >

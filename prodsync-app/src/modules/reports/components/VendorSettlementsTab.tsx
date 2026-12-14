@@ -317,7 +317,7 @@ export function VendorSettlementsTab({
       <OpenKpiStrip items={kpiItems} />
 
       {settlementsQ.data?.schemaPending ? (
-        <div className="border-l-2 border-amber-500/70 bg-amber-500/[0.06] px-4 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">
+        <div className="border-l-2 border-warn-fill/70 bg-warn-fill/[0.06] px-4 py-2.5 text-[12.5px] text-warn">
           Vendor & Payout Settlement tables will activate once database migration 034 is applied.
         </div>
       ) : null}
@@ -498,7 +498,7 @@ export function VendorSettlementsTab({
                     <div className="flex flex-col items-end gap-1">
                       <StatusBadge variant={statusVariant(row.paymentStatus)} label={statusLabel(row.paymentStatus)} />
                       {row.outstandingBalance > 0 ? (
-                        <span className="text-[11.5px] text-amber-600 dark:text-amber-300">
+                        <span className="text-[11.5px] text-warn">
                           Due {formatCurrency(row.outstandingBalance, currency)}
                         </span>
                       ) : null}
@@ -761,7 +761,7 @@ export function VendorSettlementsTab({
                 type="checkbox"
                 checked={isRefundableDeposit}
                 onChange={e => setIsRefundableDeposit(e.target.checked)}
-                className="h-4 w-4 accent-orange-500"
+                className="h-4 w-4 accent-brand-500"
               />
               <span>Track as Refundable Deposit</span>
             </label>

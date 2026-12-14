@@ -267,7 +267,7 @@ export function BudgetAllocationTab({
           {isEditingAllocations && isOverAllocated && (
             <div
               role="alert"
-              className="mb-4 flex items-center gap-2 border-l-2 border-amber-500 bg-amber-500/[0.08] px-3.5 py-2.5 text-xs font-medium text-amber-600 dark:text-amber-300"
+              className="mb-4 flex items-center gap-2 border-l-2 border-warn-fill bg-warn-fill/[0.08] px-3.5 py-2.5 text-xs font-medium text-warn"
             >
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>

@@ -94,7 +94,7 @@ function resolveStatusAccent(location: LiveVehicleLocation): { ring: string; fil
   if (gps === 'static' || (!location.isActiveTrip && location.movingStatus === 'idle')) {
     return { ring: '#3B82F6', fill: '#2563EB', badge: '#60A5FA' }
   }
-  return { ring: '#FF6B00', fill: '#EA580C', badge: '#FF8C38' }
+  return { ring: 'var(--app-accent)', fill: '#17110D', badge: '#17110D' }
 }
 
 function getVehicleGlyphSvg(vehicleType?: string): string {
@@ -132,7 +132,7 @@ function buildPopupHtml(location: LiveVehicleLocation) {
   const freshness = timeAgo(location.capturedAt)
   const speedText = location.speedKph != null ? `${Math.round(location.speedKph)} km/h` : 'Stationary'
   const phoneLink = location.driverPhone
-    ? `<a href="tel:${escapeHtml(location.driverPhone)}" style="color:#FF6B00;text-decoration:none;font-size:11px;margin-left:6px;">Call</a>`
+    ? `<a href="tel:${escapeHtml(location.driverPhone)}" style="color:#17110D;font-weight:600;text-decoration:underline;font-size:11px;margin-left:6px;">Call</a>`
     : ''
 
   return `
@@ -448,7 +448,7 @@ function LeafletTrackingMap({
       )}
     >
       {fallbackReason ? (
-        <span className="pointer-events-none absolute left-3 top-3 z-[400] rounded-md border border-amber-500/35 bg-zinc-950/85 px-2.5 py-1 text-[11px] font-medium text-amber-300 backdrop-blur-sm">
+        <span className="pointer-events-none absolute left-3 top-3 z-[400] rounded-md border border-white/25 bg-zinc-950/85 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
           {fallbackReason}
         </span>
       ) : null}
@@ -472,7 +472,7 @@ function LeafletTrackingMap({
             <Polyline
               key={`${location.vehicleId}-route`}
               positions={route}
-              pathOptions={{ color: '#FF6B00', weight: 3.5, opacity: 0.85 }}
+              pathOptions={{ color: 'var(--app-accent)', weight: 3.5, opacity: 0.85 }}
             />
           ) : null
         })}
@@ -579,6 +579,7 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
       return
     }
 
+    const routeColor = theme === 'dark' ? '#F5F0EA' : '#17110D'
     let disposed = false
     let map: mapboxgl.Map | null = null
     const markers = markersRef.current
@@ -635,7 +636,7 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
           type: 'line',
           source: ROUTE_SOURCE_ID,
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': '#FDBA74', 'line-width': 7, 'line-opacity': 0.28 },
+          paint: { 'line-color': routeColor, 'line-width': 7, 'line-opacity': 0.28 },
         })
 
         map?.addLayer({
@@ -643,7 +644,7 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
           type: 'line',
           source: ROUTE_SOURCE_ID,
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': '#FF6B00', 'line-width': 3.5, 'line-opacity': 0.94 },
+          paint: { 'line-color': routeColor, 'line-width': 3.5, 'line-opacity': 0.94 },
         })
 
         mapRef.current = map
@@ -666,7 +667,7 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
       map?.remove()
       mapRef.current = null
     }
-  }, [mapboxStyle, projectId, shouldUseMapbox])
+  }, [mapboxStyle, projectId, shouldUseMapbox, theme])
 
   // Keep Mapbox sized properly when sidebar toggles or fullscreen opens/closes (throttled to rAF for 60fps)
   useEffect(() => {

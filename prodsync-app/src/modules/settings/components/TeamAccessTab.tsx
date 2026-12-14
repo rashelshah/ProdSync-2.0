@@ -100,7 +100,7 @@ export function TeamAccessTab({
               >
                 {inviteInfo.inviteEnabled ? (
                   <>
-                    <PauseCircle className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                    <PauseCircle className="h-3.5 w-3.5 text-warn" aria-hidden="true" />
                     Pause Invites
                   </>
                 ) : (
@@ -144,7 +144,7 @@ export function TeamAccessTab({
         {inviteInfo && (
           <div className="space-y-3">
             {!inviteInfo.inviteEnabled && (
-              <div className="border-l-2 border-amber-500/70 bg-amber-500/[0.06] px-3.5 py-2 text-[12.5px] text-amber-700 dark:text-amber-300">
+              <div className="border-l-2 border-warn-fill/70 bg-warn-fill/[0.06] px-3.5 py-2 text-[12.5px] text-warn">
                 Invites are currently paused. New crew cannot preview or join with this code until resumed.
               </div>
             )}

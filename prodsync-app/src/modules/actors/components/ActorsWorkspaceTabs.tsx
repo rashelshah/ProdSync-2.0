@@ -155,7 +155,7 @@ function ToolbarSearch({
           }
         }}
         placeholder={placeholder}
-        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500"
+        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-brand-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500"
       />
       {value ? (
         <button
@@ -363,7 +363,7 @@ export function ActorsCallSheetsTab({
             <button
               type="button"
               onClick={onCreateCallSheet}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-orange-400"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3.5 text-[13px] font-medium text-brand-fg transition-colors hover:bg-brand-400"
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
               Create Call Sheet
@@ -475,7 +475,7 @@ export function ActorsCallSheetsTab({
               </div>
 
               {shiftPreview.permissionCollisions.length > 0 ? (
-                <div className="border-l-2 border-amber-500/80 bg-amber-500/[0.08] px-3.5 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">
+                <div className="border-l-2 border-warn-fill/80 bg-warn-fill/[0.08] px-3.5 py-2.5 text-[12.5px] text-warn">
                   <p className="font-semibold">
                     {shiftPreview.permissionCollisions.length} Location Permit Collision{shiftPreview.permissionCollisions.length === 1 ? '' : 's'}
                   </p>
@@ -513,7 +513,7 @@ export function ActorsCallSheetsTab({
           <button
             type="button"
             onClick={() => setSearchQuery('')}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear search
           </button>
@@ -720,7 +720,7 @@ export function ActorsJuniorsTab({
           <button
             type="button"
             onClick={() => setSearchQuery('')}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear search
           </button>
@@ -863,7 +863,7 @@ export function ActorsPaymentsTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   filter === pill.id
-                    ? 'bg-orange-500 text-black'
+                    ? 'bg-brand-500 text-brand-fg'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -904,7 +904,7 @@ export function ActorsPaymentsTab({
               setSearchQuery('')
               setFilter('all')
             }}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear filters
           </button>
@@ -958,7 +958,7 @@ export function ActorsPaymentsTab({
                             'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12px] font-medium transition-colors disabled:opacity-55',
                             isPaid
                               ? 'border border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-white/[0.1] dark:text-neutral-300 dark:hover:bg-white/[0.05]'
-                              : 'bg-orange-500 text-black hover:bg-orange-400',
+                              : 'bg-brand-500 text-brand-fg hover:bg-brand-400',
                           )}
                         >
                           {isToggling ? (
@@ -1093,7 +1093,7 @@ export function ActorsLookTestsTab({
               <button
                 type="button"
                 onClick={() => setLightboxIndex(index)}
-                className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
               >
                 <div className="relative aspect-[4/5] w-full overflow-hidden bg-zinc-200 dark:bg-zinc-950">
                   {look.imageUrl ? (
@@ -1187,7 +1187,7 @@ export function ActorsAlertsTab({
                   aria-hidden="true"
                   className={cn(
                     'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-                    alert.type === 'critical' ? 'bg-red-500' : 'bg-amber-500',
+                    alert.type === 'critical' ? 'bg-red-500' : 'bg-warn-fill',
                   )}
                 />
                 <div className="min-w-0">
@@ -1197,7 +1197,7 @@ export function ActorsAlertsTab({
                         'text-[10.5px] font-semibold uppercase tracking-wider',
                         alert.type === 'critical'
                           ? 'text-red-500 dark:text-red-400'
-                          : 'text-amber-600 dark:text-amber-400',
+                          : 'text-warn',
                       )}
                     >
                       {alert.type}
@@ -1217,7 +1217,7 @@ export function ActorsAlertsTab({
                   <button
                     type="button"
                     onClick={() => onUploadLookForActor(matchedActor)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-orange-600 transition-colors hover:bg-orange-500/10 dark:border-white/[0.1] dark:text-orange-400"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-brand-600 transition-colors hover:bg-brand-500/10 dark:border-white/[0.1] dark:text-brand-400"
                   >
                     <span>Upload Look Test</span>
                     <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -1226,7 +1226,7 @@ export function ActorsAlertsTab({
                   <button
                     type="button"
                     onClick={onInspectPendingBatta}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-orange-600 transition-colors hover:bg-orange-500/10 dark:border-white/[0.1] dark:text-orange-400"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-brand-600 transition-colors hover:bg-brand-500/10 dark:border-white/[0.1] dark:text-brand-400"
                   >
                     <span>Review Batta</span>
                     <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -1235,7 +1235,7 @@ export function ActorsAlertsTab({
                   <button
                     type="button"
                     onClick={onInspectCallSheets}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-orange-600 transition-colors hover:bg-orange-500/10 dark:border-white/[0.1] dark:text-orange-400"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-brand-600 transition-colors hover:bg-brand-500/10 dark:border-white/[0.1] dark:text-brand-400"
                   >
                     <span>Inspect Call Sheet</span>
                     <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />

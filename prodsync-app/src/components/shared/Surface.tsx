@@ -10,7 +10,7 @@ const variantClasses: Record<SurfaceVariant, string> = {
   raised: 'rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)]',
   table: 'rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)]',
   danger: 'rounded-xl border border-red-200 bg-red-50/80 dark:border-red-500/20 dark:bg-red-500/10',
-  warning: 'rounded-xl border border-orange-200 bg-orange-50/80 dark:border-orange-500/20 dark:bg-orange-500/10',
+  warning: 'rounded-xl border border-warn-fill/40 bg-warn-fill/10',
   inverse: 'rounded-xl border border-[color:var(--app-text)] bg-[color:var(--app-text)] text-[color:var(--app-bg)]',
 }
 

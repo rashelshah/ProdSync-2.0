@@ -57,14 +57,14 @@ function laundryBadge(status: WardrobeLaundryStatus) {
   if (status === 'returned') return <StatusBadge variant="completed" label="Returned" />
   if (status === 'delayed') return <StatusBadge variant="flagged" label="Delayed" />
   if (status === 'in_cleaning') return <StatusBadge variant="warning" label="In Cleaning" />
-  return <StatusBadge variant="pending" label="Out / Sent" />
+  return <StatusBadge variant="info" label="Out / Sent" />
 }
 
 function accessoryBadge(status: WardrobeAccessoryStatus) {
   if (status === 'in_safe') return <StatusBadge variant="completed" label="In Safe" />
   if (status === 'missing') return <StatusBadge variant="flagged" label="Missing" />
   if (status === 'on_set') return <StatusBadge variant="active" label="Checked Out" />
-  return <StatusBadge variant="pending" label="In Use" />
+  return <StatusBadge variant="info" label="In Use" />
 }
 
 function ToolbarSearch({
@@ -96,7 +96,7 @@ function ToolbarSearch({
           }
         }}
         placeholder={placeholder}
-        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500"
+        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-brand-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500"
       />
       {value ? (
         <button
@@ -240,14 +240,14 @@ export function WardrobeContinuityTab({
           value={sceneFilter}
           onChange={(e) => onSceneFilterChange(e.target.value)}
           placeholder="Filter by scene"
-          className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500 sm:w-40"
+          className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-brand-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500 sm:w-40"
         />
         <input
           type="text"
           value={characterFilter}
           onChange={(e) => onCharacterFilterChange(e.target.value)}
           placeholder="Filter by character"
-          className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500 sm:w-44"
+          className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-brand-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500 sm:w-44"
         />
       </div>
 
@@ -269,7 +269,7 @@ export function WardrobeContinuityTab({
               onSceneFilterChange('')
               onCharacterFilterChange('')
             }}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear filters
           </button>
@@ -401,7 +401,7 @@ export function WardrobeInventoryTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   filter === pill.id
-                    ? 'bg-orange-500 text-black'
+                    ? 'bg-brand-500 text-brand-fg'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -451,7 +451,7 @@ export function WardrobeInventoryTab({
               setSearchQuery('')
               setFilter('all')
             }}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear filters
           </button>
@@ -494,7 +494,7 @@ export function WardrobeInventoryTab({
                           {item.lastUsedScene}
                         </span>
                       ) : (
-                        <span className="text-amber-600 dark:text-amber-400">Scene unassigned</span>
+                        <span className="text-warn">Scene unassigned</span>
                       )}
                     </td>
                     <td className="px-3 py-3.5 align-middle">{inventoryBadge(item.status)}</td>
@@ -505,7 +505,7 @@ export function WardrobeInventoryTab({
                           item.status === 'missing'
                             ? 'text-red-500 dark:text-red-400'
                             : isSceneBlocked || !hasScene
-                              ? 'text-amber-600 dark:text-amber-400'
+                              ? 'text-warn'
                               : 'text-emerald-600 dark:text-emerald-400',
                         )}
                       >
@@ -515,7 +515,7 @@ export function WardrobeInventoryTab({
                             item.status === 'missing'
                               ? 'bg-red-500'
                               : isSceneBlocked || !hasScene
-                                ? 'bg-amber-500'
+                                ? 'bg-warn-fill'
                                 : 'bg-emerald-500',
                           )}
                           aria-hidden="true"
@@ -599,7 +599,7 @@ export function WardrobeLaundryTab({
               className={cn(
                 'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                 filter === pill.id
-                  ? 'bg-orange-500 text-black'
+                  ? 'bg-brand-500 text-brand-fg'
                   : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
               )}
             >
@@ -636,7 +636,7 @@ export function WardrobeLaundryTab({
           <button
             type="button"
             onClick={() => setFilter('all')}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Show all batches
           </button>
@@ -703,7 +703,7 @@ export function WardrobeLaundryTab({
                               type="button"
                               disabled={isBusy}
                               onClick={() => onMarkReturned(batch)}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-orange-500 px-2.5 text-[12px] font-medium text-black transition-colors hover:bg-orange-400 disabled:opacity-55"
+                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-500 px-2.5 text-[12px] font-medium text-brand-fg transition-colors hover:bg-brand-400 disabled:opacity-55"
                             >
                               {isBusy ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -795,7 +795,7 @@ export function WardrobeAccessoriesTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   custodyFilter === pill.id
-                    ? 'bg-orange-500 text-black'
+                    ? 'bg-brand-500 text-brand-fg'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -836,7 +836,7 @@ export function WardrobeAccessoriesTab({
               setSearchQuery('')
               setCustodyFilter('all')
             }}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear filters
           </button>
@@ -888,8 +888,8 @@ export function WardrobeAccessoriesTab({
                             className={cn(
                               'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors disabled:opacity-55',
                               isSafe
-                                ? 'border border-orange-500/30 bg-orange-500/12 text-orange-600 hover:bg-orange-500/20 dark:text-orange-300'
-                                : 'bg-orange-500 text-black hover:bg-orange-400',
+                                ? 'border border-brand-500/30 bg-brand-500/12 text-brand-600 hover:bg-brand-500/20 dark:text-brand-300'
+                                : 'bg-brand-500 text-brand-fg hover:bg-brand-400',
                             )}
                           >
                             {isToggling ? (
@@ -957,7 +957,7 @@ export function WardrobeAlertsActivityTab({
                   aria-hidden="true"
                   className={cn(
                     'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-                    alert.type === 'critical' ? 'bg-red-500' : 'bg-amber-500',
+                    alert.type === 'critical' ? 'bg-red-500' : 'bg-warn-fill',
                   )}
                 />
                 <div className="min-w-0 flex-1">
@@ -988,7 +988,7 @@ export function WardrobeAlertsActivityTab({
               >
                 <span
                   aria-hidden="true"
-                  className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-orange-500/80"
+                  className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-500/80"
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-[13.5px] font-medium text-zinc-900 dark:text-neutral-100">

@@ -176,7 +176,7 @@ export function GroupedMediaCard({
               {topLeftSlot}
               {count > 1 ? (
                 <span className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-black/65 px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums text-white backdrop-blur-sm">
-                  <Layers className="h-2.5 w-2.5 text-[#FF8C38]" aria-hidden="true" />
+                  <Layers className="h-2.5 w-2.5 text-white" aria-hidden="true" />
                   <span>
                     {safeIndex + 1}/{count}
                   </span>
@@ -219,7 +219,7 @@ export function GroupedMediaCard({
                       key={img.id}
                       className={cn(
                         'h-1.5 rounded-full transition-all duration-300',
-                        idx === safeIndex ? 'w-3 bg-[#FF6B00]' : 'w-1.5 bg-white/40',
+                        idx === safeIndex ? 'w-3 bg-white' : 'w-1.5 bg-white/40',
                       )}
                     />
                   ))}

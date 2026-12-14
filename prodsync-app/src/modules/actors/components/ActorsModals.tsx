@@ -515,7 +515,7 @@ export function LogJuniorSupplyModal({
           </FormField>
         </div>
 
-        <div className="flex items-center justify-between border-l-2 border-orange-500/60 bg-zinc-50 px-3.5 py-2.5 text-[13px] tabular-nums dark:bg-white/[0.025]">
+        <div className="flex items-center justify-between border-l-2 border-brand-500/60 bg-zinc-50 px-3.5 py-2.5 text-[13px] tabular-nums dark:bg-white/[0.025]">
           <span className="text-zinc-500 dark:text-neutral-400">
             {form.numberOfArtists || 0} {form.numberOfArtists === 1 ? 'artist' : 'artists'} ×{' '}
             {formatCurrency(form.ratePerArtist || 0, currency)}

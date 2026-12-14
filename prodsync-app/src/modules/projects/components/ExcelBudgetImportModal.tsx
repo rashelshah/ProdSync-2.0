@@ -199,7 +199,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-500/15 text-orange-500">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-500/15 text-brand-500">
               <FileSpreadsheet className="h-4 w-4" />
             </div>
             <div>
@@ -231,9 +231,9 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
                   if (file) void handleFileSelected(file)
                 }}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-zinc-300 bg-zinc-50/70 px-6 py-12 text-center transition hover:border-orange-400 hover:bg-orange-50/30 dark:border-zinc-700 dark:bg-zinc-900/40 dark:hover:border-orange-500/60"
+                className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-zinc-300 bg-zinc-50/70 px-6 py-12 text-center transition hover:border-brand-400 hover:bg-brand-50/30 dark:border-zinc-700 dark:bg-zinc-900/40 dark:hover:border-brand-500/60"
               >
-                <Upload className="h-9 w-9 text-orange-500" />
+                <Upload className="h-9 w-9 text-brand-500" />
                 <div>
                   <p className="text-sm font-semibold text-zinc-900 dark:text-white">
                     Drop any Excel (.xlsx) or CSV budget sheet here, or click to browse
@@ -272,7 +272,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
                           className={cn(
                             'rounded-lg px-2.5 py-1 text-xs font-medium transition',
                             s.name === activeSheetName
-                              ? 'bg-orange-500 text-black'
+                              ? 'bg-brand-500 text-brand-fg'
                               : 'bg-white text-zinc-600 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-300',
                           )}
                         >
@@ -285,7 +285,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
                 <button
                   type="button"
                   onClick={resetState}
-                  className="text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
+                  className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-400"
                 >
                   Choose another file
                 </button>
@@ -347,7 +347,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
                           Matches sheet total: {formatCurrency(preview.detectedGrandTotal, preview.currency)}
                         </div>
                       ) : (
-                        <div className="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
+                        <div className="mt-0.5 text-[11px] text-warn">
                           Sheet total is {formatCurrency(preview.detectedGrandTotal, preview.currency)} (differs)
                         </div>
                       )
@@ -386,7 +386,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
               )}
 
               {preview.warnings.length > 0 && (
-                <div className="space-y-1 rounded-2xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                <div className="space-y-1 rounded-2xl border border-warn-fill/60 bg-warn-fill/10 px-4 py-3 text-xs text-warn dark:border-warn-fill/30 dark:bg-warn-fill/10">
                   {preview.warnings.map(w => (
                     <p key={w} className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{w}</p>
                   ))}
@@ -403,7 +403,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
                     className={cn(
                       'rounded-xl px-3 py-1.5 text-xs font-medium capitalize transition',
                       filterBucket === bucket
-                        ? 'bg-orange-500 text-black'
+                        ? 'bg-brand-500 text-brand-fg'
                         : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300',
                     )}
                   >
@@ -437,7 +437,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
                             checked={line.included}
                             onChange={e => updateLine(line.id, { included: e.target.checked })}
                             aria-label={`Include ${line.particulars}`}
-                            className="accent-orange-500"
+                            className="accent-brand-500"
                           />
                         </td>
                         <td className="px-3 py-2 font-medium text-zinc-900 dark:text-zinc-100">{line.particulars}</td>
@@ -536,7 +536,7 @@ export function ExcelBudgetImportModal({ open, onClose, target, onImported }: Ex
               onClick={() => (target && !confirming ? setConfirming(true) : void handleCommitImport())}
               className={cn(
                 'rounded-xl px-4 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
-                target && confirming ? 'bg-red-600 text-white hover:bg-red-500' : 'bg-orange-500 text-black hover:bg-orange-400',
+                target && confirming ? 'bg-red-600 text-brand-fg hover:bg-red-500' : 'bg-brand-500 text-brand-fg hover:bg-brand-400',
               )}
             >
               {isImporting

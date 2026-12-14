@@ -93,7 +93,7 @@ function propStatusBadge(status: ArtPropStatus) {
 function setStatusBadge(status: ArtSetStatus) {
   if (status === 'completed') return <StatusBadge variant="completed" label="Completed" />
   if (status === 'in_progress') return <StatusBadge variant="active" label="In Progress" />
-  return <StatusBadge variant="pending" label="Planned" />
+  return <StatusBadge variant="info" label="Planned" />
 }
 
 function getDaysOverdue(returnDueDate: string | null): number {
@@ -165,7 +165,7 @@ function ToolbarSearch({
           }
         }}
         placeholder={placeholder}
-        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500"
+        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-brand-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500"
       />
       {value ? (
         <button
@@ -267,7 +267,7 @@ export function ArtExpensesTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   statusFilter === filter.id
-                    ? 'bg-orange-500 text-black'
+                    ? 'bg-brand-500 text-brand-fg'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -308,7 +308,7 @@ export function ArtExpensesTab({
               setSearchQuery('')
               setStatusFilter('all')
             }}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear filters
           </button>
@@ -443,7 +443,7 @@ function ExpenseRowGroup({
                 OCR {formatCurrency(expense.extractedAmount, currency)}
               </span>
             ) : (
-              <span className="text-[11.5px] text-amber-600 dark:text-amber-400">
+              <span className="text-[11.5px] text-warn">
                 Receipt pending
               </span>
             )}
@@ -465,7 +465,7 @@ function ExpenseRowGroup({
                   type="button"
                   disabled={isApproving}
                   onClick={() => onApproveExpense(expense, 'approved')}
-                  className="inline-flex h-8 items-center rounded-lg bg-orange-500 px-2.5 text-[12px] font-medium text-black transition-colors hover:bg-orange-400 disabled:opacity-50"
+                  className="inline-flex h-8 items-center rounded-lg bg-brand-500 px-2.5 text-[12px] font-medium text-brand-fg transition-colors hover:bg-brand-400 disabled:opacity-50"
                 >
                   Approve
                 </button>
@@ -556,7 +556,7 @@ function ExpenseRowGroup({
                 <button
                   type="button"
                   onClick={() => onPreviewReceipt(expense)}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-orange-600 transition-colors hover:bg-orange-500/10 dark:border-white/[0.1] dark:text-orange-400"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-brand-600 transition-colors hover:bg-brand-500/10 dark:border-white/[0.1] dark:text-brand-400"
                 >
                   <Eye className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                   Open Receipt
@@ -631,7 +631,7 @@ export function ArtPropsTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   filter === item.id
-                    ? 'bg-orange-500 text-black'
+                    ? 'bg-brand-500 text-brand-fg'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -672,7 +672,7 @@ export function ArtPropsTab({
               setSearchQuery('')
               setFilter('all')
             }}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear filters
           </button>
@@ -835,7 +835,7 @@ export function ArtSetsTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   statusFilter === item.id
-                    ? 'bg-orange-500 text-black'
+                    ? 'bg-brand-500 text-brand-fg'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -876,7 +876,7 @@ export function ArtSetsTab({
               setSearchQuery('')
               setStatusFilter('all')
             }}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear filters
           </button>
@@ -917,7 +917,7 @@ export function ArtSetsTab({
                       <div className="flex items-center gap-2.5">
                         <div className="h-1.5 w-28 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/[0.08]">
                           <div
-                            className="h-full rounded-full bg-orange-500 transition-all duration-300"
+                            className="h-full rounded-full bg-brand-500 transition-all duration-300"
                             style={{ width: `${set.progressPercentage}%` }}
                           />
                         </div>
@@ -1045,7 +1045,7 @@ export function ArtAlertsTab({
                   aria-hidden="true"
                   className={cn(
                     'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-                    alert.type === 'critical' ? 'bg-red-500' : 'bg-amber-500',
+                    alert.type === 'critical' ? 'bg-red-500' : 'bg-warn-fill',
                   )}
                 />
                 <div className="min-w-0">
@@ -1063,7 +1063,7 @@ export function ArtAlertsTab({
                   <button
                     type="button"
                     onClick={() => onInspectExpense(matchedExpense?.id)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-orange-600 transition-colors hover:bg-orange-500/10 dark:border-white/[0.1] dark:text-orange-400"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-brand-600 transition-colors hover:bg-brand-500/10 dark:border-white/[0.1] dark:text-brand-400"
                   >
                     <span>Inspect Expense</span>
                     <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -1072,7 +1072,7 @@ export function ArtAlertsTab({
                   <button
                     type="button"
                     onClick={onInspectSets}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-orange-600 transition-colors hover:bg-orange-500/10 dark:border-white/[0.1] dark:text-orange-400"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-brand-600 transition-colors hover:bg-brand-500/10 dark:border-white/[0.1] dark:text-brand-400"
                   >
                     <span>Inspect Sets</span>
                     <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -1081,7 +1081,7 @@ export function ArtAlertsTab({
                   <button
                     type="button"
                     onClick={() => onOpenPropOrTab(matchedProp)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-orange-600 transition-colors hover:bg-orange-500/10 dark:border-white/[0.1] dark:text-orange-400"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-brand-600 transition-colors hover:bg-brand-500/10 dark:border-white/[0.1] dark:text-brand-400"
                   >
                     <span>{matchedProp ? 'Update Prop' : 'Inspect Props'}</span>
                     <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />

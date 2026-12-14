@@ -22,7 +22,7 @@ export function KpiCard({
   const subColors = {
     default: 'text-[color:var(--app-muted)]',
     success: 'text-emerald-600 dark:text-emerald-400',
-    warning: 'text-orange-600 dark:text-orange-400',
+    warning: 'text-warn',
     critical: 'text-red-500 dark:text-red-400',
   }
 
@@ -38,7 +38,7 @@ export function KpiCard({
           </p>
           <span
             aria-hidden="true"
-            className="h-2 w-2 shrink-0 rounded-full bg-orange-500"
+            className="h-2 w-2 shrink-0 rounded-full bg-brand-500"
             style={accentColor ? { backgroundColor: accentColor } : undefined}
           />
         </div>

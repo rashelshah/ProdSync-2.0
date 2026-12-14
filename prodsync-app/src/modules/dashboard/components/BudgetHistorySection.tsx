@@ -233,7 +233,7 @@ export function BudgetHistoryTable({
                               item.eventType === 'expense_removed'
                                 ? 'text-red-500 dark:text-red-400'
                                 : isReduction
-                                  ? 'text-amber-600 dark:text-amber-400'
+                                  ? 'text-warn'
                                   : item.eventType === 'total_budget_updated' ||
                                       item.eventType === 'dept_allocation_updated'
                                     ? 'text-[color:var(--app-accent-soft-text)]'

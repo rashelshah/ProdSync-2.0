@@ -48,7 +48,7 @@ function AppToaster() {
         },
         success: {
           iconTheme: {
-            primary: '#f97316',
+            primary: isDark ? '#f5f0ea' : '#17110d',
             secondary: isDark ? '#111111' : '#ffffff',
           },
         },

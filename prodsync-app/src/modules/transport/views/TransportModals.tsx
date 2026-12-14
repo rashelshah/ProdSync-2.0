@@ -1037,9 +1037,9 @@ function LogFuelModalInner({
             className={cn(
               'mt-2 flex flex-wrap items-center justify-between gap-2 border-l-2 px-3 py-2 text-[12px]',
               ocrResult.status === 'unreadable'
-                ? 'border-amber-500/80 bg-amber-500/[0.06] text-[color:var(--app-text-secondary)]'
+                ? 'border-warn-fill/80 bg-warn-fill/[0.06] text-[color:var(--app-text-secondary)]'
                 : ocrResult.status === 'mismatch'
-                  ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+                  ? 'border-warn-fill bg-warn-fill/10 text-warn'
                   : 'border-emerald-500 bg-emerald-500/[0.06] text-emerald-700 dark:text-emerald-300',
             )}
           >
@@ -1096,7 +1096,7 @@ function LogFuelModalInner({
           className={cn(
             'flex items-center justify-between border-l-2 px-3 py-2 text-[12px] tabular-nums',
             abnormalMileage
-              ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+              ? 'border-warn-fill bg-warn-fill/10 text-warn'
               : 'border-[color:var(--app-accent)] bg-[color:var(--app-surface-recessed)] text-[color:var(--app-text-secondary)]',
           )}
         >

@@ -293,7 +293,7 @@ function ExpenseModal({
               {form.receipt ? `Selected: ${form.receipt.name}` : 'Optional, but missing receipts will appear in alerts.'}
             </p>
             {form.receipt && (
-              <button type="button" onClick={onPreviewReceipt} className="text-[11px] font-semibold uppercase tracking-[0.12em] text-orange-600 hover:text-orange-500 dark:text-orange-400">
+              <button type="button" onClick={onPreviewReceipt} className="text-[11px] font-semibold uppercase tracking-[0.12em] text-brand-600 hover:text-brand-500 dark:text-brand-400">
                 Preview
               </button>
             )}
@@ -1321,7 +1321,7 @@ export function ExpensesView() {
                 <button
                   type="button"
                   onClick={openExpenseModal}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-orange-500 px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-orange-400"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-500 px-3.5 text-[13px] font-medium text-brand-fg transition-colors hover:bg-brand-400"
                 >
                   <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
                   Add Art Expense

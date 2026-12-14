@@ -73,7 +73,7 @@ export function LocationTilePreview({
   }, [lat, lng, theme, zoom])
 
   const useCarto = Boolean(MAP_CONFIG.cartoBasemapKey)
-  const accentColor = theme === 'dark' ? '#FF6B00' : '#DC5A0B'
+  const accentColor = theme === 'dark' ? '#F5F0EA' : '#17110D'
 
   function handleTileError() {
     failedCountRef.current += 1
@@ -134,7 +134,7 @@ export function LocationTilePreview({
             stroke={theme === 'dark' ? '#09090B' : '#FFFFFF'}
             strokeWidth="2"
           />
-          <circle cx="14" cy="13" r="4" fill="#FFFFFF" />
+          <circle cx="14" cy="13" r="4" fill={theme === 'dark' ? '#17110D' : '#FFFFFF'} />
         </svg>
       </div>
 

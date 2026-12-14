@@ -231,7 +231,7 @@ export function DailyMealBoardTab({
               className={cn(
                 'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                 targetDate === todayIso
-                  ? 'border border-orange-500/45 bg-orange-500/15 text-orange-400'
+                  ? 'border border-brand-500/45 bg-brand-500/15 text-brand-400'
                   : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
               )}
             >
@@ -243,7 +243,7 @@ export function DailyMealBoardTab({
               className={cn(
                 'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                 targetDate === tomorrowIso
-                  ? 'border border-orange-500/45 bg-orange-500/15 text-orange-400'
+                  ? 'border border-brand-500/45 bg-brand-500/15 text-brand-400'
                   : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
               )}
             >
@@ -256,7 +256,7 @@ export function DailyMealBoardTab({
             value={targetDate}
             onChange={(e) => onDateChange(e.target.value)}
             aria-label="Forecast date"
-            className="h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-[12.5px] text-zinc-900 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100"
+            className="h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-[12.5px] text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100"
           />
 
           <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 p-0.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
@@ -277,7 +277,7 @@ export function DailyMealBoardTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   windowFilter === pill.id
-                    ? 'bg-orange-500 text-black'
+                    ? 'bg-brand-500 text-brand-fg'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -294,7 +294,7 @@ export function DailyMealBoardTab({
             onClick={onAutoFill}
             className={cn(FORM_BTN_SECONDARY, 'h-8 px-3 text-[12px]')}
           >
-            <Sparkles className={cn('h-3.5 w-3.5 text-orange-500', isAutoFilling && 'animate-spin')} />
+            <Sparkles className={cn('h-3.5 w-3.5 text-brand-500', isAutoFilling && 'animate-spin')} />
             <span>{isAutoFilling ? 'Auto-Filling...' : 'Auto-Fill from Crew & Call Sheet'}</span>
           </button>
           <button
@@ -386,7 +386,7 @@ export function DailyMealBoardTab({
                         <button
                           type="button"
                           onClick={() => onOpenLogServedFromForecast(record)}
-                          className="mt-0.5 inline-flex items-center gap-1 text-[12px] font-medium text-orange-500"
+                          className="mt-0.5 inline-flex items-center gap-1 text-[12px] font-medium text-brand-500"
                         >
                           Log Served →
                         </button>
@@ -467,7 +467,7 @@ export function DailyMealBoardTab({
                             <button
                               type="button"
                               onClick={() => onOpenLogServedFromForecast(record)}
-                              className="inline-flex h-7 items-center gap-1 rounded-md border border-orange-500/40 bg-orange-500/10 px-2.5 text-[12px] font-medium text-orange-400 transition-colors hover:bg-orange-500/20"
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-brand-500/40 bg-brand-500/10 px-2.5 text-[12px] font-medium text-brand-400 transition-colors hover:bg-brand-500/20"
                             >
                               <span>Log Served</span>
                               <ArrowRight className="h-3 w-3" />
@@ -608,7 +608,7 @@ export function MealLogsWasteTab({
             value={mealDate}
             onChange={(e) => onDateChange(e.target.value)}
             aria-label="Meal log date"
-            className="h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-[12.5px] text-zinc-900 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100"
+            className="h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-[12.5px] text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100"
           />
 
           <div className="relative w-full sm:w-56">
@@ -618,7 +618,7 @@ export function MealLogsWasteTab({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search dept, vendor..."
-              className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-7 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100"
+              className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-7 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-brand-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100"
             />
             {search ? (
               <button
@@ -646,7 +646,7 @@ export function MealLogsWasteTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   filter === pill.id
-                    ? 'border border-orange-500/45 bg-orange-500/15 text-orange-400'
+                    ? 'border border-brand-500/45 bg-brand-500/15 text-brand-400'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -695,7 +695,7 @@ export function MealLogsWasteTab({
                       <p
                         className={cn(
                           'text-[11.5px]',
-                          row.wastePercent > 10 ? 'text-amber-400' : 'text-zinc-500',
+                          row.wastePercent > 10 ? 'text-warn' : 'text-zinc-500',
                         )}
                       >
                         {row.wasteCount} waste ({row.wastePercent.toFixed(1)}%)
@@ -706,7 +706,7 @@ export function MealLogsWasteTab({
                     <button
                       type="button"
                       onClick={() => onPreviewInvoice(linkedInv)}
-                      className="text-[12px] font-medium text-orange-500"
+                      className="text-[12px] font-medium text-brand-500"
                     >
                       Inspect Draft Invoice ({linkedInv.invoiceNumber}) →
                     </button>
@@ -908,7 +908,7 @@ export function VendorsInvoicesTab({
               <Store className="h-4 w-4 text-zinc-400" />
               No saved caterer rate cards yet. Add a caterer to auto-fill plate costs and contacts.
             </span>
-            <button type="button" onClick={onAddVendor} className="text-[12.5px] font-medium text-orange-500 hover:underline">
+            <button type="button" onClick={onAddVendor} className="text-[12.5px] font-medium text-brand-500 hover:underline">
               + Create First Vendor
             </button>
           </div>
@@ -964,9 +964,9 @@ export function VendorsInvoicesTab({
                       <button
                         type="button"
                         onClick={() => void handleCopyPhone(v)}
-                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] font-medium text-orange-500 hover:bg-orange-500/10"
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] font-medium text-brand-500 hover:bg-brand-500/10"
                       >
-                        {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Phone className="h-3 w-3" />}
+                        {copied ? <Check className="h-3 w-3 text-emerald-700 dark:text-emerald-400" /> : <Phone className="h-3 w-3" />}
                         {copied ? 'Copied' : v.phone}
                       </button>
                     ) : null}
@@ -1004,7 +1004,7 @@ export function VendorsInvoicesTab({
                   className={cn(
                     'h-7 rounded-md px-2 text-[11.5px] font-medium transition-colors',
                     statusFilter === pill.id
-                      ? 'border border-orange-500/45 bg-orange-500/15 text-orange-400'
+                      ? 'border border-brand-500/45 bg-brand-500/15 text-brand-400'
                       : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                   )}
                 >
@@ -1228,7 +1228,7 @@ export function CostWasteInsightsTab({
                 Forecast vs. Served by Department
               </h3>
               <p className="text-[12px] text-zinc-500 dark:text-neutral-400">
-                Grey = forecasted plates · Brand orange = actual served.
+                Grey = forecasted plates · solid = actual served.
               </p>
             </div>
             <div className="flex items-center gap-3 text-[11px] text-zinc-500 dark:text-neutral-400">
@@ -1237,7 +1237,7 @@ export function CostWasteInsightsTab({
                 Forecast
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-orange-500" />
+                <span className="h-2 w-2 rounded-full bg-brand-500" />
                 Served
               </span>
             </div>
@@ -1273,7 +1273,7 @@ export function CostWasteInsightsTab({
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-200/70 dark:bg-white/[0.06]">
                         <div
-                          className="h-full rounded-full bg-orange-500"
+                          className="h-full rounded-full bg-brand-500"
                           style={{ width: `${sPct}%` }}
                         />
                       </div>
@@ -1336,7 +1336,7 @@ export function CostWasteInsightsTab({
                       </span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200/70 dark:bg-white/[0.06]">
-                      <div className="h-full rounded-full bg-orange-500" style={{ width: `${wPct}%` }} />
+                      <div className="h-full rounded-full bg-brand-500" style={{ width: `${wPct}%` }} />
                     </div>
                   </div>
                 )
@@ -1381,7 +1381,7 @@ export function CostWasteInsightsTab({
                       <td
                         className={cn(
                           'px-3 py-2.5 text-right text-[12.5px] tabular-nums',
-                          item.varianceCount > 0 ? 'text-amber-400' : 'text-zinc-600 dark:text-neutral-300',
+                          item.varianceCount > 0 ? 'text-warn' : 'text-zinc-600 dark:text-neutral-300',
                         )}
                       >
                         {item.varianceCount}
@@ -1432,7 +1432,7 @@ export function CostWasteInsightsTab({
                       <td
                         className={cn(
                           'px-3 py-2.5 text-right text-[12.5px] tabular-nums',
-                          v.variancePercent > 10 ? 'text-red-400' : 'text-zinc-600 dark:text-neutral-300',
+                          v.variancePercent > 10 ? 'text-red-600 dark:text-red-400' : 'text-zinc-600 dark:text-neutral-300',
                         )}
                       >
                         {v.variancePercent.toFixed(1)}%
@@ -1475,13 +1475,13 @@ export function CostWasteInsightsTab({
                       <AlertTriangle
                         className={cn(
                           'h-3.5 w-3.5 shrink-0',
-                          alert.severity === 'critical' ? 'text-red-500' : 'text-amber-400',
+                          alert.severity === 'critical' ? 'text-red-500' : 'text-warn',
                         )}
                       />
                       <span className="text-[13px] font-medium text-zinc-900 dark:text-neutral-100">
                         {labelize(alert.department)}
                       </span>
-                      <span className="text-[11.5px] tabular-nums text-amber-400">
+                      <span className="text-[11.5px] tabular-nums text-warn">
                         {alert.variancePercent.toFixed(1)}%
                       </span>
                     </div>
@@ -1492,7 +1492,7 @@ export function CostWasteInsightsTab({
                   <button
                     type="button"
                     onClick={() => onInspectLog(alert.alertDate)}
-                    className="shrink-0 text-[12px] font-medium text-orange-500 hover:underline"
+                    className="shrink-0 text-[12px] font-medium text-brand-500 hover:underline"
                   >
                     Inspect Log →
                   </button>

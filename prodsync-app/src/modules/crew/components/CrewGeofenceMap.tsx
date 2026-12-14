@@ -13,10 +13,10 @@ export interface CrewGeofenceMapProps {
   heightClassName?: string
 }
 
-const orangePinIcon = L.divIcon({
+const centerPinIcon = L.divIcon({
   className: 'crew-custom-marker',
-  html: `<div style="width:26px;height:26px;border-radius:9999px;background:#f97316;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;">
-    <div style="width:7px;height:7px;border-radius:9999px;background:#09090b;"></div>
+  html: `<div style="width:26px;height:26px;border-radius:9999px;background:#17110d;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;">
+    <div style="width:7px;height:7px;border-radius:9999px;background:#ffffff;"></div>
   </div>`,
   iconSize: [26, 26],
   iconAnchor: [13, 13],
@@ -103,7 +103,7 @@ export function CrewGeofenceMap({
 
         <Marker
           position={position}
-          icon={orangePinIcon}
+          icon={centerPinIcon}
           draggable={editable}
           eventHandlers={{
             dragend(event: L.LeafletEvent) {
@@ -122,17 +122,17 @@ export function CrewGeofenceMap({
           center={position}
           radius={radiusMeters}
           pathOptions={{
-            color: '#f97316',
+            color: 'var(--app-accent)',
             weight: 2,
             opacity: 0.9,
-            fillColor: '#f97316',
+            fillColor: 'var(--app-accent)',
             fillOpacity: 0.14,
           }}
         />
       </MapContainer>
 
       {editable ? (
-        <div className="pointer-events-none absolute left-3 top-3 z-[400] rounded-md border border-orange-500/40 bg-black/80 px-2.5 py-1 text-[11px] font-medium text-orange-300 backdrop-blur-sm">
+        <div className="pointer-events-none absolute left-3 top-3 z-[400] rounded-md border border-white/25 bg-black/80 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
           Click map or drag pin to reposition base
         </div>
       ) : null}

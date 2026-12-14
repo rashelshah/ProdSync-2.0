@@ -44,6 +44,6 @@ export function timeAgo(date: Date | string | number): string {
 
 export function getPercentColor(percent: number): string {
   if (percent >= 90) return 'text-red-400'
-  if (percent >= 75) return 'text-amber-400'
+  if (percent >= 75) return 'text-warn'
   return 'text-emerald-400'
 }
