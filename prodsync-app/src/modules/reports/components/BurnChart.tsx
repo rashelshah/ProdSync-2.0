@@ -129,7 +129,7 @@ export function BurnChart({ data, currency = 'INR', timeframeLabel = 'All Time' 
                 tick={{ fill: 'var(--app-muted)', fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
-                width={68}
+                width={80}
                 tickFormatter={value => formatCurrency(Number(value), currency)}
               />
               <Tooltip

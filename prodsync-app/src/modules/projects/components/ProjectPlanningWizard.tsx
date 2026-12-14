@@ -966,7 +966,7 @@ function newCrewRole(): CrewPlanningRole {
   return { id: `crew-role-${crypto.randomUUID()}`, role: 'Crew Role', estimatedCount: 0, shootDays: 0, dailyWage: 0, notes: '', sortOrder: 0, isPlanned: false, isPreset: false }
 }
 
-function CrewSheet({ projectId, departments, setDepartments, currency }: { projectId: string; departments: CrewPlanningDepartment[]; setDepartments: (next: CrewPlanningDepartment[]) => void; currency: ProjectCurrency }) {
+export function CrewSheet({ projectId, departments, setDepartments, currency }: { projectId: string; departments: CrewPlanningDepartment[]; setDepartments: (next: CrewPlanningDepartment[]) => void; currency: ProjectCurrency }) {
   const sections = useMemo(() => departments.map(({ roles, ...department }) => ({ ...department, lines: roles })), [departments])
   return (
     <BudgetSheet
