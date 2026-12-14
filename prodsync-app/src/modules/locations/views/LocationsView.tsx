@@ -102,28 +102,32 @@ export function LocationsView() {
         pageSize: 100,
       }),
     enabled: Boolean(activeProjectId),
-    staleTime: 15_000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
   })
 
   const detailQuery = useQuery({
     queryKey: ['location-detail', activeProjectId, selectedLocationId],
     queryFn: () => locationsService.getLocation(activeProjectId!, selectedLocationId!),
     enabled: Boolean(activeProjectId && selectedLocationId),
-    staleTime: 10_000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
   })
 
   const mediaQuery = useQuery<PaginatedLocationMedia>({
     queryKey: ['location-media', activeProjectId, selectedLocationId],
     queryFn: () => locationsService.getMedia(activeProjectId!, selectedLocationId!, 1, 100),
     enabled: Boolean(activeProjectId && selectedLocationId),
-    staleTime: 10_000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
   })
 
   const documentsQuery = useQuery<PaginatedLocationDocuments>({
     queryKey: ['location-documents', activeProjectId, selectedLocationId],
     queryFn: () => locationsService.getDocuments(activeProjectId!, selectedLocationId!, 1, 100),
     enabled: Boolean(activeProjectId && selectedLocationId),
-    staleTime: 10_000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
   })
 
   const selectedLocation = detailQuery.data?.location ?? null
@@ -244,12 +248,14 @@ export function LocationsView() {
     mutationFn: (payload: {
       locationId: string
       projectId: string
-      file: File
+      file?: File
+      files?: File[]
       notes?: string
       latitude?: number
       longitude?: number
-    }) =>
-      locationsService.uploadMedia(
+    }) => {
+      const target = payload.files && payload.files.length > 0 ? payload.files : payload.file!
+      return locationsService.uploadMedia(
         payload.locationId,
         {
           projectId: payload.projectId,
@@ -258,8 +264,9 @@ export function LocationsView() {
           longitude: payload.longitude,
           uploadTime: new Date().toISOString(),
         },
-        payload.file,
-      ),
+        target,
+      )
+    },
     onSuccess: async () => {
       await invalidateLocationData()
       showSuccess('Recce media uploaded.')

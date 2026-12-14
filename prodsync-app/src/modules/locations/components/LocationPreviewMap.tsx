@@ -45,6 +45,27 @@ function RecenterViewport({
   useEffect(() => {
     map.setView(center, zoom, { animate: true })
   }, [center, map, zoom])
+
+  useEffect(() => {
+    const container = map.getContainer()
+    let rafId: number | null = null
+    const scheduleInvalidate = () => {
+      if (rafId !== null) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        map.invalidateSize({ pan: false })
+      })
+    }
+    const observer = new ResizeObserver(scheduleInvalidate)
+    observer.observe(container)
+    const settleTimer = window.setTimeout(scheduleInvalidate, 280)
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(settleTimer)
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+    }
+  }, [map])
+
   return null
 }
 

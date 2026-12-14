@@ -5,35 +5,40 @@ export function useWardrobeData(projectId: string | null, filters: { scene?: str
   const continuityQ = useQuery({
     queryKey: ['wardrobe-continuity', projectId, filters.scene ?? '', filters.character ?? ''],
     queryFn: () => wardrobeService.getContinuity(projectId!, filters),
-    staleTime: 15_000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
     enabled: Boolean(projectId),
   })
 
   const inventoryQ = useQuery({
     queryKey: ['wardrobe-inventory', projectId],
     queryFn: () => wardrobeService.getInventory(projectId!),
-    staleTime: 15_000,
+    staleTime: 60_000,
+    gcTime: 10 * 60 * 1000,
     enabled: Boolean(projectId),
   })
 
   const laundryQ = useQuery({
     queryKey: ['wardrobe-laundry', projectId],
     queryFn: () => wardrobeService.getLaundry(projectId!),
-    staleTime: 15_000,
+    staleTime: 60_000,
+    gcTime: 10 * 60 * 1000,
     enabled: Boolean(projectId),
   })
 
   const accessoriesQ = useQuery({
     queryKey: ['wardrobe-accessories', projectId],
     queryFn: () => wardrobeService.getAccessories(projectId!),
-    staleTime: 15_000,
+    staleTime: 60_000,
+    gcTime: 10 * 60 * 1000,
     enabled: Boolean(projectId),
   })
 
   const alertsQ = useQuery({
     queryKey: ['wardrobe-alerts', projectId],
     queryFn: () => wardrobeService.getAlerts(projectId!),
-    staleTime: 15_000,
+    staleTime: 60_000,
+    gcTime: 10 * 60 * 1000,
     enabled: Boolean(projectId),
   })
 

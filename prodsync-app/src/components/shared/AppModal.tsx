@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { AnimatePresence, motion } from 'motion/react'
 import { Loader2, X } from 'lucide-react'
 import { useScrollLock } from '@/hooks/useScrollLock'
 import { FORM_BTN_DANGER, FORM_BTN_PRIMARY, FORM_BTN_SECONDARY } from '@/components/shared/formClasses'
+import { backdropTransition, drawerPanelVariants, modalPanelVariants } from '@/lib/motion'
 import { cn } from '@/utils'
 
 function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
@@ -165,32 +167,48 @@ export function AppModal({
   const panelRef = useRef<HTMLDivElement | null>(null)
   useModalAccessibility(open, isSubmitting, panelRef, onClose)
 
-  if (!open || typeof document === 'undefined') {
+  if (typeof document === 'undefined') {
     return null
   }
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[100] flex h-[100dvh] w-screen items-center justify-center bg-black/65 px-4 py-4 backdrop-blur-md"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={ariaLabel ? undefined : titleId}
-      aria-label={ariaLabel}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !isSubmitting && !disableBackdropClose) {
-          onClose()
-        }
-      }}
-    >
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className={cn(
-          'relative flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] shadow-2xl outline-none',
-          maxWidthClassName,
-          panelClassName,
-        )}
-      >
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="app-modal-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, pointerEvents: 'none' }}
+          transition={backdropTransition}
+          className="fixed inset-0 z-[100] flex h-[100dvh] w-screen items-center justify-center bg-black/65 px-4 py-4 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={ariaLabel ? undefined : titleId}
+          aria-label={ariaLabel}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isSubmitting && !disableBackdropClose) {
+              onClose()
+            }
+          }}
+        >
+          <motion.div
+            ref={panelRef}
+            tabIndex={-1}
+            variants={modalPanelVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onAnimationComplete={() => {
+              if (open && typeof window !== 'undefined') {
+                window.dispatchEvent(new Event('resize'))
+              }
+            }}
+            className={cn(
+              'relative flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] shadow-2xl outline-none',
+              maxWidthClassName,
+              panelClassName,
+            )}
+          >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[color:var(--app-border)] px-5 py-4">
           <div className="min-w-0">
             {kicker ? (
@@ -236,8 +254,10 @@ export function AppModal({
             {footer}
           </div>
         ) : null}
-      </div>
-    </div>,
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
     document.body,
   )
 }
@@ -269,30 +289,41 @@ export function AppDrawer({
   const panelRef = useRef<HTMLDivElement | null>(null)
   useModalAccessibility(open, isSubmitting, panelRef, onClose)
 
-  if (!open || typeof document === 'undefined') {
+  if (typeof document === 'undefined') {
     return null
   }
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[100] flex h-[100dvh] w-screen justify-end bg-black/65 backdrop-blur-md"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !isSubmitting && !disableBackdropClose) {
-          onClose()
-        }
-      }}
-    >
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className={cn(
-          'relative flex h-[100dvh] w-full flex-col overflow-hidden border-l border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] shadow-2xl outline-none',
-          maxWidthClassName,
-        )}
-      >
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="app-drawer-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, pointerEvents: 'none' }}
+          transition={backdropTransition}
+          className="fixed inset-0 z-[100] flex h-[100dvh] w-screen justify-end bg-black/65 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isSubmitting && !disableBackdropClose) {
+              onClose()
+            }
+          }}
+        >
+          <motion.div
+            ref={panelRef}
+            tabIndex={-1}
+            variants={drawerPanelVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            className={cn(
+              'relative flex h-[100dvh] w-full flex-col overflow-hidden border-l border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] shadow-2xl outline-none',
+              maxWidthClassName,
+            )}
+          >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[color:var(--app-border)] px-5 py-4">
           <div className="min-w-0">
             {kicker ? (
@@ -331,8 +362,10 @@ export function AppDrawer({
             {footer}
           </div>
         ) : null}
-      </div>
-    </div>,
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
     document.body,
   )
 }

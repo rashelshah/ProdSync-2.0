@@ -144,11 +144,25 @@ export async function listLocationMediaController(req: Request, res: Response) {
 
 export async function uploadLocationMediaController(req: Request, res: Response) {
   requireMediaUploadAccess(req)
-  if (!req.file) {
+  const fileMap = !Array.isArray(req.files) && req.files && typeof req.files === 'object'
+    ? (req.files as Record<string, Express.Multer.File[]>)
+    : null
+  const files: Express.Multer.File[] = Array.isArray(req.files)
+    ? req.files
+    : fileMap
+      ? [...(fileMap.files ?? []), ...(fileMap.file ?? [])]
+      : req.file
+        ? [req.file]
+        : []
+
+  if (files.length === 0) {
     throw new HttpError(400, 'Media file is required.')
   }
+  if (files.length > 5) {
+    throw new HttpError(400, 'You can upload up to 5 media files per scouting entry.')
+  }
   const payload = locationMediaUploadSchema.parse(req.body)
-  const media = await uploadLocationMedia(payload.projectId, String(req.params.id ?? ''), payload, req.authUser?.id ?? null, req.file)
+  const media = await uploadLocationMedia(payload.projectId, String(req.params.id ?? ''), payload, req.authUser?.id ?? null, files)
   res.status(201).json({ media })
 }
 

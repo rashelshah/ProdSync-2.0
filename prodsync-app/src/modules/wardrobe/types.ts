@@ -3,6 +3,13 @@ export type WardrobeLaundryStatus = 'sent' | 'in_cleaning' | 'returned' | 'delay
 export type WardrobeAccessoryCategory = 'jewellery' | 'accessory'
 export type WardrobeAccessoryStatus = 'on_set' | 'in_safe' | 'in_use' | 'missing'
 
+export interface WardrobeContinuityImage {
+  id: string
+  url: string
+  caption?: string | null
+  sortOrder: number
+}
+
 export interface WardrobeContinuityLog {
   id: string
   projectId: string
@@ -10,6 +17,7 @@ export interface WardrobeContinuityLog {
   characterName: string
   actorName: string | null
   imageUrl: string | null
+  images?: WardrobeContinuityImage[]
   notes: string | null
   createdById: string | null
   createdAt: string
