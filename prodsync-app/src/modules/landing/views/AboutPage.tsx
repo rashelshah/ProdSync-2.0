@@ -1,5 +1,4 @@
-import { useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Clapperboard,
   Phone,
@@ -18,7 +17,6 @@ import {
 } from 'lucide-react'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { FooterBranding } from '@/modules/landing/components/FooterBranding'
-import { useLiquidTransition } from '@/context/LiquidTransitionContext'
 
 const CAPABILITIES = [
   { icon: LayoutDashboard, label: 'Project Management', desc: 'Create and manage production projects with phases, milestones, and planning tools.' },
@@ -37,8 +35,7 @@ const CAPABILITIES = [
 
 export function AboutPage() {
   const { theme, toggleTheme } = useTheme()
-  const { triggerLiquidNav } = useLiquidTransition()
-  const getStartedRef = useRef<HTMLButtonElement>(null)
+  const navigate = useNavigate()
 
   const navLinks = [
     { label: 'Home', to: '/' },
@@ -87,8 +84,7 @@ export function AboutPage() {
                 <span className="material-symbols-outlined text-[18px]">{theme === 'light' ? 'dark_mode' : 'light_mode'}</span>
               </button>
               <button
-                ref={getStartedRef}
-                onClick={() => triggerLiquidNav(getStartedRef, '/auth')}
+                onClick={() => navigate('/auth')}
                 className="glow-button inline-flex items-center rounded-full bg-orange-500 px-5 py-2.5 text-sm font-semibold text-black"
               >
                 Get Started
@@ -160,8 +156,7 @@ export function AboutPage() {
 
                   <div className="flex flex-wrap gap-3">
                     <button
-                      ref={getStartedRef}
-                      onClick={() => triggerLiquidNav(getStartedRef, '/auth')}
+                      onClick={() => navigate('/auth')}
                       className="glow-button inline-flex items-center rounded-full bg-orange-500 px-5 py-2.5 text-sm font-semibold text-black"
                     >
                       Get Started Free

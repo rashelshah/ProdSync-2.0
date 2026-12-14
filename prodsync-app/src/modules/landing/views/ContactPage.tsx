@@ -1,14 +1,11 @@
-import { useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Clapperboard, Phone, Mail, Building2, MessageSquare } from 'lucide-react'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { FooterBranding } from '@/modules/landing/components/FooterBranding'
-import { useLiquidTransition } from '@/context/LiquidTransitionContext'
 
 export function ContactPage() {
   const { theme, toggleTheme } = useTheme()
-  const { triggerLiquidNav } = useLiquidTransition()
-  const getStartedRef = useRef<HTMLButtonElement>(null)
+  const navigate = useNavigate()
 
   const navLinks = [
     { label: 'Home', to: '/' },
@@ -56,8 +53,7 @@ export function ContactPage() {
                 <span className="material-symbols-outlined text-[18px]">{theme === 'light' ? 'dark_mode' : 'light_mode'}</span>
               </button>
               <button
-                ref={getStartedRef}
-                onClick={() => triggerLiquidNav(getStartedRef, '/auth')}
+                onClick={() => navigate('/auth')}
                 className="glow-button inline-flex items-center rounded-full bg-orange-500 px-5 py-2.5 text-sm font-semibold text-black"
               >
                 Get Started
@@ -160,7 +156,7 @@ export function ContactPage() {
 
                 <div className="flex gap-3">
                   <button
-                    onClick={() => triggerLiquidNav(getStartedRef, '/auth')}
+                    onClick={() => navigate('/auth')}
                     className="glow-button inline-flex flex-1 items-center justify-center rounded-full bg-orange-500 px-5 py-3 text-sm font-semibold text-black"
                   >
                     Get Started Free

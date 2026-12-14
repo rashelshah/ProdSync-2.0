@@ -1,12 +1,14 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { MotionConfig, motion, useInView, useScroll, useTransform, type MotionValue } from 'motion/react'
 import { Aperture, ArrowRight, BadgeCheck, Menu, Moon, Sun, Truck, Users, Wallet, X, type LucideIcon } from 'lucide-react'
-import heroArt from '@/assets/landing-film-set.webp'
-import heroArtPhone from '@/assets/landing-film-set-phone.webp'
-import slateArt from '@/assets/landing-slate.webp'
+import heroDark from '@/assets/landing-film-set-dark.webp'
+import heroLight from '@/assets/landing-film-set-light.webp'
+import heroPhoneDark from '@/assets/landing-film-set-phone-dark.webp'
+import heroPhoneLight from '@/assets/landing-film-set-phone-light.webp'
+import slateDark from '@/assets/landing-slate-dark.webp'
+import slateLight from '@/assets/landing-slate-light.webp'
 import { useTheme } from '@/components/theme/ThemeProvider'
-import { useLiquidTransition } from '@/context/LiquidTransitionContext'
 import { FooterBranding } from '@/modules/landing/components/FooterBranding'
 import { PRICING_PLANS } from '@/modules/landing/data/pricingConfig'
 import '@/modules/landing/landing.css'
@@ -225,6 +227,12 @@ function Departments() {
   )
 }
 
+/** White on black for the dark theme, black on white for the light one. */
+const ART = {
+  dark: { hero: heroDark, phone: heroPhoneDark, slate: slateDark },
+  light: { hero: heroLight, phone: heroPhoneLight, slate: slateLight },
+}
+
 /** Wide artwork for desktop. Phones get `phone`, or an empty pixel so they never download the wide one. */
 function Art({ src, phone = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', eager }: { src: string; phone?: string; eager?: boolean }) {
   return (
@@ -236,10 +244,9 @@ function Art({ src, phone = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEAL
 }
 
 function StartButton({ children, className = 'lp-btn' }: { children: ReactNode; className?: string }) {
-  const ref = useRef<HTMLButtonElement>(null)
-  const { triggerLiquidNav } = useLiquidTransition()
+  const navigate = useNavigate()
   return (
-    <button ref={ref} type="button" className={className} onClick={() => triggerLiquidNav(ref, '/auth')}>
+    <button type="button" className={className} onClick={() => navigate('/auth')}>
       {children}
     </button>
   )
@@ -293,6 +300,7 @@ function Header() {
 }
 
 export function LandingPage() {
+  const art = ART[useTheme().theme]
   const hero = useRef<HTMLElement>(null)
   const { scrollYProgress } = useScroll({ target: hero, offset: ['start start', 'end start'] })
   const artY = useTransform(scrollYProgress, [0, 1], ['0%', '14%'])
@@ -305,7 +313,7 @@ export function LandingPage() {
 
         <main>
           <section ref={hero} className="lp-hero">
-            <motion.div className="lp-hero-art" style={{ y: artY }}><Art src={heroArt} phone={heroArtPhone} eager /></motion.div>
+            <motion.div className="lp-hero-art" style={{ y: artY }}><Art src={art.hero} phone={art.phone} eager /></motion.div>
             <motion.div className="lp-wrap" style={{ y: copyY }}>
               <h1>
                 <span><span>Run the whole</span></span>
@@ -411,7 +419,7 @@ export function LandingPage() {
           </section>
 
           <section className="lp-close">
-            <Art src={slateArt} />
+            <Art src={art.slate} />
             <div className="lp-wrap">
               <Reveal>
                 <h2>Quiet on set. <em>Roll ProdSync.</em></h2>
