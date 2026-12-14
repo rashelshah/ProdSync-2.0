@@ -9,7 +9,6 @@ import { RouteTransitionIndicator } from './components/layout/RouteTransitionInd
 import { ThemeProvider } from './components/theme/ThemeProvider'
 import { useTheme } from './components/theme/ThemeProvider'
 import { ProjectProvider } from './context/ProjectContext'
-import { LiquidTransitionProvider } from './context/LiquidTransitionContext'
 import { useAuthStore } from './features/auth/auth.store'
 
 const queryClient = new QueryClient({
@@ -78,12 +77,10 @@ function App() {
           <ProjectProvider>
             <AppToaster />
             <BrowserRouter>
-              <LiquidTransitionProvider>
-                <RouteTransitionIndicator />
-                <ErrorBoundary>
-                  <AppRouter />
-                </ErrorBoundary>
-              </LiquidTransitionProvider>
+              <RouteTransitionIndicator />
+              <ErrorBoundary>
+                <AppRouter />
+              </ErrorBoundary>
             </BrowserRouter>
           </ProjectProvider>
         </ThemeProvider>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -18,11 +18,9 @@ import {
   type PricingPlan,
 } from '@/modules/landing/data/pricingConfig'
 import { FooterBranding } from '@/modules/landing/components/FooterBranding'
-import { useLiquidTransition } from '@/context/LiquidTransitionContext'
 
 function PricingCard({ plan }: { plan: PricingPlan }) {
-  const { triggerLiquidNav } = useLiquidTransition()
-  const buttonRef = useRef<HTMLButtonElement>(null)
+  const navigate = useNavigate()
 
   const isProPlus = plan.id === 'pro-plus'
   const isPro = plan.recommended
@@ -108,8 +106,7 @@ function PricingCard({ plan }: { plan: PricingPlan }) {
 
         {/* Action Button following Global CTA Design Token System */}
         <button
-          ref={buttonRef}
-          onClick={() => triggerLiquidNav(buttonRef, '/auth')}
+          onClick={() => navigate('/auth')}
           className={`inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-xs font-semibold uppercase tracking-[0.18em] transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 active:scale-[0.99] ${
             isProPlus
               ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 text-black hover:-translate-y-[1px] hover:shadow-lg hover:shadow-orange-500/35 focus-visible:ring-orange-500/50 font-extrabold'
@@ -156,10 +153,7 @@ function FaqAccordionItem({ faq }: { faq: typeof PRICING_FAQS[0] }) {
 export function PricingPage() {
   const { theme, toggleTheme } = useTheme()
   const navigate = useNavigate()
-  const { triggerLiquidNav } = useLiquidTransition()
   const [showComparison, setShowComparison] = useState(false)
-  const navGetStartedRef = useRef<HTMLButtonElement>(null)
-  const ctaGetStartedRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     document.title = 'ProdSync Pricing | Mission Control for Modern Production'
@@ -219,8 +213,7 @@ export function PricingPage() {
               </button>
 
               <button
-                ref={navGetStartedRef}
-                onClick={() => triggerLiquidNav(navGetStartedRef, '/auth')}
+                onClick={() => navigate('/auth')}
                 className="glow-button inline-flex items-center rounded-full bg-orange-500 px-5 py-2.5 text-sm font-semibold text-black"
               >
                 Get Started
@@ -361,8 +354,7 @@ export function PricingPage() {
               </p>
               <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
                 <button
-                  ref={ctaGetStartedRef}
-                  onClick={() => triggerLiquidNav(ctaGetStartedRef, '/auth')}
+                  onClick={() => navigate('/auth')}
                   className="glow-button inline-flex items-center rounded-full bg-orange-500 px-7 py-3.5 text-sm font-semibold text-black"
                 >
                   Get Started

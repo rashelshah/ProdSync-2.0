@@ -31,8 +31,8 @@ html:has(.lp) { scrollbar-width: none; }
 .lp-btn:disabled { opacity: .45; }
 
 /* header */
-.lp-header { position: fixed; inset: 0 0 auto; z-index: 40; color: #17110d; transition: background-color .25s ease, color .25s ease, box-shadow .25s ease; }
-.lp-header[data-solid] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 0 var(--line); }
+.lp-header { position: fixed; inset: 0 0 auto; z-index: 40; color: var(--ink); transition: background-color .25s ease, color .25s ease, box-shadow .25s ease; }
+.lp-header[data-solid] { background: var(--paper); box-shadow: 0 1px 0 var(--line); }
 .lp-header > .lp-wrap { display: flex; align-items: center; height: 72px; gap: 24px; }
 .lp-logo { font-size: 1.12rem; font-weight: 650; letter-spacing: -.03em; }
 .lp-nav { display: flex; gap: 30px; margin: 0 auto; font-size: .92rem; font-weight: 500; }
@@ -40,18 +40,16 @@ html:has(.lp) { scrollbar-width: none; }
 .lp-nav a::after { content: ""; position: absolute; inset: auto 0 4px; height: 1.5px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform .28s var(--ease); }
 .lp-nav a:hover::after { transform: scaleX(1); }
 .lp-header-end { display: flex; align-items: center; gap: 8px; }
-.lp-header:not([data-solid]) .lp-btn { background: #17110d; color: #fbf9f5; }
-.lp-header:not([data-solid]) .lp-btn:hover { background: #fbf9f5; color: #17110d; }
 .lp-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; }
 .lp-icon:hover { background: rgba(127, 110, 95, .16); }
 .lp-menu { display: none; }
 .lp-drawer { display: grid; padding: 4px 20px 20px; font-size: 1.15rem; font-weight: 500; }
 .lp-drawer a { padding: 14px 0; border-top: 1px solid var(--line); }
 
-/* hero */
-.lp-hero { --ink: #17110d; --line: rgba(23, 17, 13, .4); position: relative; display: flex; align-items: center; min-height: max(640px, 100svh); padding: 104px 0 96px; overflow: hidden; background: var(--orange); color: #17110d; }
+/* hero: the artwork is drawn on the page colour, one version per theme */
+.lp-hero { position: relative; display: flex; align-items: center; min-height: max(640px, 100svh); padding: 104px 0 96px; overflow: hidden; }
 .lp-hero-art { position: absolute; inset: -2% 0 0; }
-.lp-hero-art img { width: 100%; height: 100%; object-fit: cover; object-position: 88% 100%; animation: lp-art 1.8s var(--ease) both; }
+.lp-hero-art img { width: 100%; height: 100%; object-fit: cover; object-position: 88% 100%; mask-image: linear-gradient(#000 82%, transparent); animation: lp-art 1.8s var(--ease) both; }
 .lp-hero > .lp-wrap { position: relative; }
 .lp-hero h1 { font-size: clamp(3.3rem, 7.3vw, 7.6rem); line-height: .92; letter-spacing: -.05em; }
 .lp-hero h1 > span { display: block; overflow: hidden; padding: .06em .08em .2em 0; margin-bottom: -.2em; }
@@ -61,10 +59,8 @@ html:has(.lp) { scrollbar-width: none; }
 .lp-hero p { max-width: 41ch; margin: 34px 0 30px; font-size: clamp(1.05rem, 1.35vw, 1.22rem); line-height: 1.5; font-weight: 500; animation: lp-fade .8s .4s ease both; }
 .lp-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .lp-hero .lp-actions { animation: lp-fade .8s .5s ease both; }
-.lp-hero .lp-btn, .lp-close .lp-btn { background: #17110d; color: #fbf9f5; }
-.lp-hero .lp-btn:hover, .lp-close .lp-btn:hover { background: #fbf9f5; color: #17110d; }
-.lp-hero .lp-btn.is-line, .lp-close .lp-btn.is-line { background: #fbf9f5; color: #17110d; border-color: #fbf9f5; }
-.lp-hero .lp-btn.is-line:hover, .lp-close .lp-btn.is-line:hover { background: #17110d; color: #fbf9f5; border-color: #17110d; }
+:is(.lp-hero, .lp-close) .lp-btn.is-line { background: var(--paper); border-color: var(--ink-3); }
+:is(.lp-hero, .lp-close) .lp-btn.is-line:hover { background: var(--paper-2); }
 
 /* section rhythm */
 .lp-section { padding: clamp(72px, 10vw, 144px) 0 0; }
@@ -158,18 +154,17 @@ html:has(.lp) { scrollbar-width: none; }
 .lp-about a:hover { color: var(--accent); }
 
 /* closing scene */
-.lp-close { position: relative; display: flex; align-items: center; min-height: min(760px, 92svh); margin-top: clamp(90px, 11vw, 160px); padding: 90px 0; overflow: hidden; background: var(--orange); color: #17110d; }
+.lp-close { position: relative; display: flex; align-items: center; min-height: min(760px, 92svh); margin-top: clamp(90px, 11vw, 160px); padding: 90px 0; overflow: hidden; }
 .lp-close img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 84% 100%; }
 .lp-close > .lp-wrap { position: relative; }
 .lp-close h2 { font-size: clamp(2.9rem, 6.2vw, 6rem); line-height: .95; letter-spacing: -.045em; }
 .lp-close h2 em { display: block; }
 .lp-close p { margin: 24px 0 28px; font-size: 1.12rem; font-weight: 500; }
-/* The footer is the ground of the closing scene: the artwork fades into the same orange, in both themes. */
-.lp-close { background: linear-gradient(var(--orange) 55%, #e9530f); }
+/* The footer is the ground of the closing scene: the artwork fades into the page colour. */
 .lp-close img { mask-image: linear-gradient(#000 72%, transparent); }
-.lp-footer { padding: 28px 0 0; background: #e9530f; color: #17110d; overflow: hidden; }
+.lp-footer { padding: 28px 0 0; overflow: hidden; }
 .lp-footer > div:last-child { margin-top: clamp(20px, 3vw, 44px); }
-.lp .lp-footer h2 { font-family: inherit; font-size: min(18vw, 280px) !important; opacity: 1; background-image: linear-gradient(to right, #d24608, #c03d04, #d94a0a); } /* tone on tone: darker oranges on orange, like grey on black */
+.lp .lp-footer h2 { font-family: inherit; font-size: min(18vw, 280px) !important; opacity: .09; background-image: linear-gradient(to right, var(--ink-2), var(--ink), var(--ink-2)); }
 .lp-footer .lp-wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 32px; }
 .lp-footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .lp-footer :is(nav, small) { font-size: .9rem; font-weight: 500; }
@@ -212,7 +207,7 @@ html:has(.lp) { scrollbar-width: none; }
   .lp-hero p { margin: 20px 0 22px; }
   .lp-hero .lp-btn { min-height: 48px; padding: 0 20px; }
   .lp-hero-art { position: relative; inset: auto; order: 1; flex: 1 1 260px; width: 100%; transform: none !important; }
-  .lp-hero-art img { position: absolute; inset: 0; object-position: 100% 100%; mask-image: linear-gradient(transparent, #000 16%); }
+  .lp-hero-art img { position: absolute; inset: 0; object-position: 100% 100%; mask-image: linear-gradient(transparent, #000 16% 84%, transparent); }
   .lp-hero h1 { font-size: clamp(2.5rem, 12.2vw, 5.4rem); }
   .lp-head, .lp-about, .lp-steps { grid-template-columns: minmax(0, 1fr); }
   .lp-steps h3 { margin-top: 14px; }

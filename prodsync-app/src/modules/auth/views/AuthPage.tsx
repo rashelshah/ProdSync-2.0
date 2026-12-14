@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Clapperboard, Moon, Sun } from 'lucide-react'
-import loginArt from '@/assets/login-film-set.webp'
+import artDark from '@/assets/login-film-set-dark.webp'
+import artLight from '@/assets/login-film-set-light.webp'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { getDefaultAuthorizedPath } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
@@ -83,11 +84,11 @@ const localStyles = `
 .authfx-foot nav{display:flex;gap:18px}
 .authfx-foot a:hover{color:var(--ink)}
 
-.authfx-art{position:sticky;top:0;height:100dvh;overflow:hidden;background:#f9590f}
+.authfx-art{position:sticky;top:0;height:100dvh;overflow:hidden;border-left:1px solid var(--line)}
 .authfx-art img{width:100%;height:100%;object-fit:cover;object-position:46% 72%;animation:authfx-art 1.4s cubic-bezier(.22,1,.36,1) both}
-.authfx-theme{position:absolute;top:24px;right:24px;display:grid;place-items:center;width:40px;height:40px;border-radius:8px;background:#fbf9f5;color:#17110d;cursor:pointer}
-.authfx-theme:hover{background:#17110d;color:#fbf9f5}
-.authfx-chip{position:absolute;left:24px;bottom:24px;display:inline-flex;align-items:center;gap:8px;padding:9px 13px;border-radius:6px;background:#fbf9f5;color:#17110d;font-size:.82rem;font-weight:500}
+.authfx-theme{position:absolute;top:24px;right:24px;display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer}
+.authfx-theme:hover{background:var(--cta);color:var(--cta-fg)}
+.authfx-chip{position:absolute;left:24px;bottom:24px;display:inline-flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:.82rem;font-weight:500}
 
 @media (max-width:899px){
   .authfx-root{display:block;position:relative}
@@ -95,7 +96,7 @@ const localStyles = `
   .authfx-art img,.authfx-chip{display:none}
   .authfx-side{padding:18px 20px 24px}
   .authfx-head{min-height:40px;padding-right:48px}
-  .authfx-theme{top:18px;right:12px;background:none;color:var(--ink-2)}
+  .authfx-theme{top:18px;right:12px;border:0;background:none;color:var(--ink-2)}
   .authfx-main{max-width:480px;margin:auto;padding:32px 0}
   .authfx-form{margin-top:24px}
   .authfx-row input{font-size:1rem}
@@ -438,7 +439,7 @@ export function AuthPage() {
 
       <div className="authfx-art">
         {/* lazy: phones hide this image, so they never download it */}
-        <img src={loginArt} alt="" loading="lazy" fetchPriority="high" />
+        <img src={isDark ? artDark : artLight} alt="" loading="lazy" fetchPriority="high" />
         <button type="button" className="authfx-theme" onClick={toggleTheme} aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}>
           {isDark ? <Sun size={17} /> : <Moon size={17} />}
         </button>
