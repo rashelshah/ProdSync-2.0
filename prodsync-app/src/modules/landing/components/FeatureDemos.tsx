@@ -225,13 +225,6 @@ export function CameraDemo() {
   )
 }
 
-const { budgetUSD: budget, spentAmount: spent } = sample.PROJECT
-const BURN_KPIS = [
-  { id: 'spend', label: 'Total Spend & Burn', value: formatCurrency(spent, 'INR'), subtext: `${Math.round((spent / budget) * 100)}% of budget used` },
-  { id: 'cash', label: 'Available Cash Flow', value: formatCurrency(budget - spent, 'INR'), subtext: 'Remaining budget' },
-  { id: 'variance', label: 'Budget Variance', value: formatCurrency(sample.BURN[5].actual - sample.BURN[5].planned, 'INR'), subtext: 'Against plan, week 6' },
-]
-
 export function BudgetDemo() {
   const [plan, setPlan] = useState(sample.CREW_PLAN)
   return (
@@ -250,7 +243,7 @@ export function BudgetDemo() {
         : tab === 'burn'
           ? (
             <div className="space-y-5">
-              <OpenKpiStrip items={BURN_KPIS} />
+              <OpenKpiStrip items={sample.BURN_KPIS} />
               <BurnChart data={sample.BURN} currency="INR" timeframeLabel="All Time" />
             </div>
           )
