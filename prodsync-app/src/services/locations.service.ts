@@ -516,8 +516,10 @@ export const locationsService = {
           latitude: number | null
           longitude: number | null
           mapLink: string | null
-          source?: 'osm_overpass' | 'osm' | 'manual'
+          source?: 'osm_overpass' | 'osm' | 'manual' | 'mapbox_fallback'
         }>
+        provider?: 'osm_overpass' | 'hybrid_osm_mapbox' | 'mapbox_fallback'
+        staleFallback?: boolean
         attribution?: string
         notice?: string
       }>(response)
@@ -534,7 +536,9 @@ export const locationsService = {
         attribution: payload.attribution ?? 'Data © OpenStreetMap contributors',
         notice: payload.notice,
       }
-      nearbyOverpassCache.set(cacheKey, result)
+      if (!payload.staleFallback && (payload.provider === 'osm_overpass' || !payload.provider)) {
+        nearbyOverpassCache.set(cacheKey, result)
+      }
       return result
     })().finally(() => {
       inflightNearbyOverpass.delete(cacheKey)

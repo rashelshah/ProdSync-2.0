@@ -41,6 +41,62 @@ import { buildDirectionsUrl } from '../utils/exifGps'
 
 type AmenityFilterCategory = 'all' | LocationAmenityType
 
+const GOOGLE_MAPS_LINKS: Array<{
+  id: LocationAmenityType
+  label: string
+  term: string
+  icon: typeof Hospital
+}> = [
+  { id: 'hospital', label: 'Hospitals', term: 'hospital', icon: Hospital },
+  { id: 'police_station', label: 'Police', term: 'police station', icon: Shield },
+  { id: 'petrol_bunk', label: 'Fuel', term: 'petrol pump', icon: Fuel },
+  { id: 'hotel', label: 'Hotels', term: 'hotel', icon: BedDouble },
+]
+
+function GoogleMapsQuickLinks({
+  latitude,
+  longitude,
+}: {
+  latitude: number | null | undefined
+  longitude: number | null | undefined
+}) {
+  if (
+    typeof latitude !== 'number' ||
+    !Number.isFinite(latitude) ||
+    typeof longitude !== 'number' ||
+    !Number.isFinite(longitude)
+  ) {
+    return null
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-[color:var(--app-muted)]">
+        Google Maps
+      </span>
+      {GOOGLE_MAPS_LINKS.map((item) => {
+        const Icon = item.icon
+        const href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          `${item.term} near ${latitude},${longitude}`,
+        )}`
+        return (
+          <a
+            key={item.id}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-2.5 text-[11.5px] font-medium text-[color:var(--app-muted)] transition-colors hover:border-[color:var(--app-accent)] hover:text-[color:var(--app-accent-soft-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--app-accent)]"
+          >
+            <Icon className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span>{item.label}</span>
+            <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />
+          </a>
+        )
+      })}
+    </div>
+  )
+}
+
 const CATEGORY_META: Array<{
   type: LocationAmenityType
   label: string
@@ -64,7 +120,7 @@ interface MergedAmenityItem {
   latitude: number | null
   longitude: number | null
   mapLink: string | null
-  source: 'manual' | 'osm_overpass' | 'osm' | 'mapbox'
+  source: 'manual' | 'osm_overpass' | 'osm' | 'mapbox' | 'mapbox_fallback'
   pinnedToCallSheet: boolean
 }
 
@@ -244,7 +300,7 @@ export function LocationAmenitiesTab({
       longitude: item.longitude ?? undefined,
       mapLink: item.mapLink,
       pinnedToCallSheet: true,
-      source: item.source,
+      source: item.source === 'mapbox_fallback' ? 'mapbox' : item.source,
     })
   }
 
@@ -440,6 +496,7 @@ export function LocationAmenitiesTab({
             disabled={isDiscovering}
             onClick={() => {
               locationsService.clearNearbyCaches(projectId, {
+                id: location.id,
                 latitude: location.latitude ?? undefined,
                 longitude: location.longitude ?? undefined,
               })
@@ -466,6 +523,11 @@ export function LocationAmenitiesTab({
           ) : null}
         </div>
       </div>
+
+      <GoogleMapsQuickLinks
+        latitude={location.latitude}
+        longitude={location.longitude}
+      />
 
       {/* Category View */}
       {category === 'all' ? (

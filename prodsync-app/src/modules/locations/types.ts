@@ -271,7 +271,7 @@ export interface NearbyAmenitySuggestion {
   latitude: number | null
   longitude: number | null
   mapLink: string | null
-  source: 'mapbox' | 'manual' | 'osm_overpass' | 'osm'
+  source: 'mapbox' | 'mapbox_fallback' | 'manual' | 'osm_overpass' | 'osm'
   metadata?: {
     featureType?: string
     poiCategories?: string[]
@@ -287,7 +287,7 @@ export interface NearbyHotelSuggestion {
   latitude: number | null
   longitude: number | null
   mapLink: string | null
-  source: 'mapbox' | 'manual' | 'osm_overpass' | 'osm'
+  source: 'mapbox' | 'mapbox_fallback' | 'manual' | 'osm_overpass' | 'osm'
   metadata?: {
     featureType?: string
     poiCategories?: string[]
