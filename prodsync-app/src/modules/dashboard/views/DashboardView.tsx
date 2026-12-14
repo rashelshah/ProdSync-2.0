@@ -206,7 +206,7 @@ export function DashboardView() {
                   <span
                     className={cn(
                       'text-[11px] font-medium uppercase tracking-[0.12em]',
-                      section.isCompleted ? 'text-[color:var(--app-accent-soft-text)]' : 'text-[color:var(--app-muted)]',
+                      section.isCompleted ? 'text-emerald-700 dark:text-emerald-300' : 'text-[color:var(--app-muted)]',
                     )}
                   >
                     {section.isCompleted ? 'Completed' : section.isSkipped ? 'Skipped' : 'Upcoming'}
@@ -229,7 +229,7 @@ export function DashboardView() {
               ) : (
                 <>
                   {pendingApprovals.map(approval => (
-                    <div key={approval.id} className="py-3 text-[13px] font-medium text-[color:var(--app-accent-soft-text)]">
+                    <div key={approval.id} className="py-3 text-[13px] font-medium text-warn">
                       Pending approval: {approval.type}
                     </div>
                   ))}

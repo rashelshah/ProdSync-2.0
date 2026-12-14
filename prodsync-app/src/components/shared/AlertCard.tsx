@@ -19,16 +19,16 @@ const severityConfig = {
   warning: {
     icon: 'warning',
     label: 'Warning',
-    text: 'text-orange-600 dark:text-orange-400',
-    border: 'border-orange-200 dark:border-orange-500/20',
-    tint: 'bg-orange-50 dark:bg-orange-500/10',
+    text: 'text-warn',
+    border: 'border-warn-fill/40',
+    tint: 'bg-warn-fill/10',
   },
   info: {
     icon: 'info',
     label: 'Info',
-    text: 'text-zinc-600 dark:text-zinc-300',
-    border: 'border-zinc-200 dark:border-zinc-800',
-    tint: 'bg-zinc-50 dark:bg-zinc-900',
+    text: 'text-blue-700 dark:text-blue-300',
+    border: 'border-blue-200 dark:border-blue-500/20',
+    tint: 'bg-blue-50 dark:bg-blue-500/10',
   },
 }
 
@@ -75,7 +75,7 @@ export function AlertCard({ alert, compact = false, onAcknowledge }: AlertCardPr
           {!alert.acknowledged && onAcknowledge && (
             <button
               onClick={() => onAcknowledge(alert.id)}
-              className="mt-4 rounded-full border border-zinc-200 px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-900 transition-colors hover:border-orange-200 hover:bg-orange-50 hover:text-orange-600 dark:border-zinc-800 dark:text-white dark:hover:border-orange-500/20 dark:hover:bg-orange-500/10 dark:hover:text-orange-400"
+              className="mt-4 rounded-full border border-zinc-200 px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-900 transition-colors hover:border-brand-200 hover:bg-brand-50 hover:text-brand-600 dark:border-zinc-800 dark:text-white dark:hover:border-brand-500/20 dark:hover:bg-brand-500/10 dark:hover:text-brand-400"
             >
               Dismiss
             </button>

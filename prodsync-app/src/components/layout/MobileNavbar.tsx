@@ -94,7 +94,7 @@ export function MobileNavbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
             
             {/* The moving active indicator */}
             <div 
-              className="absolute top-1/2 -translate-y-1/2 h-14 rounded-[1.5rem] bg-orange-500 transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+              className="absolute top-1/2 -translate-y-1/2 h-14 rounded-[1.5rem] bg-brand-500 transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
               style={{
                 left: indicatorStyle.left,
                 width: indicatorStyle.width,
@@ -118,7 +118,7 @@ export function MobileNavbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
               const isMoreItem = item.path === '#more'
               const classNameStr = cn(
                 'group relative flex flex-1 h-full flex-col items-center justify-center gap-1 transition-colors duration-300',
-                isActive ? 'text-black dark:text-zinc-900' : 'text-zinc-500 dark:text-zinc-400'
+                isActive ? 'text-brand-fg' : 'text-zinc-500 dark:text-zinc-400'
               )
               const content = (
                 <>
@@ -130,7 +130,7 @@ export function MobileNavbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
                     {item.label.split(' ')[0]}
                   </span>
                   {hasAlert && !isActive && (
-                    <span className="absolute top-3 right-1/2 translate-x-3 h-2 w-2 rounded-full bg-orange-500 border-2 border-white dark:border-zinc-900" />
+                    <span className="absolute top-3 right-1/2 translate-x-3 h-2 w-2 rounded-full bg-brand-500 border-2 border-white dark:border-zinc-900" />
                   )}
                 </>
               )

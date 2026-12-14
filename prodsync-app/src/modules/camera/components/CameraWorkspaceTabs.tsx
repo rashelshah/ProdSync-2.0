@@ -87,7 +87,7 @@ function ToolbarSearch({
           }
         }}
         placeholder={placeholder}
-        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500"
+        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-brand-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500"
       />
       {value ? (
         <button
@@ -207,7 +207,7 @@ export function CameraWishlistTab({
                 className={cn(
                   'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                   categoryFilter === cat.id
-                    ? 'bg-orange-500 text-black'
+                    ? 'bg-brand-500 text-brand-fg'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                 )}
               >
@@ -248,7 +248,7 @@ export function CameraWishlistTab({
               setSearchQuery('')
               setCategoryFilter('all')
             }}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear filters
           </button>
@@ -417,7 +417,7 @@ export function CameraRequestsTab({
               className={cn(
                 'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                 statusFilter === item.id
-                  ? 'bg-orange-500 text-black'
+                  ? 'bg-brand-500 text-brand-fg'
                   : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
               )}
             >
@@ -454,7 +454,7 @@ export function CameraRequestsTab({
           <button
             type="button"
             onClick={() => setStatusFilter('all')}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Show all requests
           </button>
@@ -501,7 +501,7 @@ export function CameraRequestsTab({
                         <button
                           type="button"
                           onClick={() => onOpenApproval(request, nextStatus)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-orange-500 px-3 text-[12.5px] font-medium text-black transition-colors hover:bg-orange-400"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand-500 px-3 text-[12.5px] font-medium text-brand-fg transition-colors hover:bg-brand-400"
                         >
                           {request.status === 'pending_producer' ? (
                             <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
@@ -578,7 +578,7 @@ export function CameraLogsTab({
                   className={cn(
                     'h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors',
                     movementFilter === item.id
-                      ? 'bg-orange-500 text-black'
+                      ? 'bg-brand-500 text-brand-fg'
                       : 'text-zinc-500 hover:text-zinc-900 dark:text-neutral-400 dark:hover:text-neutral-100',
                   )}
                 >
@@ -620,7 +620,7 @@ export function CameraLogsTab({
               setSearchQuery('')
               setMovementFilter('all')
             }}
-            className="mt-2.5 text-[12.5px] font-medium text-orange-500 hover:text-orange-400"
+            className="mt-2.5 text-[12.5px] font-medium text-brand-500 hover:text-brand-400"
           >
             Clear filters
           </button>
@@ -778,7 +778,7 @@ export function CameraDamageAlertsTab({
                           href={report.imageUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="mt-1 inline-block text-[11.5px] font-medium text-orange-500 hover:text-orange-400"
+                          className="mt-1 inline-block text-[11.5px] font-medium text-brand-500 hover:text-brand-400"
                         >
                           View Image ↗
                         </a>
@@ -833,7 +833,7 @@ export function CameraDamageAlertsTab({
                         aria-hidden="true"
                         className={cn(
                           'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-                          alert.type === 'critical' ? 'bg-red-500' : 'bg-amber-500',
+                          alert.type === 'critical' ? 'bg-red-500' : 'bg-warn-fill',
                         )}
                       />
                       <div className="min-w-0">
@@ -851,7 +851,7 @@ export function CameraDamageAlertsTab({
                       <button
                         type="button"
                         onClick={isLogAlert ? onInspectLogs : onReviewRequest}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-orange-600 transition-colors hover:bg-orange-500/10 dark:border-white/[0.1] dark:text-orange-400"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[12px] font-medium text-brand-600 transition-colors hover:bg-brand-500/10 dark:border-white/[0.1] dark:text-brand-400"
                       >
                         <span>{isLogAlert ? 'Inspect Logs' : 'Review Request'}</span>
                         <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />

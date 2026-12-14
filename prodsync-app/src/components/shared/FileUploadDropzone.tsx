@@ -220,7 +220,7 @@ export function FileUploadDropzone({
                 type="button"
                 disabled={disabled}
                 onClick={() => inputRef.current?.click()}
-                className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-md border border-dashed border-zinc-300 text-zinc-500 transition-colors hover:border-orange-500 hover:text-orange-500 dark:border-white/[0.16] dark:text-neutral-400"
+                className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-md border border-dashed border-zinc-300 text-zinc-500 transition-colors hover:border-brand-500 hover:text-brand-500 dark:border-white/[0.16] dark:text-neutral-400"
                 title="Add more images"
               >
                 <Plus className="h-4 w-4" />
@@ -253,8 +253,8 @@ export function FileUploadDropzone({
           className={cn(
             'flex w-full flex-col items-center justify-center rounded-lg border border-dashed px-4 py-5 text-center transition-colors',
             isDragging
-              ? 'border-orange-500 bg-orange-500/10'
-              : 'border-zinc-300 bg-zinc-50/70 hover:border-orange-500/50 hover:bg-zinc-100/70 dark:border-white/[0.14] dark:bg-white/[0.02] dark:hover:border-orange-500/50 dark:hover:bg-white/[0.04]',
+              ? 'border-brand-500 bg-brand-500/10'
+              : 'border-zinc-300 bg-zinc-50/70 hover:border-brand-500/50 hover:bg-zinc-100/70 dark:border-white/[0.14] dark:bg-white/[0.02] dark:hover:border-brand-500/50 dark:hover:bg-white/[0.04]',
             disabled && 'pointer-events-none opacity-55',
           )}
         >
@@ -263,7 +263,7 @@ export function FileUploadDropzone({
           </div>
           <p className="mt-2.5 text-[13px] font-medium text-zinc-800 dark:text-neutral-200">
             Drag &amp; drop an image, or{' '}
-            <span className="text-orange-500">browse files</span>
+            <span className="text-brand-500">browse files</span>
           </p>
           <p className="mt-0.5 text-[11.5px] text-zinc-500 dark:text-neutral-400">
             {helperText}

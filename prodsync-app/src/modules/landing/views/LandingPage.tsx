@@ -14,7 +14,7 @@ const demo = demoFrom(() => import('@/modules/landing/components/FeatureDemos'))
 const departmentDemo = demoFrom(() => import('@/modules/landing/components/DepartmentDemos'))
 const DashboardDemo = demo('DashboardDemo')
 
-const FEATURES: { name: string; line: string; Icon: LucideIcon; title: ReactNode; body: string; points: string[]; stage: 'orange' | 'ink' | 'peach'; Demo: ComponentType }[] = [
+const FEATURES: { name: string; line: string; Icon: LucideIcon; title: ReactNode; body: string; points: string[]; Demo: ComponentType }[] = [
   {
     name: 'Crew and wages',
     line: 'Check-ins, overtime, batta',
@@ -22,7 +22,6 @@ const FEATURES: { name: string; line: string; Icon: LucideIcon; title: ReactNode
     title: <>Attendance that <em>knows where set is</em></>,
     body: 'Crew check in from their own phone, and only inside the radius you draw around the location. Hours, overtime and batta add up from there.',
     points: ['Optional selfie and daily PIN at check-in', 'Overtime at 1.5×, 2× or your own rate', 'Batta requests and settlements in one ledger'],
-    stage: 'orange',
     Demo: demo('CrewDemo'),
   },
   {
@@ -32,7 +31,6 @@ const FEATURES: { name: string; line: string; Icon: LucideIcon; title: ReactNode
     title: <>Every vehicle, <em>every litre</em></>,
     body: 'Follow the fleet live on the map. When a driver logs fuel, ProdSync reads the receipt and checks the litres against the kilometres.',
     points: ['Live GPS and full trip history', 'Duplicate receipts flagged automatically', 'Alerts when mileage does not add up'],
-    stage: 'ink',
     Demo: demo('TransportDemo'),
   },
   {
@@ -42,7 +40,6 @@ const FEATURES: { name: string; line: string; Icon: LucideIcon; title: ReactNode
     title: <>Sign-offs that <em>don’t wait for wrap</em></>,
     body: 'A request goes to the department head, then to the executive producer. Everyone can see whose desk it is on.',
     points: ['Approve or deny from any phone', 'Filter by department and priority', 'Every decision kept in a history'],
-    stage: 'peach',
     Demo: demo('ApprovalsDemo'),
   },
   {
@@ -52,7 +49,6 @@ const FEATURES: { name: string; line: string; Icon: LucideIcon; title: ReactNode
     title: <>Know where <em>every lens is</em></>,
     body: 'Scan a QR code when gear leaves the van and again when it comes back. The movement log writes itself.',
     points: ['Damage and loss reports with evidence', 'Gear wishlists with estimated rates', 'On-set requests routed to the DOP'],
-    stage: 'orange',
     Demo: demo('CameraDemo'),
   },
   {
@@ -62,7 +58,6 @@ const FEATURES: { name: string; line: string; Icon: LucideIcon; title: ReactNode
     title: <>See what’s spent, <em>and what’s coming</em></>,
     body: 'Planned, spent and awaiting approval for each department, side by side. Start from the budget sheet you already have.',
     points: ['Import from Excel or CSV', 'Planned against actual, week by week', 'Export as PDF, CSV or Excel'],
-    stage: 'ink',
     Demo: demo('BudgetDemo'),
   },
 ]
@@ -177,7 +172,7 @@ function Features() {
               <p>{feature.body}</p>
               <ul>{feature.points.map(point => <li key={point}>{point}</li>)}</ul>
             </div>
-            <div className="lp-stage" data-stage={feature.stage}><AppWindow Demo={feature.Demo} on={index === active} /></div>
+            <div className="lp-stage"><AppWindow Demo={feature.Demo} on={index === active} /></div>
           </article>
         ))}
       </div>

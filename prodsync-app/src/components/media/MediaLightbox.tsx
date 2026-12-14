@@ -185,7 +185,7 @@ export function MediaLightbox({
                 type="button"
                 onClick={() => onChangeImageIndex((safeIndex - 1 + count) % count)}
                 aria-label="Previous image"
-                className="absolute left-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/[0.14] bg-black/65 text-neutral-100 transition-colors hover:border-orange-500/60 hover:bg-black/85 sm:left-5"
+                className="absolute left-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/[0.14] bg-black/65 text-neutral-100 transition-colors hover:border-white/60 hover:bg-black/85 sm:left-5"
               >
                 <ChevronLeft className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -213,7 +213,7 @@ export function MediaLightbox({
                 type="button"
                 onClick={() => onChangeImageIndex((safeIndex + 1) % count)}
                 aria-label="Next image"
-                className="absolute right-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/[0.14] bg-black/65 text-neutral-100 transition-colors hover:border-orange-500/60 hover:bg-black/85 sm:right-5"
+                className="absolute right-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/[0.14] bg-black/65 text-neutral-100 transition-colors hover:border-white/60 hover:bg-black/85 sm:right-5"
               >
                 <ChevronRight className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -236,7 +236,7 @@ export function MediaLightbox({
                         className={cn(
                           'relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border transition-all duration-150',
                           active
-                            ? 'border-[#FF6B00] ring-2 ring-[#FF6B00]/40'
+                            ? 'border-white ring-2 ring-white/40'
                             : 'border-white/[0.12] opacity-60 hover:opacity-100',
                         )}
                       >

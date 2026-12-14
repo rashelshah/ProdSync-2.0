@@ -11,7 +11,7 @@ interface BudgetComparisonProps {
 
 function statusDotClass(status: ReportDepartmentRow['status']) {
   if (status === 'red') return 'bg-red-500'
-  if (status === 'yellow') return 'bg-amber-500'
+  if (status === 'yellow') return 'bg-warn-fill'
   return 'bg-emerald-500'
 }
 

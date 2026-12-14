@@ -62,7 +62,7 @@ export const LiquidGlassNavbar = forwardRef<HTMLElement, LiquidGlassNavbarProps>
             
             {/* The moving active indicator */}
             <div 
-              className="absolute top-1/2 -translate-y-1/2 h-14 rounded-[1.5rem] bg-orange-500 transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+              className="absolute top-1/2 -translate-y-1/2 h-14 rounded-[1.5rem] bg-brand-500 transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
               style={{
                 left: indicatorStyle.left,
                 width: indicatorStyle.width,
@@ -83,7 +83,7 @@ export const LiquidGlassNavbar = forwardRef<HTMLElement, LiquidGlassNavbarProps>
                   ref={el => { itemRefs.current[index] = el; }}
                   className={cn(
                     'group relative flex flex-1 min-w-0 h-full flex-col items-center justify-center gap-1 transition-colors duration-300',
-                    isActive ? 'text-black dark:text-zinc-900' : 'text-zinc-500 dark:text-zinc-400'
+                    isActive ? 'text-brand-fg' : 'text-zinc-500 dark:text-zinc-400'
                   )}
                 >
                   <span 

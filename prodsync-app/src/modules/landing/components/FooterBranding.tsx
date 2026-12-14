@@ -26,7 +26,7 @@ export function FooterBranding() {
         className="translate-y-[20%]"
       >
         <h2 
-          className="animate-gradient-x bg-gradient-to-r from-orange-400 via-violet-500 to-sky-400 bg-clip-text text-transparent opacity-[0.08] dark:opacity-[0.12]"
+          className="animate-gradient-x bg-gradient-to-r from-brand-400 via-violet-500 to-sky-400 bg-clip-text text-transparent opacity-[0.08] dark:opacity-[0.12]"
           style={{
             fontSize: 'clamp(120px, 18vw, 280px)',
             fontWeight: 800,

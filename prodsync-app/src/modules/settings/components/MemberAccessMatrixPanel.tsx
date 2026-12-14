@@ -145,7 +145,7 @@ export function MemberAccessMatrixPanel({
               {member.name}
             </h3>
             {member.isOwner && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-orange-500/30 bg-orange-500/12 px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-orange-600 dark:text-orange-400">
+              <span className="inline-flex items-center gap-1 rounded-md border border-brand-500/30 bg-brand-500/12 px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-brand-600 dark:text-brand-400">
                 <Lock className="h-3 w-3" />
                 Project Owner
               </span>
@@ -168,8 +168,8 @@ export function MemberAccessMatrixPanel({
               >
                 {copiedEmail ? (
                   <>
-                    <Check className="h-3 w-3 text-orange-500" />
-                    <span className="text-orange-500">Copied</span>
+                    <Check className="h-3 w-3 text-brand-500" />
+                    <span className="text-brand-500">Copied</span>
                   </>
                 ) : (
                   <Copy className="h-3 w-3" />
@@ -248,16 +248,16 @@ export function MemberAccessMatrixPanel({
             disabled={isMatrixLocked || isSaving}
             onClick={() => handleGuardrailToggle('budgetTotals')}
             className={cn(
-              'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:cursor-not-allowed disabled:opacity-50',
+              'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-50',
               draftProfile.guardrails.budgetTotals
-                ? 'border-orange-500 bg-orange-500'
+                ? 'border-brand-500 bg-brand-500'
                 : 'border-zinc-300 bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800',
             )}
           >
             <span
               className={cn(
                 'inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform',
-                draftProfile.guardrails.budgetTotals ? 'translate-x-4' : 'translate-x-0.5',
+                draftProfile.guardrails.budgetTotals ? 'translate-x-4 bg-brand-fg' : 'translate-x-0.5',
               )}
             />
           </button>
@@ -275,16 +275,16 @@ export function MemberAccessMatrixPanel({
             disabled={isMatrixLocked || isSaving}
             onClick={() => handleGuardrailToggle('crewRates')}
             className={cn(
-              'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:cursor-not-allowed disabled:opacity-50',
+              'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-50',
               draftProfile.guardrails.crewRates
-                ? 'border-orange-500 bg-orange-500'
+                ? 'border-brand-500 bg-brand-500'
                 : 'border-zinc-300 bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800',
             )}
           >
             <span
               className={cn(
                 'inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform',
-                draftProfile.guardrails.crewRates ? 'translate-x-4' : 'translate-x-0.5',
+                draftProfile.guardrails.crewRates ? 'translate-x-4 bg-brand-fg' : 'translate-x-0.5',
               )}
             />
           </button>
@@ -300,7 +300,7 @@ export function MemberAccessMatrixPanel({
             Workspace & Module Access
           </h4>
           {isCustomOverride && (
-            <span className="rounded-md border border-orange-500/30 bg-orange-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-orange-600 dark:text-orange-300">
+            <span className="rounded-md border border-brand-500/30 bg-brand-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-brand-600 dark:text-brand-300">
               Custom Override
             </span>
           )}
@@ -310,7 +310,7 @@ export function MemberAccessMatrixPanel({
           <button
             type="button"
             onClick={handleResetToRoleDefault}
-            className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition-colors hover:text-orange-500 dark:text-zinc-400 dark:hover:text-orange-400"
+            className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition-colors hover:text-brand-500 dark:text-zinc-400 dark:hover:text-brand-400"
           >
             <RotateCcw className="h-3 w-3" />
             Reset to Role Default
@@ -361,9 +361,9 @@ export function MemberAccessMatrixPanel({
                           } else if (option.value === 'view') {
                             activeClasses = 'bg-zinc-200 text-zinc-900 border-zinc-300 dark:bg-white/[0.09] dark:text-zinc-100 dark:border-white/15'
                           } else if (option.value === 'edit') {
-                            activeClasses = 'bg-orange-500/15 text-orange-700 border-orange-500/30 dark:text-orange-300'
+                            activeClasses = 'bg-brand-500/15 text-brand-700 border-brand-500/30 dark:text-brand-300'
                           } else {
-                            activeClasses = 'bg-orange-500 text-black font-semibold border-orange-500'
+                            activeClasses = 'bg-brand-500 text-brand-fg font-semibold border-brand-500'
                           }
                         }
 

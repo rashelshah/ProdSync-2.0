@@ -83,9 +83,9 @@ export function AppLayout({ children }: { children?: ReactNode }) {
 
         <main data-scroll-container="main" className="relative pt-14 pb-24">
           {isPreviewBannerVisible && previewMember && (
-            <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-orange-500/30 bg-orange-500/12 px-5 py-2 text-xs text-orange-200 backdrop-blur-md lg:px-7">
-              <div className="flex items-center gap-2 font-medium text-orange-600 dark:text-orange-300">
-                <Eye className="h-3.5 w-3.5 shrink-0 text-orange-500" />
+            <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-brand-500/30 bg-brand-500/12 px-5 py-2 text-xs text-brand-200 backdrop-blur-md lg:px-7">
+              <div className="flex items-center gap-2 font-medium text-brand-600 dark:text-brand-300">
+                <Eye className="h-3.5 w-3.5 shrink-0 text-brand-500" />
                 <span>
                   Previewing workspace as <strong className="font-semibold text-zinc-900 dark:text-white">{previewMember.name}</strong> · Read-only simulation
                 </span>
@@ -93,7 +93,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
               <button
                 type="button"
                 onClick={exitPreview}
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-orange-500/40 bg-orange-500 px-2.5 text-[11px] font-semibold text-black transition-colors hover:bg-orange-600"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-brand-500/40 bg-brand-500 px-2.5 text-[11px] font-semibold text-brand-fg transition-colors hover:bg-brand-600"
               >
                 <X className="h-3 w-3" />
                 Exit Preview
@@ -101,7 +101,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
             </div>
           )}
           {isCurrentRouteHiddenByPhase && (
-            <div className="mx-5 mt-4 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2.5 text-[13px] text-orange-700 dark:border-orange-500/20 dark:bg-orange-500/10 dark:text-orange-300 lg:mx-7">
+            <div className="mx-5 mt-4 rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-[13px] text-brand-700 dark:border-brand-500/20 dark:bg-brand-500/10 dark:text-brand-300 lg:mx-7">
               {`${currentNavItem?.label ?? 'This area'} is not part of the primary ${phase.replace(/_/g, ' ')} workflow right now.`}
             </div>
           )}

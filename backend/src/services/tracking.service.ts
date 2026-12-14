@@ -574,8 +574,8 @@ function renderTrackingSvg(locations: LiveVehicleLocationRecord[], width: number
     return `
       <g>
         <title>${title}</title>
-        <circle cx="${x}" cy="${y}" r="10" fill="#f97316" opacity="0.28"/>
-        <circle cx="${x}" cy="${y}" r="6" fill="#ea580c"/>
+        <circle cx="${x}" cy="${y}" r="10" fill="#17110d" opacity="0.28"/>
+        <circle cx="${x}" cy="${y}" r="6" fill="#17110d"/>
         <text x="${x}" y="${y - 14}" text-anchor="middle" fill="#111827" font-size="12" font-family="Arial, sans-serif" font-weight="700">${label}</text>
       </g>
     `
@@ -589,15 +589,15 @@ function renderTrackingSvg(locations: LiveVehicleLocationRecord[], width: number
     <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
       <defs>
         <linearGradient id="panel" x1="0%" x2="100%" y1="0%" y2="100%">
-          <stop offset="0%" stop-color="#fff7ed"/>
-          <stop offset="100%" stop-color="#fffbeb"/>
+          <stop offset="0%" stop-color="#fbf9f5"/>
+          <stop offset="100%" stop-color="#f5f1ea"/>
         </linearGradient>
       </defs>
       <rect width="${width}" height="${height}" rx="28" fill="#fff"/>
-      <rect x="12" y="12" width="${width - 24}" height="${height - 24}" rx="24" fill="url(#panel)" stroke="#fdba74"/>
-      <rect x="${padding}" y="${padding}" width="${contentWidth}" height="${contentHeight}" rx="20" fill="#ffffff" stroke="#fed7aa"/>
-      <path d="M ${padding} ${padding + contentHeight / 2} H ${padding + contentWidth}" stroke="#fde68a" stroke-dasharray="6 6"/>
-      <path d="M ${padding + contentWidth / 2} ${padding} V ${padding + contentHeight}" stroke="#fde68a" stroke-dasharray="6 6"/>
+      <rect x="12" y="12" width="${width - 24}" height="${height - 24}" rx="24" fill="url(#panel)" stroke="#d1cbc3"/>
+      <rect x="${padding}" y="${padding}" width="${contentWidth}" height="${contentHeight}" rx="20" fill="#ffffff" stroke="#e0dad2"/>
+      <path d="M ${padding} ${padding + contentHeight / 2} H ${padding + contentWidth}" stroke="#e0dad2" stroke-dasharray="6 6"/>
+      <path d="M ${padding + contentWidth / 2} ${padding} V ${padding + contentHeight}" stroke="#e0dad2" stroke-dasharray="6 6"/>
       ${points}
       <text x="${padding}" y="${height - 34}" fill="#475569" font-size="13" font-family="Arial, sans-serif" font-weight="700">Fallback tracking view</text>
       <text x="${padding}" y="${height - 14}" fill="#64748b" font-size="12" font-family="Arial, sans-serif">Mapbox is unavailable or throttled, so the live fleet is rendered from backend coordinates.</text>
@@ -619,7 +619,7 @@ async function fetchMapboxStaticMap(locations: LiveVehicleLocationRecord[], widt
   const token = getMapboxToken()
   const markers = locations.slice(0, 10).map((location, index) => {
     const label = `${(index + 1) % 10}`
-    return `pin-s-${label}+f97316(${location.longitude},${location.latitude})`
+    return `pin-s-${label}+17110d(${location.longitude},${location.latitude})`
   }).join(',')
 
   const url = `https://api.mapbox.com/styles/v1/${encodeURIComponent(env.mapboxStaticStyleOwner)}/${encodeURIComponent(env.mapboxStaticStyleId)}/static/${markers || 'auto'}/auto/${width}x${height}?padding=48&access_token=${encodeURIComponent(token)}`

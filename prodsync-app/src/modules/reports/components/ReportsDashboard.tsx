@@ -738,7 +738,7 @@ export function ReportsDashboard() {
                       alert.severity === 'RED'
                         ? 'bg-red-500'
                         : alert.severity === 'YELLOW'
-                          ? 'bg-amber-500'
+                          ? 'bg-warn-fill'
                           : 'bg-emerald-500',
                     )}
                   />

@@ -109,7 +109,7 @@ export function ErrorState({ message = 'Something went wrong', retry }: { messag
         {retry && (
           <button
             onClick={retry}
-            className="rounded-full border border-zinc-200 px-5 py-2.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-900 transition-colors hover:border-orange-200 hover:bg-orange-50 hover:text-orange-600 dark:border-zinc-800 dark:text-white dark:hover:border-orange-500/20 dark:hover:bg-orange-500/10 dark:hover:text-orange-400"
+            className="rounded-full border border-zinc-200 px-5 py-2.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-900 transition-colors hover:border-brand-200 hover:bg-brand-50 hover:text-brand-600 dark:border-zinc-800 dark:text-white dark:hover:border-brand-500/20 dark:hover:bg-brand-500/10 dark:hover:text-brand-400"
           >
             Retry
           </button>
@@ -122,7 +122,7 @@ export function ErrorState({ message = 'Something went wrong', retry }: { messag
 export function EmptyState({ title, description, icon = 'inbox' }: { title: string; description?: string; icon?: string }) {
   return (
     <div className="flex h-64 flex-col items-center justify-center gap-4 text-center">
-      <div className="flex h-14 w-14 items-center justify-center rounded-[20px] bg-orange-50 text-orange-500 dark:bg-orange-500/10 dark:text-orange-400">
+      <div className="flex h-14 w-14 items-center justify-center rounded-[20px] bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-400">
         <span className="material-symbols-outlined text-3xl">{icon}</span>
       </div>
       <div className="space-y-2">

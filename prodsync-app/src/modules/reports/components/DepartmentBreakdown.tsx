@@ -10,14 +10,14 @@ interface DepartmentBreakdownProps {
 
 type MixMode = 'actual' | 'allocated_pending'
 
-const MONOCHROME_ORANGE_SHADES = [
+const SHADES = [
   'bg-[color:var(--app-accent)]',
   'bg-[color:var(--app-accent)]/75',
-  'bg-[color:var(--app-accent)]/50',
-  'bg-[color:var(--app-text)]/55',
-  'bg-[color:var(--app-text)]/40',
-  'bg-[color:var(--app-text)]/28',
-  'bg-[color:var(--app-muted)]/60',
+  'bg-[color:var(--app-accent)]/55',
+  'bg-[color:var(--app-accent)]/40',
+  'bg-[color:var(--app-accent)]/30',
+  'bg-[color:var(--app-accent)]/20',
+  'bg-[color:var(--app-accent)]/12',
 ]
 
 export function DepartmentBreakdown({
@@ -125,7 +125,7 @@ export function DepartmentBreakdown({
                   key={row.department}
                   className={cn(
                     'h-full transition-all duration-300',
-                    MONOCHROME_ORANGE_SHADES[idx % MONOCHROME_ORANGE_SHADES.length],
+                    SHADES[idx % SHADES.length],
                   )}
                   style={{ width: `${Math.max((row.displayValue / denominator) * 100, 2)}%` }}
                 />
@@ -136,7 +136,7 @@ export function DepartmentBreakdown({
           <div className="divide-y divide-[color:var(--app-hairline)]">
             {sortedRows.map((row, idx) => {
               const pct = denominator > 0 ? Math.round((row.displayValue / denominator) * 1000) / 10 : 0
-              const shade = MONOCHROME_ORANGE_SHADES[idx % MONOCHROME_ORANGE_SHADES.length]
+              const shade = SHADES[idx % SHADES.length]
               return (
                 <div key={row.department} className="py-2 first:pt-1 last:pb-0">
                   <div className="flex items-center justify-between gap-2 text-[12.5px]">

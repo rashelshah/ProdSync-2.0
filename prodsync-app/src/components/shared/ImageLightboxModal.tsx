@@ -111,7 +111,7 @@ export function ImageLightboxModal({
             type="button"
             onClick={() => onChangeIndex((activeIndex! - 1 + items.length) % items.length)}
             aria-label="Previous image"
-            className="absolute left-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/[0.14] bg-black/60 text-neutral-100 transition-colors hover:border-orange-500/50 hover:bg-black/80 sm:left-5"
+            className="absolute left-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/[0.14] bg-black/60 text-neutral-100 transition-colors hover:border-white/50 hover:bg-black/80 sm:left-5"
           >
             <ChevronLeft className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -135,7 +135,7 @@ export function ImageLightboxModal({
             type="button"
             onClick={() => onChangeIndex((activeIndex! + 1) % items.length)}
             aria-label="Next image"
-            className="absolute right-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/[0.14] bg-black/60 text-neutral-100 transition-colors hover:border-orange-500/50 hover:bg-black/80 sm:right-5"
+            className="absolute right-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/[0.14] bg-black/60 text-neutral-100 transition-colors hover:border-white/50 hover:bg-black/80 sm:right-5"
           >
             <ChevronRight className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
           </button>

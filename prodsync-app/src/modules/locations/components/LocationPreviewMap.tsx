@@ -23,8 +23,8 @@ interface LocationPreviewMapProps {
   className?: string
 }
 
-function buildOrangePinIcon(accentHex: string) {
-  const svg = `<svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M14 2C7.925 2 3 6.925 3 13c0 8.25 11 20 11 20s11-11.75 11-20c0-6.075-4.925-11-11-11Z" fill="${accentHex}" stroke="#09090B" stroke-width="2"/><circle cx="14" cy="13" r="4" fill="#FFFFFF"/></svg>`
+function buildPinIcon(accentHex: string, dotHex: string) {
+  const svg = `<svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M14 2C7.925 2 3 6.925 3 13c0 8.25 11 20 11 20s11-11.75 11-20c0-6.075-4.925-11-11-11Z" fill="${accentHex}" stroke="#09090B" stroke-width="2"/><circle cx="14" cy="13" r="4" fill="${dotHex}"/></svg>`
   return L.divIcon({
     className: 'prodsync-location-pin',
     html: svg,
@@ -101,8 +101,8 @@ export function LocationPreviewMap({
   className,
 }: LocationPreviewMapProps) {
   const { theme } = useTheme()
-  const accentHex = theme === 'dark' ? '#FF6B00' : '#D9580A'
-  const pinIcon = useMemo(() => buildOrangePinIcon(accentHex), [accentHex])
+  const accentHex = theme === 'dark' ? '#F5F0EA' : '#17110D'
+  const pinIcon = useMemo(() => buildPinIcon(accentHex, theme === 'dark' ? '#17110D' : '#FFFFFF'), [accentHex, theme])
 
   const hasCoords =
     typeof latitude === 'number' &&

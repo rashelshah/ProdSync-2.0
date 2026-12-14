@@ -16,8 +16,8 @@ function alertStyles(severity: ReportAlert['severity']) {
 
   if (severity === 'YELLOW') {
     return {
-      shell: 'border-orange-200 bg-orange-50/80 dark:border-orange-500/20 dark:bg-orange-500/10',
-      pill: 'bg-orange-500 text-black',
+      shell: 'border-warn-fill/40 bg-warn-fill/10',
+      pill: 'bg-warn-fill text-zinc-950',
     }
   }
 

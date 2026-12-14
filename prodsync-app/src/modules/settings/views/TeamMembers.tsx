@@ -45,7 +45,7 @@ const TeamRosterRow = memo(function TeamRosterRow({
         className={cn(
           'flex w-full items-center justify-between gap-3 border-l-2 px-3.5 py-3 text-left transition-colors',
           isSelected
-            ? 'border-l-orange-500 bg-orange-500/[0.06]'
+            ? 'border-l-brand-500 bg-brand-500/[0.06]'
             : 'border-l-transparent hover:bg-zinc-100/70 dark:hover:bg-white/[0.03]',
         )}
       >
@@ -55,7 +55,7 @@ const TeamRosterRow = memo(function TeamRosterRow({
               {member.name}
             </span>
             {member.isOwner && (
-              <span className="inline-flex items-center rounded border border-orange-500/25 bg-orange-500/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-orange-600 dark:text-orange-400">
+              <span className="inline-flex items-center rounded border border-brand-500/25 bg-brand-500/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-brand-600 dark:text-brand-400">
                 Owner
               </span>
             )}

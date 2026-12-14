@@ -469,7 +469,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
                   <span>Completion</span>
                   <span className="font-semibold text-zinc-900 tabular-nums dark:text-white">{draftProgressPercent}%</span>
                 </div>
-                <div className="mt-2 h-1.5 rounded-full bg-zinc-200 dark:bg-white/10"><div className="h-full rounded-full bg-orange-500" style={{ width: `${draftProgressPercent}%` }} /></div>
+                <div className="mt-2 h-1.5 rounded-full bg-zinc-200 dark:bg-white/10"><div className="h-full rounded-full bg-brand-500" style={{ width: `${draftProgressPercent}%` }} /></div>
               </div>
             }
           />
@@ -666,7 +666,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
                 <span>Completion</span>
                 <span className="font-semibold text-zinc-900 tabular-nums dark:text-white">{planning.progressPercent}%</span>
               </div>
-              <div className="mt-1.5 h-1.5 rounded-full bg-zinc-200 dark:bg-white/10"><div className="h-full rounded-full bg-orange-500" style={{ width: `${planning.progressPercent}%` }} /></div>
+              <div className="mt-1.5 h-1.5 rounded-full bg-zinc-200 dark:bg-white/10"><div className="h-full rounded-full bg-brand-500" style={{ width: `${planning.progressPercent}%` }} /></div>
             </div>}
           </div>
         }
@@ -908,7 +908,7 @@ function HelpMarker({ label, content }: { label: string; content: string }) {
         <span
           role="img"
           aria-hidden="true"
-          className="inline-flex size-5 items-center justify-center rounded-full text-zinc-400 transition-colors hover:text-orange-500 dark:text-zinc-500 dark:hover:text-orange-400"
+          className="inline-flex size-5 items-center justify-center rounded-full text-zinc-400 transition-colors hover:text-brand-500 dark:text-zinc-500 dark:hover:text-brand-400"
           aria-label={`${label} help`}
         >
           <CircleHelp className="h-4 w-4" />

@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
+import { StatusBadge } from '@/components/shared/StatusBadge'
 import { cn, formatCurrency, formatDate, timeAgo } from '@/utils'
 import {
   MIN_DASHBOARD_METRICS,
@@ -220,7 +221,7 @@ export function DashboardKpiStrip({ metrics }: { metrics: RenderedMetric[] }) {
                   metric.tone === 'critical'
                     ? 'text-red-500 dark:text-red-400'
                     : metric.tone === 'warning'
-                      ? 'text-[color:var(--app-accent-soft-text)]'
+                      ? 'text-warn'
                       : 'text-[color:var(--app-muted)]',
                 )}
               >
@@ -604,7 +605,9 @@ export function LiveSignalsFeed({
                     'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
                     alert.severity === 'critical'
                       ? 'bg-[color:var(--app-danger-soft)] text-red-500 dark:text-red-400'
-                      : 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]',
+                      : alert.severity === 'warning'
+                        ? 'bg-warn-fill/15 text-warn'
+                        : 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
                   )}
                 >
                   <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -615,16 +618,7 @@ export function LiveSignalsFeed({
                       {alert.title}
                     </p>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <span
-                        className={cn(
-                          'text-[10.5px] font-semibold uppercase tracking-wider',
-                          alert.severity === 'critical'
-                            ? 'text-red-500 dark:text-red-400'
-                            : 'text-[color:var(--app-accent-soft-text)]',
-                        )}
-                      >
-                        {alert.severity}
-                      </span>
+                      <StatusBadge variant={alert.severity} />
                       <ArrowUpRight className="h-3.5 w-3.5 text-[color:var(--app-muted)] opacity-0 transition-opacity group-hover:opacity-100" />
                     </div>
                   </div>

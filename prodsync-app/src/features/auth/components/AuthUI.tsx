@@ -4,7 +4,7 @@ import { CheckCircle2, Circle, Eye, EyeOff, ArrowRight, ArrowLeft, Sparkles } fr
 
 export const getThemeVars = (isDark: boolean): CSSProperties => ({
   '--auth-bg': isDark
-    ? 'radial-gradient(circle at top, rgba(249,115,22,0.08), transparent 32%), #09090b'
+    ? '#0b0a09'
     : 'linear-gradient(180deg, #fafafa 0%, #ffffff 45%, #f4f4f5 100%)',
   '--auth-text': isDark ? '#ffffff' : '#18181b',
   '--auth-muted': isDark ? '#a1a1aa' : '#52525b',
@@ -42,8 +42,8 @@ export function primaryButtonStyle(disabled = false): CSSProperties {
     border: 0,
     fontSize: '0.84rem',
     fontWeight: 600,
-    color: '#000000',
-    background: '#f97316',
+    color: 'var(--app-accent-fg)',
+    background: 'var(--app-accent)',
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.65 : 1,
     display: 'inline-flex',
@@ -177,7 +177,7 @@ export function StepFooter({
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
         {note ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderRadius: '999px', padding: '12px 18px', fontSize: '0.88rem', color: 'var(--auth-muted)', ...surfaceStyle(isDark) }}>
-            <Sparkles size={16} style={{ color: '#ff6a3d', flexShrink: 0 }} />
+            <Sparkles size={16} style={{ color: 'var(--app-accent)', flexShrink: 0 }} />
             {note}
           </div>
         ) : null}

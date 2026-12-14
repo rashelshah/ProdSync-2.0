@@ -158,7 +158,7 @@ export function MemberManageModal({
                       aria-label={emailCopied ? 'Email copied' : 'Copy email'}
                       title={emailCopied ? 'Copied' : 'Copy email'}
                       className={cn(
-                        'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40',
+                        'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40',
                         emailCopied
                           ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:border-emerald-500/30 dark:text-emerald-400'
                           : 'border-zinc-200 bg-zinc-50 text-zinc-500 hover:border-zinc-300 hover:text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200',
@@ -220,9 +220,9 @@ export function MemberManageModal({
                       onClick={() => setRole(option)}
                       onKeyDown={event => handleRoleKeyDown(event, index)}
                       className={cn(
-                        'flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:cursor-not-allowed disabled:opacity-65',
+                        'flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-65',
                         isSelected
-                          ? 'border-orange-500/60 bg-orange-50 dark:border-orange-500/50 dark:bg-orange-500/12'
+                          ? 'border-brand-500/60 bg-brand-50 dark:border-brand-500/50 dark:bg-brand-500/12'
                           : 'border-zinc-200 bg-zinc-50/70 hover:border-zinc-300 hover:bg-zinc-100/80 dark:border-zinc-800 dark:bg-zinc-900/75 dark:hover:border-zinc-700 dark:hover:bg-zinc-900',
                       )}
                     >
@@ -231,7 +231,7 @@ export function MemberManageModal({
                           className={cn(
                             'text-sm font-semibold',
                             isSelected
-                              ? 'text-orange-700 dark:text-orange-400'
+                              ? 'text-brand-700 dark:text-brand-400'
                               : 'text-zinc-900 dark:text-zinc-100',
                           )}
                         >
@@ -243,7 +243,7 @@ export function MemberManageModal({
                       </div>
                       {isSelected && (
                         <Check
-                          className="h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400"
+                          className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400"
                           aria-hidden="true"
                         />
                       )}
@@ -308,7 +308,7 @@ export function MemberManageModal({
                 type="button"
                 disabled={busy || !isRoleChanged}
                 onClick={() => onSave(role)}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-orange-500 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-zinc-950 transition-colors hover:bg-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-brand-fg transition-colors hover:bg-brand-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
               >
                 {isSavingRole && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                 <span>{isSavingRole ? 'Saving...' : 'Save role'}</span>

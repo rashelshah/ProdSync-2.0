@@ -474,7 +474,7 @@ export function AssistantWidget() {
           aria-label="Open ProdSync assistant"
           title="Open ProdSync assistant"
           className={cn(
-            'md:hidden fixed right-0 bottom-6 z-40 flex items-center gap-1 rounded-l-full border border-r-0 border-zinc-200/80 bg-white/90 py-1.5 pl-2 pr-1.5 shadow-md backdrop-blur-md transition-colors hover:border-orange-500/40 dark:border-white/[0.12] dark:bg-zinc-900/90',
+            'md:hidden fixed right-0 bottom-6 z-40 flex items-center gap-1 rounded-l-full border border-r-0 border-zinc-200/80 bg-white/90 py-1.5 pl-2 pr-1.5 shadow-md backdrop-blur-md transition-colors hover:border-brand-500/40 dark:border-white/[0.12] dark:bg-zinc-900/90',
             isModalOpen && 'pointer-events-none',
           )}
         >

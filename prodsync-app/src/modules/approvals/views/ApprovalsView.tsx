@@ -34,6 +34,7 @@ import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { resolveErrorMessage, showError, showLoading, showSuccess } from '@/lib/toast'
 import { PendingApprovalsTable, StageChainIndicator } from '@/modules/approvals/components/PendingApprovalsTable'
+import { StatusBadge } from '@/components/shared/StatusBadge'
 import { formatPriorityLabel } from '@/modules/approvals/utils/formatPriorityLabel'
 import { approvalsService } from '@/services/approvals.service'
 import { projectsService } from '@/services/projects.service'
@@ -779,9 +780,7 @@ export function ApprovalsView() {
                           </td>
                           <td className="px-3 py-3 align-middle">
                             {item.isEscalatedOverride ? (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-[color:var(--app-accent-soft-border)] bg-[color:var(--app-accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--app-accent-soft-text)]">
-                                Overridden
-                              </span>
+                              <StatusBadge variant="warning" label="Overridden" />
                             ) : item.action === 'rejected' ? (
                               <span className="inline-flex items-center rounded-md border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold text-red-600 dark:text-red-400">
                                 Denied

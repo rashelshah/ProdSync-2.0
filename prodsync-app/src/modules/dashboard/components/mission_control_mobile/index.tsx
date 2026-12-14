@@ -1,5 +1,6 @@
 import { formatCurrency, formatTime } from '@/utils'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Surface } from '@/components/shared/Surface'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import type {
@@ -94,9 +95,7 @@ export function MissionControlMobile({
               <div key={alert.id} className="py-3">
                 <div className="flex items-center justify-between gap-2">
                   <p className="truncate text-[13px] font-medium text-zinc-900 dark:text-white">{alert.title}</p>
-                  <span className={alert.severity === 'critical' ? 'text-[10.5px] font-semibold uppercase text-red-500' : 'text-[10.5px] font-semibold uppercase text-orange-500'}>
-                    {alert.severity}
-                  </span>
+                  <StatusBadge variant={alert.severity} className="shrink-0" />
                 </div>
                 <p className="mt-0.5 line-clamp-2 text-xs text-zinc-500 dark:text-zinc-400">{alert.message}</p>
               </div>

@@ -218,7 +218,7 @@ function QuickForecastModalInner({
                 isOverflow
                   ? 'text-red-500'
                   : remaining === 0
-                    ? 'text-emerald-400'
+                    ? 'text-emerald-700 dark:text-emerald-400'
                     : 'text-zinc-500 dark:text-neutral-400',
               )}
             >
@@ -231,7 +231,7 @@ function QuickForecastModalInner({
             <div
               className={cn(
                 'h-full rounded-full transition-all',
-                isOverflow ? 'bg-red-500' : 'bg-orange-500',
+                isOverflow ? 'bg-red-500' : 'bg-brand-500',
               )}
               style={{ width: `${allocPct}%` }}
             />
@@ -619,7 +619,7 @@ function LogMealServedModalInner({
         </div>
 
         {/* Live Calculation Preview Strip (Tier-3) */}
-        <div className="grid grid-cols-3 divide-x divide-zinc-200/70 border-l-2 border-orange-500/70 bg-zinc-50 px-3.5 py-2.5 text-[12px] tabular-nums dark:divide-white/[0.08] dark:bg-white/[0.025]">
+        <div className="grid grid-cols-3 divide-x divide-zinc-200/70 border-l-2 border-brand-500/70 bg-zinc-50 px-3.5 py-2.5 text-[12px] tabular-nums dark:divide-white/[0.08] dark:bg-white/[0.025]">
           <div className="pr-3">
             <p className="text-[10.5px] uppercase tracking-wider text-zinc-500 dark:text-neutral-400">
               Unused Variance
@@ -635,7 +635,7 @@ function LogMealServedModalInner({
             <p
               className={cn(
                 'mt-0.5 text-[14px] font-semibold',
-                Number(liveMetrics.wastePct) > 10 ? 'text-amber-400' : 'text-zinc-900 dark:text-neutral-100',
+                Number(liveMetrics.wastePct) > 10 ? 'text-warn' : 'text-zinc-900 dark:text-neutral-100',
               )}
             >
               {liveMetrics.wastePct}%
@@ -645,7 +645,7 @@ function LogMealServedModalInner({
             <p className="text-[10.5px] uppercase tracking-wider text-zinc-500 dark:text-neutral-400">
               Est. Total Cost
             </p>
-            <p className="mt-0.5 text-[14px] font-semibold text-orange-500">
+            <p className="mt-0.5 text-[14px] font-semibold text-brand-500">
               {formatCurrency(liveMetrics.totalCost, currency)}
             </p>
           </div>
@@ -695,7 +695,7 @@ function LogMealServedModalInner({
             type="checkbox"
             checked={generateDraftInvoice}
             onChange={(e) => setGenerateDraftInvoice(e.target.checked)}
-            className="h-4 w-4 rounded accent-orange-500"
+            className="h-4 w-4 rounded accent-brand-500"
           />
         </label>
 
@@ -1203,8 +1203,8 @@ export function AutoFillConflictModal({
       }
     >
       <div className="space-y-3 text-[13px] text-zinc-600 dark:text-neutral-300">
-        <div className="flex items-start gap-2.5 border-l-2 border-amber-500/75 bg-amber-500/[0.06] px-3 py-2.5">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+        <div className="flex items-start gap-2.5 border-l-2 border-warn-fill/75 bg-warn-fill/[0.06] px-3 py-2.5">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
           <p>
             Auto-fill detected <strong className="text-zinc-900 dark:text-neutral-100">{plannedDeptCount}</strong>{' '}
             active departments from Crew Planning & Call Sheets. Choose whether to preserve existing forecasts or replace all with baseline crew counts.
@@ -1269,12 +1269,12 @@ export function InvoicePdfPreviewModal({
     >
       <div className="h-[62dvh] min-h-[360px] w-full">
         {preview.error ? (
-          <div className="flex h-full items-center justify-center rounded-lg border border-red-500/25 bg-red-500/10 p-6 text-[13px] text-red-400">
+          <div className="flex h-full items-center justify-center rounded-lg border border-red-500/25 bg-red-500/10 p-6 text-[13px] text-red-600 dark:text-red-400">
             {preview.error}
           </div>
         ) : preview.loading || !preview.url ? (
           <div className="flex h-full items-center justify-center text-[13px] text-zinc-500 dark:text-neutral-400">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin text-orange-500" />
+            <Loader2 className="mr-2 h-4 w-4 animate-spin text-brand-500" />
             Loading invoice PDF...
           </div>
         ) : (
