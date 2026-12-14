@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
-import { ensurePrivateBucket, signedFileUrls, type FileUrls } from '../../utils/fileStorage'
+import { ensurePrivateBucket, invalidateSignedFileUrls, signedFileUrls, type FileUrls } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
 import type {
   WardrobeAccessoryCreateInput,
@@ -274,8 +274,52 @@ function extractStoragePath(referencePath: string | null) {
   return referencePath
 }
 
+interface StoredGroupImage {
+  id: string
+  storagePath: string
+  caption: string | null
+  sortOrder: number
+}
+
+function extractContinuityGroupItems(row: DbRow): StoredGroupImage[] {
+  const metadata = asObject(row.metadata)
+  const rawList = Array.isArray(row.images) && row.images.length > 0
+    ? row.images
+    : Array.isArray(metadata.images)
+      ? metadata.images
+      : []
+
+  const parsed: StoredGroupImage[] = []
+  for (let i = 0; i < rawList.length; i += 1) {
+    const entry = rawList[i]
+    if (!entry || typeof entry !== 'object') continue
+    const obj = entry as DbRow
+    const storagePath = extractStoragePath(asString(obj.storagePath ?? obj.storage_path ?? obj.path))
+    if (!storagePath) continue
+    parsed.push({
+      id: asString(obj.id) ?? `${String(row.id ?? 'img')}-${i}`,
+      storagePath,
+      caption: asString(obj.caption),
+      sortOrder: typeof obj.sortOrder === 'number' ? obj.sortOrder : typeof obj.sort_order === 'number' ? obj.sort_order : i,
+    })
+  }
+
+  const legacyPath = extractStoragePath(asString(row.reference_image_path))
+  if (parsed.length === 0 && legacyPath) {
+    parsed.push({
+      id: `${String(row.id ?? 'img')}-0`,
+      storagePath: legacyPath,
+      caption: null,
+      sortOrder: 0,
+    })
+  }
+
+  return parsed.sort((a, b) => a.sortOrder - b.sortOrder)
+}
+
 async function mapContinuityRows(rows: DbRow[]) {
-  const urls = await signedFileUrls(rows.map(row => extractStoragePath(asString(row.reference_image_path))), CONTINUITY_BUCKET)
+  const paths = rows.flatMap(row => extractContinuityGroupItems(row).map(item => item.storagePath))
+  const urls = await signedFileUrls(paths, CONTINUITY_BUCKET)
   return rows.map(row => mapContinuityRow(row, urls))
 }
 
@@ -284,8 +328,20 @@ async function mapContinuityOne(row: DbRow) {
 }
 
 function mapContinuityRow(row: DbRow, urls: FileUrls) {
-  const referencePath = asString(row.reference_image_path)
   const metadata = asObject(row.metadata)
+  const groupItems = extractContinuityGroupItems(row)
+  const resolvedImages = groupItems
+    .map((item, idx) => {
+      const url = urls.get(item.storagePath)
+      if (!url) return null
+      return {
+        id: item.id,
+        url,
+        caption: item.caption,
+        sortOrder: Number.isFinite(item.sortOrder) ? item.sortOrder : idx,
+      }
+    })
+    .filter((entry): entry is { id: string; url: string; caption: string | null; sortOrder: number } => Boolean(entry))
 
   return {
     id: String(row.id ?? ''),
@@ -293,7 +349,8 @@ function mapContinuityRow(row: DbRow, urls: FileUrls) {
     sceneNumber: asString(row.scene_number) ?? '',
     characterName: asString(row.character_name) ?? '',
     actorName: asString(row.actor_name) ?? asString(metadata.actorName),
-    imageUrl: urls.get(extractStoragePath(referencePath) ?? '') ?? null,
+    imageUrl: resolvedImages[0]?.url ?? null,
+    images: resolvedImages,
     notes: asString(row.notes),
     createdById: asString(row.logged_by),
     createdAt: asIsoTimestamp(row.created_at),
@@ -675,161 +732,89 @@ function groupLaundryRows(rows: DbRow[], costumeTitles: Map<string, string>) {
 }
 
 export async function listContinuityLogs(projectId: string, filters?: Pick<WardrobeContinuityQuery, 'scene' | 'character'>) {
-  let query = adminClient
-    .from('continuity_logs')
-    .select('id, project_id, scene_number, character_name, actor_name, reference_image_path, notes, metadata, logged_by, created_at')
-    .eq('project_id', projectId)
-    .order('created_at', { ascending: false })
+  const runSelect = (columns: string) => {
+    let query = adminClient
+      .from('continuity_logs')
+      .select(columns)
+      .eq('project_id', projectId)
+      .order('created_at', { ascending: false })
 
-  if (filters?.scene) {
-    query = query.eq('scene_number', filters.scene)
+    if (filters?.scene) {
+      query = query.eq('scene_number', filters.scene)
+    }
+
+    if (filters?.character) {
+      query = query.ilike('character_name', `%${filters.character}%`)
+    }
+
+    return query
   }
 
-  if (filters?.character) {
-    query = query.ilike('character_name', `%${filters.character}%`)
+  let { data, error } = await runSelect(
+    'id, project_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
+  )
+
+  if (error && isMissingColumnError(error, 'images')) {
+    ;({ data, error } = await runSelect(
+      'id, project_id, scene_number, character_name, actor_name, reference_image_path, notes, metadata, logged_by, created_at',
+    ))
   }
 
-  const { data, error } = await query
-
-  if (!error) {
-    return mapContinuityRows((data ?? []) as DbRow[])
+  if (error && isMissingColumnError(error, 'actor_name')) {
+    ;({ data, error } = await runSelect(
+      'id, project_id, scene_number, character_name, reference_image_path, notes, metadata, logged_by, created_at',
+    ))
   }
 
-  if (!isMissingColumnError(error, 'actor_name')) {
+  if (error) {
     throw error
   }
 
-  let fallbackQuery = adminClient
-    .from('continuity_logs')
-    .select('id, project_id, scene_number, character_name, reference_image_path, notes, metadata, logged_by, created_at')
-    .eq('project_id', projectId)
-    .order('created_at', { ascending: false })
-
-  if (filters?.scene) {
-    fallbackQuery = fallbackQuery.eq('scene_number', filters.scene)
-  }
-
-  if (filters?.character) {
-    fallbackQuery = fallbackQuery.ilike('character_name', `%${filters.character}%`)
-  }
-
-  const fallback = await fallbackQuery
-  if (fallback.error) {
-    throw fallback.error
-  }
-
-  return mapContinuityRows((fallback.data ?? []) as DbRow[])
+  return mapContinuityRows(((data ?? []) as unknown) as DbRow[])
 }
 
 export async function getContinuityLogById(projectId: string, id: string) {
-  const { data, error } = await adminClient
-    .from('continuity_logs')
-    .select('id, project_id, scene_number, character_name, actor_name, reference_image_path, notes, metadata, logged_by, created_at')
-    .eq('project_id', projectId)
-    .eq('id', id)
-    .maybeSingle()
+  const runSelect = (columns: string) =>
+    adminClient
+      .from('continuity_logs')
+      .select(columns)
+      .eq('project_id', projectId)
+      .eq('id', id)
+      .maybeSingle()
 
-  if (!error) {
-    if (!data) {
-      throw new HttpError(404, 'Continuity log not found.')
-    }
+  let { data, error } = await runSelect(
+    'id, project_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
+  )
 
-    return mapContinuityOne(data as DbRow)
+  if (error && isMissingColumnError(error, 'images')) {
+    ;({ data, error } = await runSelect(
+      'id, project_id, scene_number, character_name, actor_name, reference_image_path, notes, metadata, logged_by, created_at',
+    ))
   }
 
-  if (!isMissingColumnError(error, 'actor_name')) {
+  if (error && isMissingColumnError(error, 'actor_name')) {
+    ;({ data, error } = await runSelect(
+      'id, project_id, scene_number, character_name, reference_image_path, notes, metadata, logged_by, created_at',
+    ))
+  }
+
+  if (error) {
     throw error
   }
 
-  const fallback = await adminClient
-    .from('continuity_logs')
-    .select('id, project_id, scene_number, character_name, reference_image_path, notes, metadata, logged_by, created_at')
-    .eq('project_id', projectId)
-    .eq('id', id)
-    .maybeSingle()
-
-  if (fallback.error) {
-    throw fallback.error
-  }
-
-  if (!fallback.data) {
+  if (!data) {
     throw new HttpError(404, 'Continuity log not found.')
   }
 
-  return mapContinuityOne(fallback.data as DbRow)
+  return mapContinuityOne((data as unknown) as DbRow)
 }
 
 export async function createContinuityLog(input: WardrobeContinuityCreateInput, userId: string | null, file?: Express.Multer.File) {
   if (!file) {
     throw new HttpError(400, 'A continuity image is required.')
   }
-
-  await ensureContinuityBucket()
-
-  const objectPath = `${input.projectId}/${randomUUID()}-${safeFileName(file.originalname)}`
-  const uploaded = await adminClient.storage
-    .from(CONTINUITY_BUCKET)
-    .upload(objectPath, file.buffer, {
-      contentType: file.mimetype,
-      upsert: false,
-    })
-
-  if (uploaded.error) {
-    throw uploaded.error
-  }
-
-  const payload = {
-    project_id: input.projectId,
-    costume_id: input.costumeId ?? null,
-    scene_number: input.sceneNumber,
-    character_name: input.characterName,
-    actor_name: input.actorName ?? null,
-    reference_image_path: objectPath,
-    notes: input.notes ?? null,
-    metadata: {
-      actorName: input.actorName ?? null,
-    },
-    logged_by: userId,
-  }
-
-  const created = await adminClient
-    .from('continuity_logs')
-    .insert(payload)
-    .select('id, project_id, scene_number, character_name, actor_name, reference_image_path, notes, metadata, logged_by, created_at')
-    .single()
-
-  if (!created.error) {
-    return mapContinuityOne(created.data as DbRow)
-  }
-
-  if (!isMissingColumnError(created.error, 'actor_name')) {
-    await adminClient.storage.from(CONTINUITY_BUCKET).remove([objectPath])
-    throw created.error
-  }
-
-  const fallback = await adminClient
-    .from('continuity_logs')
-    .insert({
-      project_id: input.projectId,
-      costume_id: input.costumeId ?? null,
-      scene_number: input.sceneNumber,
-      character_name: input.characterName,
-      reference_image_path: objectPath,
-      notes: input.notes ?? null,
-      metadata: {
-        actorName: input.actorName ?? null,
-      },
-      logged_by: userId,
-    })
-    .select('id, project_id, scene_number, character_name, reference_image_path, notes, metadata, logged_by, created_at')
-    .single()
-
-  if (fallback.error) {
-    await adminClient.storage.from(CONTINUITY_BUCKET).remove([objectPath])
-    throw fallback.error
-  }
-
-  return mapContinuityOne(fallback.data as DbRow)
+  const [created] = await createContinuityLogs(input, userId, [file])
+  return created
 }
 
 export async function createContinuityLogs(
@@ -844,20 +829,108 @@ export async function createContinuityLogs(
     throw new HttpError(400, 'You can upload up to 5 continuity images at a time.')
   }
 
-  const created: Array<Awaited<ReturnType<typeof createContinuityLog>>> = []
-  for (const file of files) {
-    created.push(await createContinuityLog(input, userId, file))
+  await ensureContinuityBucket()
+
+  const uploadedEntries: StoredGroupImage[] = []
+  try {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index]
+      const objectPath = `${input.projectId}/${randomUUID()}-${safeFileName(file.originalname)}`
+      const uploaded = await adminClient.storage
+        .from(CONTINUITY_BUCKET)
+        .upload(objectPath, file.buffer, {
+          contentType: file.mimetype,
+          upsert: false,
+        })
+
+      if (uploaded.error) {
+        throw uploaded.error
+      }
+
+      uploadedEntries.push({
+        id: randomUUID(),
+        storagePath: objectPath,
+        caption: null,
+        sortOrder: index,
+      })
+    }
+  } catch (uploadError) {
+    const pathsToClean = uploadedEntries.map(item => item.storagePath)
+    if (pathsToClean.length > 0) {
+      await adminClient.storage.from(CONTINUITY_BUCKET).remove(pathsToClean).catch(() => undefined)
+    }
+    throw uploadError
   }
-  return created
+
+  const uploadedPaths = uploadedEntries.map(item => item.storagePath)
+  const basePayload: DbRow = {
+    project_id: input.projectId,
+    costume_id: input.costumeId ?? null,
+    scene_number: input.sceneNumber,
+    character_name: input.characterName,
+    actor_name: input.actorName ?? null,
+    reference_image_path: uploadedPaths[0],
+    images: uploadedEntries,
+    notes: input.notes ?? null,
+    metadata: {
+      actorName: input.actorName ?? null,
+      images: uploadedEntries,
+    },
+    logged_by: userId,
+  }
+
+  const insertWithColumns = (payload: DbRow, selectColumns: string) =>
+    adminClient.from('continuity_logs').insert(payload).select(selectColumns).single()
+
+  let { data, error } = await insertWithColumns(
+    basePayload,
+    'id, project_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
+  )
+
+  if (error && isMissingColumnError(error, 'images')) {
+    const withoutImagesCol = { ...basePayload }
+    delete withoutImagesCol.images
+    ;({ data, error } = await insertWithColumns(
+      withoutImagesCol,
+      'id, project_id, scene_number, character_name, actor_name, reference_image_path, notes, metadata, logged_by, created_at',
+    ))
+  }
+
+  if (error && isMissingColumnError(error, 'actor_name')) {
+    const withoutActorCol = { ...basePayload }
+    delete withoutActorCol.images
+    delete withoutActorCol.actor_name
+    ;({ data, error } = await insertWithColumns(
+      withoutActorCol,
+      'id, project_id, scene_number, character_name, reference_image_path, notes, metadata, logged_by, created_at',
+    ))
+  }
+
+  if (error || !data) {
+    await adminClient.storage.from(CONTINUITY_BUCKET).remove(uploadedPaths).catch(() => undefined)
+    throw error ?? new HttpError(500, 'Could not save continuity log.')
+  }
+
+  const mapped = await mapContinuityOne((data as unknown) as DbRow)
+  return [mapped]
 }
 
 export async function deleteContinuityLog(projectId: string, id: string) {
-  const { data, error } = await adminClient
+  let { data, error } = await adminClient
     .from('continuity_logs')
-    .select('id, project_id, reference_image_path')
+    .select('id, project_id, reference_image_path, images, metadata')
     .eq('project_id', projectId)
     .eq('id', id)
     .maybeSingle()
+
+  if (error && isMissingColumnError(error, 'images')) {
+    ;({ data, error } = await adminClient
+      .from('continuity_logs')
+      .select('id, project_id, reference_image_path, metadata')
+      .eq('project_id', projectId)
+      .eq('id', id)
+      .maybeSingle())
+  }
 
   if (error) {
     throw error
@@ -867,9 +940,17 @@ export async function deleteContinuityLog(projectId: string, id: string) {
     throw new HttpError(404, 'Continuity log not found.')
   }
 
-  const storagePath = extractStoragePath(asString((data as DbRow).reference_image_path))
-  if (storagePath) {
-    await adminClient.storage.from(CONTINUITY_BUCKET).remove([storagePath])
+  const row = (data as unknown) as DbRow
+  const pathsToDelete = Array.from(
+    new Set([
+      ...extractContinuityGroupItems(row).map(item => item.storagePath),
+      ...[extractStoragePath(asString(row.reference_image_path))].filter((p): p is string => Boolean(p)),
+    ]),
+  )
+
+  if (pathsToDelete.length > 0) {
+    await adminClient.storage.from(CONTINUITY_BUCKET).remove(pathsToDelete)
+    await invalidateSignedFileUrls(pathsToDelete, CONTINUITY_BUCKET)
   }
 
   const deleted = await adminClient

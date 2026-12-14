@@ -433,15 +433,78 @@ function mapCommentRow(row: DbRow, userNames: Map<string, string>): LocationComm
   }
 }
 
+function extractLocationMediaGroupItems(row: DbRow) {
+  const metadata = asObject(row.metadata)
+  const rawList = Array.isArray(row.images) && row.images.length > 0
+    ? row.images
+    : Array.isArray(metadata.images)
+      ? metadata.images
+      : []
+
+  const parsed: Array<{
+    id: string
+    storagePath: string
+    caption: string | null
+    sortOrder: number
+    originalName: string | null
+  }> = []
+
+  for (let i = 0; i < rawList.length; i += 1) {
+    const entry = rawList[i]
+    if (!entry || typeof entry !== 'object') continue
+    const obj = entry as DbRow
+    const storagePath = asString(obj.storagePath ?? obj.storage_path ?? obj.path)
+    if (!storagePath) continue
+    parsed.push({
+      id: asString(obj.id) ?? `${String(row.id ?? 'media')}-${i}`,
+      storagePath,
+      caption: asString(obj.caption),
+      sortOrder: typeof obj.sortOrder === 'number' ? obj.sortOrder : typeof obj.sort_order === 'number' ? obj.sort_order : i,
+      originalName: asString(obj.originalName ?? obj.original_name),
+    })
+  }
+
+  const primaryPath = asString(row.storage_path)
+  if (parsed.length === 0 && primaryPath) {
+    parsed.push({
+      id: `${String(row.id ?? 'media')}-0`,
+      storagePath: primaryPath,
+      caption: null,
+      sortOrder: 0,
+      originalName: asString(row.original_name),
+    })
+  }
+
+  return parsed.sort((a, b) => a.sortOrder - b.sortOrder)
+}
+
 function mapMediaRow(row: DbRow, userNames: Map<string, string>, urls: FileUrls): LocationMediaRecord {
   const uploadedBy = asString(row.uploaded_by)
+  const groupItems = extractLocationMediaGroupItems(row)
+  const resolvedImages = groupItems
+    .map((item, idx) => {
+      const url = urls.get(item.storagePath)
+      if (!url) return null
+      return {
+        id: item.id,
+        url,
+        caption: item.caption,
+        sortOrder: Number.isFinite(item.sortOrder) ? item.sortOrder : idx,
+        originalName: item.originalName,
+      }
+    })
+    .filter((entry): entry is { id: string; url: string; caption: string | null; sortOrder: number; originalName: string | null } => Boolean(entry))
+
+  const primaryUrl = resolvedImages[0]?.url ?? urls.get(asString(row.storage_path) ?? '') ?? ''
+
   return {
     id: String(row.id ?? ''),
     locationId: String(row.location_id ?? ''),
     mediaKind: (asString(row.media_kind) ?? 'image') as LocationMediaRecord['mediaKind'],
     originalName: asString(row.original_name) ?? '',
     storedName: asString(row.stored_name) ?? '',
-    url: urls.get(asString(row.storage_path) ?? '') ?? '',
+    url: primaryUrl,
+    images: resolvedImages,
     mimeType: asString(row.mime_type) ?? '',
     fileExt: asString(row.file_ext) ?? '',
     fileSizeBytes: Number(row.file_size_bytes ?? 0),
@@ -1140,48 +1203,129 @@ export async function listLocationMedia(projectId: string, locationId: string, p
 
   const rows = ((data ?? []) as DbRow[]).filter(row => isScopeVisibleToUser(asString(row.uploaded_by), scope))
   const userNames = await getUserNameMap(rows.map(row => asString(row.uploaded_by)))
-  const urls = await signedFileUrls(rows.map(row => asString(row.storage_path)))
+  const mediaPaths = rows.flatMap(row => extractLocationMediaGroupItems(row).map(item => item.storagePath))
+  const urls = await signedFileUrls(mediaPaths)
   return toPaginatedResult(rows.map(row => mapMediaRow(row, userNames, urls)), rows.length, pagination)
 }
 
-export async function uploadLocationMedia(projectId: string, locationId: string, input: LocationMediaUploadInput, actorUserId: string | null, file: Express.Multer.File) {
+export async function uploadLocationMedia(
+  projectId: string,
+  locationId: string,
+  input: LocationMediaUploadInput,
+  actorUserId: string | null,
+  fileOrFiles: Express.Multer.File | Express.Multer.File[],
+) {
   const location = await ensureLocation(projectId, locationId)
-  const { extension, signatureKind } = validateUploadedFile(file, 'media')
-  const saved = await saveUploadedFile(projectId, file, 'media')
-  const extractedGeo = extractGeoCoordinates(file)
+  const files = (Array.isArray(fileOrFiles) ? fileOrFiles : [fileOrFiles]).slice(0, 5)
+  if (files.length === 0) {
+    throw new HttpError(400, 'Media file is required.')
+  }
+
+  const validated = files.map(file => ({
+    file,
+    ...validateUploadedFile(file, 'media'),
+  }))
+
+  const hasVideo = validated.some(entry => entry.signatureKind === 'mp4' || entry.signatureKind === 'webm')
+  if (files.length > 1 && hasVideo) {
+    throw new HttpError(400, 'Videos must be uploaded individually; group up to 5 photos per scouting set.')
+  }
+
+  const savedEntries: Array<{
+    id: string
+    storagePath: string
+    storedName: string
+    originalName: string
+    mimeType: string
+    fileExt: string
+    fileSizeBytes: number
+    signatureKind: string
+    sortOrder: number
+    caption: string | null
+  }> = []
+
+  try {
+    for (let idx = 0; idx < validated.length; idx += 1) {
+      const { file, extension, signatureKind } = validated[idx]
+      const saved = await saveUploadedFile(projectId, file, 'media')
+      savedEntries.push({
+        id: randomUUID(),
+        storagePath: saved.storagePath,
+        storedName: saved.storedName,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        fileExt: extension,
+        fileSizeBytes: file.size,
+        signatureKind,
+        sortOrder: idx,
+        caption: null,
+      })
+    }
+  } catch (saveError) {
+    await Promise.all(savedEntries.map(item => deleteStoredUpload(item.storagePath)))
+    throw saveError
+  }
+
+  const firstFile = validated[0].file
+  const firstSaved = savedEntries[0]
+  const extractedGeo = validated
+    .map(entry => extractGeoCoordinates(entry.file))
+    .find((coords): coords is NonNullable<typeof coords> => Boolean(coords)) ?? null
   const latitude = input.latitude ?? extractedGeo?.latitude ?? null
   const longitude = input.longitude ?? extractedGeo?.longitude ?? null
-  const mediaKind = signatureKind === 'mp4' || signatureKind === 'webm' ? 'video' : 'image'
+  const mediaKind = firstSaved.signatureKind === 'mp4' || firstSaved.signatureKind === 'webm' ? 'video' : 'image'
+  const totalBytes = savedEntries.reduce((sum, entry) => sum + entry.fileSizeBytes, 0)
+  const storedImagesJson = savedEntries.map(entry => ({
+    id: entry.id,
+    storagePath: entry.storagePath,
+    originalName: entry.originalName,
+    caption: entry.caption,
+    sortOrder: entry.sortOrder,
+  }))
 
-  const { data, error } = await adminClient
+  const insertPayload: DbRow = {
+    id: randomUUID(),
+    project_id: projectId,
+    location_id: locationId,
+    media_kind: mediaKind,
+    original_name: files.length > 1 ? `${firstFile.originalname} (+${files.length - 1})` : firstFile.originalname,
+    stored_name: firstSaved.storedName,
+    storage_path: firstSaved.storagePath,
+    images: storedImagesJson,
+    mime_type: firstSaved.mimeType,
+    file_ext: firstSaved.fileExt,
+    file_size_bytes: totalBytes,
+    file_signature: firstSaved.signatureKind,
+    latitude,
+    longitude,
+    upload_time: input.uploadTime ?? new Date().toISOString(),
+    notes: input.notes ?? null,
+    uploaded_by: actorUserId,
+    metadata: {
+      geotagSource: extractedGeo ? 'exif' : latitude != null && longitude != null ? 'manual' : 'none',
+      images: storedImagesJson,
+    },
+  }
+
+  let { data, error } = await adminClient
     .from('location_media')
-    .insert({
-      id: randomUUID(),
-      project_id: projectId,
-      location_id: locationId,
-      media_kind: mediaKind,
-      original_name: file.originalname,
-      stored_name: saved.storedName,
-      storage_path: saved.storagePath,
-      mime_type: file.mimetype,
-      file_ext: extension,
-      file_size_bytes: file.size,
-      file_signature: signatureKind,
-      latitude,
-      longitude,
-      upload_time: input.uploadTime ?? new Date().toISOString(),
-      notes: input.notes ?? null,
-      uploaded_by: actorUserId,
-      metadata: {
-        geotagSource: extractedGeo ? 'exif' : latitude != null && longitude != null ? 'manual' : 'none',
-      },
-    })
+    .insert(insertPayload)
     .select('*')
     .single()
 
-  if (error) {
-    await deleteStoredUpload(saved.storagePath)
-    throw error
+  if (error && isMissingColumnError(error)) {
+    const fallbackPayload = { ...insertPayload }
+    delete fallbackPayload.images
+    ;({ data, error } = await adminClient
+      .from('location_media')
+      .insert(fallbackPayload)
+      .select('*')
+      .single())
+  }
+
+  if (error || !data) {
+    await Promise.all(savedEntries.map(entry => deleteStoredUpload(entry.storagePath)))
+    throw error ?? new HttpError(500, 'Could not save location media.')
   }
 
   await createTimelineEntry({
@@ -1189,8 +1333,11 @@ export async function uploadLocationMedia(projectId: string, locationId: string,
     locationId,
     actorUserId,
     eventType: 'upload_added',
-    title: 'Recce Upload Added',
-    description: `${file.originalname} was added to the recce gallery.`,
+    title: files.length > 1 ? 'Recce Media Set Added' : 'Recce Upload Added',
+    description:
+      files.length > 1
+        ? `${files.length} scouting photos were grouped into one recce entry.`
+        : `${firstFile.originalname} was added to the recce gallery.`,
   })
 
   await syncLocationReadiness(projectId, locationId, actorUserId)
@@ -1203,10 +1350,13 @@ export async function uploadLocationMedia(projectId: string, locationId: string,
     entityId: String((data as DbRow).id ?? ''),
     afterState: data,
     entityLabel: asString(location.name),
-    metadata: { module: 'locations', uploadKind: mediaKind },
+    metadata: { module: 'locations', uploadKind: mediaKind, imageCount: savedEntries.length },
   })
 
-  return data
+  const row = data as DbRow
+  const userNames = await getUserNameMap([actorUserId])
+  const urls = await signedFileUrls(savedEntries.map(entry => entry.storagePath))
+  return mapMediaRow(row, userNames, urls)
 }
 
 export async function deleteLocationMedia(projectId: string, locationId: string, mediaId: string, actorUserId: string | null) {
@@ -1222,7 +1372,14 @@ export async function deleteLocationMedia(projectId: string, locationId: string,
   if (error) throw error
   if (!data) throw new HttpError(404, 'Media item not found.')
 
-  await deleteStoredUpload(asString((data as DbRow).storage_path))
+  const row = data as DbRow
+  const pathsToDelete = Array.from(
+    new Set([
+      ...extractLocationMediaGroupItems(row).map(item => item.storagePath),
+      ...[asString(row.storage_path)].filter((p): p is string => Boolean(p)),
+    ]),
+  )
+  await Promise.all(pathsToDelete.map(path => deleteStoredUpload(path)))
   await logLocationAudit({
     projectId,
     locationId,
@@ -2145,7 +2302,10 @@ export async function getLocationsReports(projectId: string): Promise<LocationRe
   const timelineRows = (timelineResult.data ?? []) as DbRow[]
   const mediaRows = (mediaResult.data ?? []) as DbRow[]
   const documentRows = (documentsResult.data ?? []) as DbRow[]
-  const urls = await signedFileUrls([...mediaRows, ...documentRows].map(row => asString(row.storage_path)))
+  const urls = await signedFileUrls([
+    ...mediaRows.flatMap(row => extractLocationMediaGroupItems(row).map(item => item.storagePath)),
+    ...documentRows.map(row => asString(row.storage_path)),
+  ])
   const userNames = await getUserNameMap([
     ...timelineRows.map(row => asString(row.created_by)),
     ...mediaRows.map(row => asString(row.uploaded_by)),

@@ -1,6 +1,8 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
+import { motion } from 'motion/react'
 import { Eye, X } from 'lucide-react'
+import { pageSettleVariants } from '@/lib/motion'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
 import { usePreviewModeStore } from '@/features/auth/previewMode.store'
@@ -105,7 +107,14 @@ export function AppLayout({ children }: { children?: ReactNode }) {
           )}
           {/* Switching project remounts the page, so forms, filters and open records never carry over to the other project.
               The /projects pages are left alone: they are not tied to the active project. */}
-          {children ?? <Outlet key={location.pathname.startsWith('/projects') ? 'projects' : activeProjectId} />}
+          <motion.div
+            key={`${location.pathname}:${location.pathname.startsWith('/projects') ? 'projects' : activeProjectId}`}
+            variants={pageSettleVariants}
+            initial="hidden"
+            animate="visible"
+          >
+            {children ?? <Outlet key={location.pathname.startsWith('/projects') ? 'projects' : activeProjectId} />}
+          </motion.div>
         </main>
       </div>
 

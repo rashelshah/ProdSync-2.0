@@ -77,6 +77,13 @@ export interface LocationMediaRecord {
   originalName: string
   storedName: string
   url: string
+  images?: Array<{
+    id: string
+    url: string
+    caption: string | null
+    sortOrder: number
+    originalName?: string | null
+  }>
   mimeType: string
   fileExt: string
   fileSizeBytes: number
@@ -96,6 +103,13 @@ export interface LocationDocumentRecord {
   originalName: string
   storedName: string
   url: string
+  images?: Array<{
+    id: string
+    url: string
+    caption: string | null
+    sortOrder: number
+    originalName?: string | null
+  }>
   mimeType: string
   fileExt: string
   fileSizeBytes: number

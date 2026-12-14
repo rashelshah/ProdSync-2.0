@@ -1,5 +1,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { LayoutGroup, motion } from 'motion/react'
 import type { LucideIcon } from 'lucide-react'
+import { PRODSYNC_EASE } from '@/lib/motion'
 import { cn } from '@/utils'
 
 export interface ModuleTabItem<T extends string = string> {
@@ -67,67 +69,70 @@ export function ModuleTabs<T extends string = string>({
         className,
       )}
     >
-      <div
-        role="tablist"
-        aria-label={ariaLabel}
-        className="no-scrollbar flex min-w-0 items-center gap-5 overflow-x-auto sm:gap-6"
-      >
-        {tabs.map((tab, index) => {
-          const isActive = tab.id === activeTab
-          const Icon = tab.icon
-          return (
-            <button
-              key={tab.id}
-              ref={(el) => {
-                tabRefs.current[index] = el
-              }}
-              id={`${idPrefix}-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              aria-controls={`${idPrefix}-panel-${tab.id}`}
-              tabIndex={isActive ? 0 : -1}
-              disabled={tab.disabled}
-              onClick={() => onChange(tab.id)}
-              onKeyDown={(e) => handleKeyDown(e, index)}
-              className={cn(
-                'relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap pb-2.5 pt-1 text-[13.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--app-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-bg)] disabled:pointer-events-none disabled:opacity-45',
-                isActive
-                  ? 'text-[color:var(--app-accent-soft-text)]'
-                  : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
-              )}
-            >
-              {Icon ? (
-                <Icon
-                  className="h-[15px] w-[15px] shrink-0"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              ) : null}
-              <span>{tab.label}</span>
-              {tab.badge !== undefined && tab.badge !== null && tab.badge !== '' ? (
-                <span
-                  className={cn(
-                    'rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums',
-                    isActive
-                      ? 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
-                      : 'bg-[color:var(--app-surface-recessed)] text-[color:var(--app-muted)]',
-                  )}
-                >
-                  {tab.badge}
-                </span>
-              ) : null}
-              <span
-                aria-hidden="true"
+      <LayoutGroup id={idPrefix}>
+        <div
+          role="tablist"
+          aria-label={ariaLabel}
+          className="no-scrollbar flex min-w-0 items-center gap-5 overflow-x-auto sm:gap-6"
+        >
+          {tabs.map((tab, index) => {
+            const isActive = tab.id === activeTab
+            const Icon = tab.icon
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[index] = el
+                }}
+                id={`${idPrefix}-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={`${idPrefix}-panel-${tab.id}`}
+                tabIndex={isActive ? 0 : -1}
+                disabled={tab.disabled}
+                onClick={() => onChange(tab.id)}
+                onKeyDown={(e) => handleKeyDown(e, index)}
                 className={cn(
-                  'pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full transition-opacity',
-                  isActive ? 'bg-[color:var(--app-accent)] opacity-100' : 'opacity-0',
+                  'relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap pb-2.5 pt-1 text-[13.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--app-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-bg)] disabled:pointer-events-none disabled:opacity-45',
+                  isActive
+                    ? 'text-[color:var(--app-accent-soft-text)]'
+                    : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
                 )}
-              />
-            </button>
-          )
-        })}
-      </div>
+              >
+                {Icon ? (
+                  <Icon
+                    className="h-[15px] w-[15px] shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <span>{tab.label}</span>
+                {tab.badge !== undefined && tab.badge !== null && tab.badge !== '' ? (
+                  <span
+                    className={cn(
+                      'rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums',
+                      isActive
+                        ? 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
+                        : 'bg-[color:var(--app-surface-recessed)] text-[color:var(--app-muted)]',
+                    )}
+                  >
+                    {tab.badge}
+                  </span>
+                ) : null}
+                {isActive ? (
+                  <motion.span
+                    layoutId={`${idPrefix}-active-bar`}
+                    transition={{ duration: 0.2, ease: PRODSYNC_EASE }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[color:var(--app-accent)]"
+                  />
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
+      </LayoutGroup>
 
       {rightSlot ? <div className="shrink-0 pb-2">{rightSlot}</div> : null}
     </div>

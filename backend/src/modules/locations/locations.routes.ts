@@ -56,7 +56,7 @@ locationsRouter.delete('/:id', authMiddleware, projectAccessMiddleware, asyncHan
 locationsRouter.get('/:id/nearby-amenities', authMiddleware, projectAccessMiddleware, asyncHandler(getLocationNearbyAmenitiesController))
 
 locationsRouter.get('/:id/media', authMiddleware, projectAccessMiddleware, asyncHandler(listLocationMediaController))
-locationsRouter.post('/:id/media', authMiddleware, ...gateUpload('locations', locationMediaUpload.single('file')), asyncHandler(uploadLocationMediaController))
+locationsRouter.post('/:id/media', authMiddleware, ...gateUpload('locations', locationMediaUpload.fields([{ name: 'file', maxCount: 5 }, { name: 'files', maxCount: 5 }])), asyncHandler(uploadLocationMediaController))
 locationsRouter.delete('/:id/media/:mediaId', authMiddleware, projectAccessMiddleware, asyncHandler(deleteLocationMediaController))
 
 locationsRouter.get('/:id/documents', authMiddleware, projectAccessMiddleware, asyncHandler(listLocationDocumentsController))

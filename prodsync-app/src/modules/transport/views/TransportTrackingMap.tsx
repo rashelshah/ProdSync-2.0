@@ -668,13 +668,32 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
     }
   }, [mapboxStyle, projectId, shouldUseMapbox])
 
-  // Keep Mapbox sized properly when sidebar toggles or fullscreen opens
+  // Keep Mapbox sized properly when sidebar toggles or fullscreen opens/closes (throttled to rAF for 60fps)
   useEffect(() => {
     if (!mapReady || !mapRef.current || !containerRef.current) return
     const map = mapRef.current
-    const observer = new ResizeObserver(() => map.resize())
-    observer.observe(containerRef.current)
-    return () => observer.disconnect()
+    const container = containerRef.current
+    let rafId: number | null = null
+
+    const scheduleResize = () => {
+      if (rafId !== null) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        map.resize()
+      })
+    }
+
+    const observer = new ResizeObserver(scheduleResize)
+    observer.observe(container)
+    window.addEventListener('resize', scheduleResize)
+    const settleTimer = window.setTimeout(scheduleResize, 280)
+
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', scheduleResize)
+      window.clearTimeout(settleTimer)
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+    }
   }, [mapReady])
 
   useEffect(() => {
@@ -843,6 +862,12 @@ export function FullscreenTransportMapModal({
   const focusedVehicleId = controlledFocusedVehicleId !== undefined ? controlledFocusedVehicleId : localFocusedVehicleId
   const setFocusedVehicleId = onFocusVehicle ?? setLocalFocusedVehicleId
   const [drawerOpen, setDrawerOpen] = useState(true)
+
+  useEffect(() => {
+    if (!open) {
+      onAttachMapSlot?.(null)
+    }
+  }, [open, onAttachMapSlot])
 
   const validLocations = useMemo(
     () => liveLocations.filter((l) => isValidCoord(l.latitude, l.longitude)),

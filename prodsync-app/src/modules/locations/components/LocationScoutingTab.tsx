@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Check,
   Download,
@@ -9,9 +10,10 @@ import {
   Sparkles,
   Trash2,
   Video,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react'
+import { GroupedMediaCard } from '@/components/media/GroupedMediaCard'
+import { GroupedMediaGrid } from '@/components/media/GroupedMediaGrid'
+import { MediaLightbox, type MediaLightboxEntry, type MediaLightboxImage } from '@/components/media/MediaLightbox'
 import { AppModal, ConfirmAppModal, FormField } from '@/components/shared/AppModal'
 import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
 import {
@@ -54,7 +56,8 @@ export function LocationScoutingTab({
   onUploadMedia: (payload: {
     locationId: string
     projectId: string
-    file: File
+    file?: File
+    files?: File[]
     notes?: string
     latitude?: number
     longitude?: number
@@ -62,16 +65,24 @@ export function LocationScoutingTab({
   onDeleteMedia: (mediaId: string) => Promise<unknown> | void
   onSetCoverPhoto: (mediaId: string) => Promise<unknown> | void
 }) {
+  const queryClient = useQueryClient()
   const [filter, setFilter] = useState<GalleryFilter>('all')
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
-  const [uploadFile, setUploadFile] = useState<File | null>(null)
+  const [uploadFiles, setUploadFiles] = useState<File[]>([])
   const [uploadNotes, setUploadNotes] = useState('')
   const [uploadLatitude, setUploadLatitude] = useState('')
   const [uploadLongitude, setUploadLongitude] = useState('')
 
-  const [viewerItem, setViewerItem] = useState<LocationMediaRecord | null>(null)
-  const [viewerScale, setViewerScale] = useState(1)
+  const [lightboxState, setLightboxState] = useState<{
+    entry: MediaLightboxEntry
+    imageIndex: number
+  } | null>(null)
+  const [videoViewerItem, setVideoViewerItem] = useState<LocationMediaRecord | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<LocationMediaRecord | null>(null)
+
+  const handleRetryExpiredUrl = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['location-media', projectId, locationId] })
+  }, [locationId, projectId, queryClient])
 
   const filteredItems = useMemo(() => {
     return mediaItems.filter((item) => {
@@ -82,28 +93,32 @@ export function LocationScoutingTab({
     })
   }, [filter, mediaItems])
 
-  const handleSelectFile = async (file: File | null) => {
-    setUploadFile(file)
-    if (!file) return
-    const coords = await extractExifGpsFromFile(file)
-    if (coords) {
-      setUploadLatitude(String(coords.latitude))
-      setUploadLongitude(String(coords.longitude))
+  const handleSelectFiles = async (files: File[]) => {
+    setUploadFiles(files)
+    if (files.length === 0) return
+    for (const file of files) {
+      const coords = await extractExifGpsFromFile(file)
+      if (coords) {
+        setUploadLatitude(String(coords.latitude))
+        setUploadLongitude(String(coords.longitude))
+        break
+      }
     }
   }
 
   const handleUploadSubmit = async () => {
-    if (!uploadFile) return
+    if (uploadFiles.length === 0) return
     await onUploadMedia({
       locationId,
       projectId,
-      file: uploadFile,
+      file: uploadFiles[0],
+      files: uploadFiles,
       notes: uploadNotes.trim() || undefined,
       latitude: uploadLatitude.trim() ? Number(uploadLatitude) : undefined,
       longitude: uploadLongitude.trim() ? Number(uploadLongitude) : undefined,
     })
     setUploadModalOpen(false)
-    setUploadFile(null)
+    setUploadFiles([])
     setUploadNotes('')
     setUploadLatitude('')
     setUploadLongitude('')
@@ -159,13 +174,13 @@ export function LocationScoutingTab({
         ) : null}
       </div>
 
-      {/* Gallery Grid */}
+      {/* Gallery Grid (5×2 Paginated + Auto-Cycle Cards) */}
       {isLoading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, idx) => (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {Array.from({ length: 5 }).map((_, idx) => (
             <div
               key={idx}
-              className="aspect-[16/10] animate-pulse rounded-xl bg-[color:var(--app-surface-recessed)]"
+              className="aspect-[3/4] animate-pulse rounded-xl bg-[color:var(--app-surface-recessed)]"
             />
           ))}
         </div>
@@ -190,95 +205,115 @@ export function LocationScoutingTab({
           ) : null}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filteredItems.map((item) => {
+        <GroupedMediaGrid
+          items={filteredItems}
+          getItemKey={(item) => item.id}
+          pageSize={10}
+          resetKey={filter}
+          renderCard={(item, indexOnPage) => {
             const isCover = coverMediaId === item.id
             const isImage = item.mediaKind === 'image'
+            const images: MediaLightboxImage[] = isImage
+              ? item.images && item.images.length > 0
+                ? item.images.map((img, idx) => ({
+                    id: img.id || `${item.id}-${idx}`,
+                    url: img.url,
+                    caption: img.caption ?? img.originalName ?? null,
+                  }))
+                : item.url
+                  ? [{ id: `${item.id}-0`, url: item.url, caption: item.originalName }]
+                  : []
+              : []
+
+            const entry: MediaLightboxEntry = {
+              id: item.id,
+              title: item.originalName,
+              subtitle: item.uploadedByName ?? 'Crew',
+              badges: [
+                ...(isCover ? ['Cover'] : []),
+                ...(item.latitude != null && item.longitude != null ? ['GPS Tagged'] : []),
+              ],
+              notes: item.notes,
+              timestamp: formatDate(item.uploadTime),
+              images,
+            }
 
             return (
-              <div
-                key={item.id}
-                className="group flex flex-col overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)]"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewerItem(item)
-                    setViewerScale(1)
-                  }}
-                  className="relative aspect-[16/10] w-full overflow-hidden bg-[color:var(--app-surface)] text-left"
-                >
-                  {isImage ? (
-                    <img
-                      src={item.url}
-                      alt={item.originalName}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-[color:var(--app-muted)]">
+              <GroupedMediaCard
+                images={images}
+                cardIndex={indexOnPage}
+                lightboxOpen={Boolean(lightboxState)}
+                title={item.originalName}
+                subtitle={item.uploadedByName ?? 'Crew'}
+                metaLine={formatDate(item.uploadTime)}
+                onRetryExpiredUrl={handleRetryExpiredUrl}
+                customMediaSlot={
+                  !isImage ? (
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[color:var(--app-surface)] text-[color:var(--app-muted)]">
                       <Video className="h-7 w-7 text-[color:var(--app-accent)]" />
                       <span className="text-xs font-medium">Recce Video</span>
                     </div>
-                  )}
-
-                  {isCover ? (
-                    <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-md bg-[color:var(--app-accent)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--app-accent-fg)]">
-                      <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
-                      Cover
-                    </span>
-                  ) : null}
-
-                  {item.latitude != null && item.longitude != null ? (
-                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)]/90 px-1.5 py-0.5 font-mono text-[10px] text-[color:var(--app-text)] backdrop-blur-sm">
-                      <MapPin className="h-2.5 w-2.5 text-[color:var(--app-accent)]" />
-                      GPS
-                    </span>
-                  ) : null}
-                </button>
-
-                <div className="flex items-center justify-between gap-2 p-3">
-                  <div className="min-w-0">
-                    <p
-                      title={item.originalName}
-                      className="truncate text-[12.5px] font-medium text-[color:var(--app-text)]"
-                    >
-                      {item.originalName}
-                    </p>
-                    <p className="mt-0.5 truncate text-[11px] text-[color:var(--app-muted)]">
-                      {item.uploadedByName ?? 'Crew'} · {formatDate(item.uploadTime)}
-                    </p>
-                  </div>
-
-                  {canManage ? (
-                    <div className="flex shrink-0 items-center gap-1">
+                  ) : undefined
+                }
+                onOpenAtIndex={(activeImageIndex) => {
+                  if (!isImage) {
+                    setVideoViewerItem(item)
+                    return
+                  }
+                  setLightboxState({ entry, imageIndex: activeImageIndex })
+                }}
+                topLeftSlot={
+                  <>
+                    {isCover ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[color:var(--app-accent)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--app-accent-fg)]">
+                        <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
+                        Cover
+                      </span>
+                    ) : null}
+                    {item.latitude != null && item.longitude != null ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-black/65 px-1.5 py-0.5 font-mono text-[10px] text-white backdrop-blur-sm">
+                        <MapPin className="h-2.5 w-2.5 text-[#FF8C38]" />
+                        GPS
+                      </span>
+                    ) : null}
+                  </>
+                }
+                topRightSlot={
+                  canManage ? (
+                    <>
                       {isImage && !isCover ? (
                         <button
                           type="button"
                           disabled={isSettingCover}
-                          onClick={() => void onSetCoverPhoto(item.id)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void onSetCoverPhoto(item.id)
+                          }}
                           title="Set as Play-Card cover photo"
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-[color:var(--app-border)] px-2 text-[11px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
+                          className="inline-flex h-7 items-center gap-1 rounded-md bg-black/65 px-2 text-[10.5px] font-medium text-neutral-100 backdrop-blur-sm transition-colors hover:bg-black/85"
                         >
-                          <Sparkles className="h-3 w-3 text-[color:var(--app-accent)]" />
+                          <Sparkles className="h-3 w-3 text-[#FF8C38]" />
                           <span>Cover</span>
                         </button>
                       ) : null}
                       <button
                         type="button"
-                        onClick={() => setDeleteTarget(item)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setDeleteTarget(item)
+                        }}
                         aria-label={`Delete ${item.originalName}`}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-[color:var(--app-muted)] transition-colors hover:border-red-500/30 hover:bg-[color:var(--app-danger-soft)] hover:text-red-500"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-black/65 text-neutral-200 backdrop-blur-sm transition-colors hover:bg-red-500 hover:text-white"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
+                    </>
+                  ) : null
+                }
+              />
             )
-          })}
-        </div>
+          }}
+        />
       )}
 
       {/* Upload Recce Media Modal */}
@@ -287,7 +322,7 @@ export function LocationScoutingTab({
         onClose={() => !isUploading && setUploadModalOpen(false)}
         kicker="SCOUTING GALLERY"
         title="Upload Recce Media"
-        subtitle="Photos or walkthrough clips (EXIF GPS is detected automatically)."
+        subtitle="Group up to 5 angle photos into one scouting card, or upload a walkthrough video."
         isSubmitting={isUploading}
         footer={
           <>
@@ -301,21 +336,31 @@ export function LocationScoutingTab({
             </button>
             <button
               type="button"
-              disabled={!uploadFile || isUploading}
+              disabled={uploadFiles.length === 0 || isUploading}
               onClick={() => void handleUploadSubmit()}
               className={FORM_BTN_PRIMARY}
             >
               {isUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              <span>{isUploading ? 'Uploading...' : 'Upload Media'}</span>
+              <span>
+                {isUploading
+                  ? 'Uploading...'
+                  : uploadFiles.length > 1
+                    ? `Upload ${uploadFiles.length} Angles`
+                    : 'Upload Media'}
+              </span>
             </button>
           </>
         }
       >
         <div className="space-y-4">
-          <FormField label="Media File" required>
+          <FormField label="Scouting Photos or Clip" required>
             <FileUploadDropzone
-              file={uploadFile}
-              onChange={(file) => void handleSelectFile(file)}
+              file={uploadFiles[0] ?? null}
+              files={uploadFiles}
+              multiple
+              maxFiles={5}
+              onFilesChange={(files) => void handleSelectFiles(files)}
+              onChange={(file) => void handleSelectFiles(file ? [file] : [])}
               accept="image/png,image/jpeg,image/webp,image/heic,video/mp4,video/webm"
               allowedMimeTypes={[
                 'image/jpeg',
@@ -327,7 +372,7 @@ export function LocationScoutingTab({
                 'video/webm',
               ]}
               maxSizeMb={25}
-              helperText="PNG, JPG, WEBP, MP4, or WEBM up to 25 MB"
+              helperText="Group up to 5 photos (PNG, JPG, WEBP, HEIC) or 1 video (MP4/WEBM) up to 25 MB"
               disabled={isUploading}
             />
           </FormField>
@@ -370,98 +415,60 @@ export function LocationScoutingTab({
         </div>
       </AppModal>
 
-      {/* Media Lightbox Modal */}
+      {/* Synced Image Lightbox */}
+      <MediaLightbox
+        entry={lightboxState?.entry ?? null}
+        activeImageIndex={lightboxState?.imageIndex ?? 0}
+        onChangeImageIndex={(nextIndex) =>
+          setLightboxState((prev) => (prev ? { ...prev, imageIndex: nextIndex } : null))
+        }
+        onClose={() => setLightboxState(null)}
+        onRetryExpiredUrl={handleRetryExpiredUrl}
+      />
+
+      {/* Video Player Modal */}
       <AppModal
-        open={Boolean(viewerItem)}
-        onClose={() => setViewerItem(null)}
-        kicker="RECCE VIEWER"
-        title={viewerItem?.originalName ?? 'Media Preview'}
+        open={Boolean(videoViewerItem)}
+        onClose={() => setVideoViewerItem(null)}
+        kicker="RECCE VIDEO"
+        title={videoViewerItem?.originalName ?? 'Recce Video'}
         subtitle={
-          viewerItem
-            ? `${viewerItem.uploadedByName ?? 'Crew'} · ${formatDate(viewerItem.uploadTime)}${viewerItem.notes ? ` · ${viewerItem.notes}` : ''}`
+          videoViewerItem
+            ? `${videoViewerItem.uploadedByName ?? 'Crew'} · ${formatDate(videoViewerItem.uploadTime)}${videoViewerItem.notes ? ` · ${videoViewerItem.notes}` : ''}`
             : undefined
         }
-        maxWidthClassName="max-w-5xl"
+        maxWidthClassName="max-w-4xl"
         footer={
-          viewerItem ? (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                {viewerItem.mediaKind === 'image' ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setViewerScale((s) => Math.max(1, Number((s - 0.5).toFixed(2))))}
-                      className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-xs')}
-                    >
-                      <ZoomOut className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="w-12 text-center text-xs tabular-nums text-[color:var(--app-muted)]">
-                      {Math.round(viewerScale * 100)}%
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setViewerScale((s) => Math.min(3, Number((s + 0.5).toFixed(2))))}
-                      className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-xs')}
-                    >
-                      <ZoomIn className="h-3.5 w-3.5" />
-                    </button>
-                  </>
-                ) : null}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {canManage && viewerItem.mediaKind === 'image' && coverMediaId !== viewerItem.id ? (
-                  <button
-                    type="button"
-                    disabled={isSettingCover}
-                    onClick={() => {
-                      void onSetCoverPhoto(viewerItem.id)
-                      setViewerItem(null)
-                    }}
-                    className={cn(FORM_BTN_PRIMARY, 'h-8 px-3 text-xs')}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Set as Cover Photo</span>
-                  </button>
-                ) : null}
+          videoViewerItem ? (
+            <div className="flex w-full flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => downloadMedia(videoViewerItem)}
+                className={cn(FORM_BTN_SECONDARY, 'h-8 px-3 text-xs')}
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download</span>
+              </button>
+              {canManage ? (
                 <button
                   type="button"
-                  onClick={() => downloadMedia(viewerItem)}
-                  className={cn(FORM_BTN_SECONDARY, 'h-8 px-3 text-xs')}
+                  onClick={() => {
+                    setDeleteTarget(videoViewerItem)
+                    setVideoViewerItem(null)
+                  }}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-500/30 px-2.5 text-xs font-medium text-red-500 hover:bg-[color:var(--app-danger-soft)]"
                 >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Download</span>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete</span>
                 </button>
-                {canManage ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeleteTarget(viewerItem)
-                      setViewerItem(null)
-                    }}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-500/30 px-2.5 text-xs font-medium text-red-500 hover:bg-[color:var(--app-danger-soft)]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete</span>
-                  </button>
-                ) : null}
-              </div>
+              ) : null}
             </div>
           ) : undefined
         }
       >
-        {viewerItem ? (
+        {videoViewerItem ? (
           <div className="flex max-h-[60dvh] items-center justify-center overflow-auto rounded-lg bg-[color:var(--app-bg)] p-2">
-            {viewerItem.mediaKind === 'image' ? (
-              <img
-                src={viewerItem.url}
-                alt={viewerItem.originalName}
-                style={{ transform: `scale(${viewerScale})` }}
-                className="max-h-[56dvh] w-auto object-contain transition-transform duration-150"
-              />
-            ) : (
-              <video src={viewerItem.url} controls className="max-h-[56dvh] w-full rounded-lg" />
-            )}
+            <video src={videoViewerItem.url} controls className="max-h-[56dvh] w-full rounded-lg" />
           </div>
         ) : null}
       </AppModal>

@@ -43,14 +43,20 @@ function toQueryString(projectId: string, filters?: LocationListFilters) {
 
 function buildUploadFormData(
   input: Record<string, string | number | boolean | null | undefined>,
-  file: File,
+  fileOrFiles: File | File[],
 ) {
   const formData = new FormData()
   Object.entries(input).forEach(([key, value]) => {
     if (value === undefined || value === null || value === '') return
     formData.append(key, String(value))
   })
-  formData.append('file', file)
+  if (Array.isArray(fileOrFiles)) {
+    for (const file of fileOrFiles.slice(0, 5)) {
+      formData.append('files', file)
+    }
+  } else {
+    formData.append('file', fileOrFiles)
+  }
   return formData
 }
 
@@ -121,9 +127,23 @@ function normalizeLocationRecord(record: LocationRecord): LocationRecord {
 }
 
 function normalizeMediaRecord(record: LocationMediaRecord): LocationMediaRecord {
+  const resolvedPrimary = toAbsoluteApiUrl(record.url) ?? record.url
+  const normalizedImages =
+    record.images && record.images.length > 0
+      ? record.images.map((img, idx) => ({
+          ...img,
+          id: img.id || `${record.id}-${idx}`,
+          url: toAbsoluteApiUrl(img.url) ?? img.url,
+          sortOrder: typeof img.sortOrder === 'number' ? img.sortOrder : idx,
+        }))
+      : resolvedPrimary
+        ? [{ id: `${record.id}-0`, url: resolvedPrimary, sortOrder: 0, originalName: record.originalName }]
+        : []
+
   return {
     ...record,
-    url: toAbsoluteApiUrl(record.url) ?? record.url,
+    url: resolvedPrimary,
+    images: normalizedImages,
   }
 }
 
@@ -197,8 +217,8 @@ export const locationsService = {
     }
   },
 
-  async uploadMedia(locationId: string, input: { projectId: string; notes?: string; latitude?: number; longitude?: number; uploadTime?: string }, file: File): Promise<LocationMediaRecord> {
-    const formData = buildUploadFormData(input, file)
+  async uploadMedia(locationId: string, input: { projectId: string; notes?: string; latitude?: number; longitude?: number; uploadTime?: string }, fileOrFiles: File | File[]): Promise<LocationMediaRecord> {
+    const formData = buildUploadFormData(input, fileOrFiles)
     const response = await apiFetch(`/locations/${encodeURIComponent(locationId)}/media?projectId=${encodeURIComponent(input.projectId)}`, {
       method: 'POST',
       body: formData,

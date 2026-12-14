@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../config/supabaseClient'
+import { deleteCacheKey, getCacheString, setCacheString } from '../services/cache.service'
 
 /**
  * Uploaded receipts, photos and invoices live in one private Supabase Storage bucket, not on the
@@ -9,6 +10,13 @@ import { adminClient } from '../config/supabaseClient'
  */
 const BUCKET = 'prodsync-private-files'
 const LINK_SECONDS = 60 * 60
+// Strictly shorter than LINK_SECONDS (60m) so cached URLs stay identical across navigations
+// (enabling browser HTTP/memory cache) without ever returning an expired signature.
+const SIGNED_URL_CACHE_TTL_SECONDS = 40 * 60
+
+function signedUrlCacheKey(bucket: string, storagePath: string) {
+  return `signed-url:${bucket}:${storagePath}`
+}
 
 export type FileUrls = Map<string, string>
 
@@ -85,29 +93,79 @@ export async function storeFile(projectId: string, folder: string, file: { buffe
 }
 
 /** Best effort: a file that cannot be removed should not fail the request that no longer needs it. */
-export async function removeFile(storagePath: string | null | undefined) {
+export async function removeFile(storagePath: string | null | undefined, bucket: string = BUCKET) {
   if (!storagePath) return
   try {
-    await adminClient.storage.from(BUCKET).remove([storagePath])
+    await Promise.all([
+      adminClient.storage.from(bucket).remove([storagePath]),
+      invalidateSignedFileUrls([storagePath], bucket),
+    ])
   } catch (error) {
     console.warn('[files] remove failed', { storagePath, error: error instanceof Error ? error.message : error })
   }
 }
 
-/** Signed links for many paths at once. A path with no file behind it (for example an old local upload) gets none. */
+export async function invalidateSignedFileUrls(
+  storagePaths: Array<string | null | undefined>,
+  bucket: string = BUCKET,
+) {
+  const paths = [...new Set(storagePaths.filter((value): value is string => Boolean(value)))]
+  if (paths.length === 0) return
+  await Promise.all(
+    paths.map(storagePath => deleteCacheKey(signedUrlCacheKey(bucket, storagePath)).catch(() => undefined)),
+  )
+}
+
+/**
+ * Signed links for many paths at once, backed by Redis/in-memory cache (40m TTL < 60m expiry)
+ * so department switches return identical signed URLs and hit browser cache with zero flash.
+ */
 export async function signedFileUrls(storagePaths: Array<string | null | undefined>, bucket: string = BUCKET): Promise<FileUrls> {
   const urls: FileUrls = new Map()
   const paths = [...new Set(storagePaths.filter((value): value is string => Boolean(value)))]
   if (paths.length === 0) return urls
 
-  const { data, error } = await adminClient.storage.from(bucket).createSignedUrls(paths, LINK_SECONDS)
+  const cacheHits = await Promise.all(
+    paths.map(async storagePath => {
+      try {
+        const cached = await getCacheString(signedUrlCacheKey(bucket, storagePath))
+        return { storagePath, cached }
+      } catch {
+        return { storagePath, cached: null }
+      }
+    }),
+  )
+
+  const missingPaths: string[] = []
+  for (const entry of cacheHits) {
+    if (entry.cached) {
+      urls.set(entry.storagePath, entry.cached)
+    } else {
+      missingPaths.push(entry.storagePath)
+    }
+  }
+
+  if (missingPaths.length === 0) {
+    return urls
+  }
+
+  const { data, error } = await adminClient.storage.from(bucket).createSignedUrls(missingPaths, LINK_SECONDS)
   if (error) {
     console.warn('[files] signing failed', { error: error.message })
     return urls
   }
 
+  const cacheWrites: Array<Promise<void>> = []
   for (const item of data ?? []) {
-    if (item.path && item.signedUrl && !item.error) urls.set(item.path, item.signedUrl)
+    if (item.path && item.signedUrl && !item.error) {
+      urls.set(item.path, item.signedUrl)
+      cacheWrites.push(
+        setCacheString(signedUrlCacheKey(bucket, item.path), item.signedUrl, SIGNED_URL_CACHE_TTL_SECONDS).catch(
+          () => undefined,
+        ),
+      )
+    }
   }
+  await Promise.all(cacheWrites)
   return urls
 }

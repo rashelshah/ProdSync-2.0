@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Camera,
   Check,
   Gem,
   History,
-  Image as ImageIcon,
   Loader2,
   Lock,
   Plus,
@@ -20,7 +20,9 @@ import {
   CANVAS_TH,
   CANVAS_THEAD_ROW,
 } from '@/components/shared/DepartmentCanvas'
-import { ImageLightboxModal, type LightboxItem } from '@/components/shared/ImageLightboxModal'
+import { GroupedMediaCard } from '@/components/media/GroupedMediaCard'
+import { GroupedMediaGrid } from '@/components/media/GroupedMediaGrid'
+import { MediaLightbox, type MediaLightboxEntry, type MediaLightboxImage } from '@/components/media/MediaLightbox'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import type {
@@ -144,6 +146,20 @@ function EmptyCanvasState({
   )
 }
 
+function resolveContinuityImages(log: WardrobeContinuityLog): MediaLightboxImage[] {
+  if (log.images && log.images.length > 0) {
+    return log.images.map((img, idx) => ({
+      id: img.id || `${log.id}-${idx}`,
+      url: img.url,
+      caption: img.caption ?? null,
+    }))
+  }
+  if (log.imageUrl) {
+    return [{ id: `${log.id}-0`, url: log.imageUrl, caption: null }]
+  }
+  return []
+}
+
 export function WardrobeContinuityTab({
   logs,
   inventory,
@@ -151,9 +167,7 @@ export function WardrobeContinuityTab({
   characterFilter,
   onSceneFilterChange,
   onCharacterFilterChange,
-  canManage,
   canDeleteLogs,
-  onOpenUploadModal,
   onDeleteLog,
 }: {
   logs: WardrobeContinuityLog[]
@@ -167,8 +181,16 @@ export function WardrobeContinuityTab({
   onOpenUploadModal: () => void
   onDeleteLog: (log: WardrobeContinuityLog) => void
 }) {
+  const queryClient = useQueryClient()
   const [searchQuery, setSearchQuery] = useState('')
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
+  const [lightboxState, setLightboxState] = useState<{
+    entry: MediaLightboxEntry
+    imageIndex: number
+  } | null>(null)
+
+  const handleRetryExpiredUrl = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['wardrobe-continuity'] })
+  }, [queryClient])
 
   const costumeByCharacter = useMemo(() => {
     const map = new Map<string, string>()
@@ -192,77 +214,48 @@ export function WardrobeContinuityTab({
     )
   }, [logs, searchQuery])
 
-  const lightboxItems: LightboxItem[] = useMemo(
-    () =>
-      filteredLogs.map((log) => {
-        const matchedCostume = costumeByCharacter.get(log.characterName.toLowerCase())
-        return {
-          id: log.id,
-          imageUrl: log.imageUrl,
-          title: log.characterName,
-          subtitle: log.actorName ?? undefined,
-          badges: [
-            `Scene ${log.sceneNumber}`,
-            ...(matchedCostume ? [matchedCostume] : []),
-          ],
-          notes: log.notes,
-          timestamp: `${formatDate(log.createdAt)} · ${formatTime(log.createdAt)}`,
-        }
-      }),
-    [costumeByCharacter, filteredLogs],
-  )
+  const filterResetKey = `${searchQuery}|${sceneFilter}|${characterFilter}`
 
   return (
     <div className="space-y-4">
-      <ImageLightboxModal
-        items={lightboxItems}
-        activeIndex={lightboxIndex}
-        onClose={() => setLightboxIndex(null)}
-        onChangeIndex={setLightboxIndex}
+      <MediaLightbox
+        entry={lightboxState?.entry ?? null}
+        activeImageIndex={lightboxState?.imageIndex ?? 0}
+        onChangeImageIndex={(nextIndex) =>
+          setLightboxState((prev) => (prev ? { ...prev, imageIndex: nextIndex } : null))
+        }
+        onClose={() => setLightboxState(null)}
+        onRetryExpiredUrl={handleRetryExpiredUrl}
       />
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <ToolbarSearch
-            value={searchQuery}
-            onChange={setSearchQuery}
-            placeholder="Search notes, actor, scene..."
-          />
-          <input
-            type="text"
-            value={sceneFilter}
-            onChange={(e) => onSceneFilterChange(e.target.value)}
-            placeholder="Filter by scene"
-            className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500 sm:w-40"
-          />
-          <input
-            type="text"
-            value={characterFilter}
-            onChange={(e) => onCharacterFilterChange(e.target.value)}
-            placeholder="Filter by character"
-            className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500 sm:w-44"
-          />
-        </div>
-
-        {canManage ? (
-          <button
-            type="button"
-            onClick={onOpenUploadModal}
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-orange-400"
-          >
-            <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-            Upload Continuity
-          </button>
-        ) : null}
+      {/* Filter Bar — Single primary Upload Continuity CTA lives in PageHeader */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <ToolbarSearch
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search notes, actor, scene..."
+        />
+        <input
+          type="text"
+          value={sceneFilter}
+          onChange={(e) => onSceneFilterChange(e.target.value)}
+          placeholder="Filter by scene"
+          className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500 sm:w-40"
+        />
+        <input
+          type="text"
+          value={characterFilter}
+          onChange={(e) => onCharacterFilterChange(e.target.value)}
+          placeholder="Filter by character"
+          className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-neutral-100 dark:placeholder:text-neutral-500 sm:w-44"
+        />
       </div>
 
       {logs.length === 0 ? (
         <EmptyCanvasState
           icon={Camera}
           title="No continuity logs yet"
-          description="Upload scene stills to keep wardrobe, hair, and makeup continuity synced across shoot days."
-          actionLabel={canManage ? 'Upload Continuity' : undefined}
-          onAction={canManage ? onOpenUploadModal : undefined}
+          description="Use Upload Continuity in the header to attach scene stills and keep wardrobe, hair, and makeup synced across shoot days."
         />
       ) : filteredLogs.length === 0 ? (
         <div className="py-12 text-center">
@@ -282,71 +275,63 @@ export function WardrobeContinuityTab({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filteredLogs.map((log, index) => {
+        <GroupedMediaGrid
+          items={filteredLogs}
+          getItemKey={(log) => log.id}
+          pageSize={10}
+          resetKey={filterResetKey}
+          renderCard={(log, indexOnPage) => {
             const matchedCostume = costumeByCharacter.get(log.characterName.toLowerCase())
+            const images = resolveContinuityImages(log)
+            const entry: MediaLightboxEntry = {
+              id: log.id,
+              title: log.characterName,
+              subtitle: log.actorName ?? undefined,
+              badges: [
+                `Scene ${log.sceneNumber}`,
+                ...(matchedCostume ? [matchedCostume] : []),
+              ],
+              notes: log.notes,
+              timestamp: `${formatDate(log.createdAt)} · ${formatTime(log.createdAt)}`,
+              images,
+            }
             return (
-              <div
-                key={log.id}
-                className="group relative overflow-hidden rounded-xl border border-zinc-200/80 bg-zinc-100 dark:border-white/[0.08] dark:bg-zinc-900"
-              >
-                <button
-                  type="button"
-                  onClick={() => setLightboxIndex(index)}
-                  className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-                >
-                  <div className="relative aspect-[4/5] w-full overflow-hidden bg-zinc-200 dark:bg-zinc-950">
-                    {log.imageUrl ? (
-                      <img
-                        src={log.imageUrl}
-                        alt={`${log.characterName} continuity reference`}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                    ) : (
-                      <div className="flex h-full items-center justify-center text-zinc-400 dark:text-neutral-600">
-                        <ImageIcon className="h-10 w-10" strokeWidth={1.5} aria-hidden="true" />
-                      </div>
-                    )}
-
-                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-2.5">
-                      <span className="rounded-md bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
-                        Scene {log.sceneNumber}
-                      </span>
-                    </div>
-
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-3.5 text-white transition-opacity duration-200 sm:opacity-90 sm:group-hover:opacity-100">
-                      <p className="truncate text-[13.5px] font-semibold text-white">
-                        {log.characterName}
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-neutral-300">
-                        {matchedCostume ? (
-                          <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10.5px] text-white">
-                            {matchedCostume}
-                          </span>
-                        ) : null}
-                        {log.actorName ? <span className="truncate">{log.actorName}</span> : null}
-                      </div>
-                      <p className="mt-1.5 text-[11px] tabular-nums text-neutral-400">
-                        {formatDate(log.createdAt)} · {formatTime(log.createdAt)}
-                      </p>
-                    </div>
-                  </div>
-                </button>
-
-                {canDeleteLogs ? (
-                  <button
-                    type="button"
-                    onClick={() => onDeleteLog(log)}
-                    aria-label={`Remove continuity log for ${log.characterName}`}
-                    className="absolute right-2.5 top-2.5 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md bg-black/65 text-neutral-200 backdrop-blur-sm transition-colors hover:bg-red-500 hover:text-white"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                  </button>
-                ) : null}
-              </div>
+              <GroupedMediaCard
+                images={images}
+                cardIndex={indexOnPage}
+                lightboxOpen={Boolean(lightboxState)}
+                title={log.characterName}
+                subtitle={log.actorName}
+                badges={matchedCostume ? [matchedCostume] : undefined}
+                metaLine={`${formatDate(log.createdAt)} · ${formatTime(log.createdAt)}`}
+                onRetryExpiredUrl={handleRetryExpiredUrl}
+                onOpenAtIndex={(activeImageIndex) =>
+                  setLightboxState({ entry, imageIndex: activeImageIndex })
+                }
+                topLeftSlot={
+                  <span className="rounded-md bg-black/70 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-sm">
+                    Scene {log.sceneNumber}
+                  </span>
+                }
+                topRightSlot={
+                  canDeleteLogs ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onDeleteLog(log)
+                      }}
+                      aria-label={`Remove continuity log for ${log.characterName}`}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-black/65 text-neutral-200 backdrop-blur-sm transition-colors hover:bg-red-500 hover:text-white"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  ) : null
+                }
+              />
             )
-          })}
-        </div>
+          }}
+        />
       )}
     </div>
   )

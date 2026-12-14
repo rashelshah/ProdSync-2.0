@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { BrowserRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MotionConfig } from 'motion/react'
 import { Toaster } from 'react-hot-toast'
 import { AppRouter } from './app/router'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -71,21 +72,23 @@ function App() {
   }, [initializeAuth])
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <ProjectProvider>
-          <AppToaster />
-          <BrowserRouter>
-            <LiquidTransitionProvider>
-              <RouteTransitionIndicator />
-              <ErrorBoundary>
-                <AppRouter />
-              </ErrorBoundary>
-            </LiquidTransitionProvider>
-          </BrowserRouter>
-        </ProjectProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
+    <MotionConfig reducedMotion="user">
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <ProjectProvider>
+            <AppToaster />
+            <BrowserRouter>
+              <LiquidTransitionProvider>
+                <RouteTransitionIndicator />
+                <ErrorBoundary>
+                  <AppRouter />
+                </ErrorBoundary>
+              </LiquidTransitionProvider>
+            </BrowserRouter>
+          </ProjectProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </MotionConfig>
   )
 }
 
