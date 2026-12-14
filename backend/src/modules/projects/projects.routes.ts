@@ -4,7 +4,9 @@ import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
-import { emitProjectEvent, revokeProjectRealtime } from '../../realtime/socket'
+import { inviteRateLimiter } from '../../middleware/rateLimit.middleware'
+import { requireIdempotency } from '../../middleware/idempotency.middleware'
+import { emitDepartmentEvent, emitProjectEvent, revokeProjectRealtime } from '../../realtime/socket'
 import { BUDGET_ALLOCATION_DEPARTMENTS, listBudgetAllocations, saveBudgetAllocations } from '../../services/budgetAllocation.service'
 import { listBudgetHistory, recordBudgetHistory } from '../../services/budgetHistory.service'
 import { canManageProjectWorkflow, listProjectPhaseHistory, recordProjectPhaseChange } from '../../services/projectPhase.service'
@@ -13,6 +15,7 @@ import { getProjectAccess } from '../../services/project-access.service'
 import { getProjectProgressSnapshot } from '../../services/reportService'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
+import { calculateTaxBreakdown, roundMoney, subtractMoney, sumMoney } from '../../utils/money'
 import { buildDefaultCrewTemplatePayload, buildDefaultExpenseTemplatePayload, PLANNING_TEMPLATE_SEED_VERSION } from './expenseTemplate.registry'
 import { getRoleDefinition, hasModule, requireBudgetAccess, requireModule, resolveProjectRole, roleSeesBudget } from '../../utils/projectRoles'
 
@@ -71,6 +74,8 @@ const updateProjectSchema = createProjectSchema.extend({
   activeCrew: z.coerce.number().int().min(0).max(100_000).optional(),
   reason: z.string().trim().max(500).optional(),
   budgetReason: z.string().trim().max(500).optional(),
+  autoApproveThreshold: z.coerce.number().min(0).max(10_000_000).optional(),
+  approvalSlaHours: z.coerce.number().int().min(1).max(720).optional(),
 })
 
 const updateProjectPhaseSchema = z.object({
@@ -243,6 +248,8 @@ interface ProjectRow {
   director_name?: string | null
   language?: string | null
   description?: string | null
+  auto_approve_threshold?: number | string | null
+  approval_sla_hours?: number | string | null
 }
 
 interface ProjectCrewRow {
@@ -305,6 +312,8 @@ type ProjectPayload = {
   endDate: string
   enabledDepartments: z.infer<typeof departmentSchema>[]
   otRulesLabel: string
+  autoApproveThreshold: number
+  approvalSlaHours: number
 }
 
 /** For roles that must not see money: the project without its budget, spend, or the progress derived from them. */
@@ -316,17 +325,48 @@ function formatProjectRole(role?: string | null) {
   return getRoleDefinition(role)?.title ?? 'Crew Member'
 }
 
+function isMissingSchemaObjectError(error: unknown) {
+  if (!error || typeof error !== 'object') return false
+  const err = error as { code?: unknown; message?: unknown }
+  const code = typeof err.code === 'string' ? err.code : ''
+  const msg = typeof err.message === 'string' ? err.message.toLowerCase() : ''
+  return code === '42703' || code === '42P01' || code === 'PGRST204' || code === 'PGRST205' || msg.includes('column') || msg.includes('schema cache') || msg.includes('does not exist')
+}
+
+function shiftIsoDate(isoDate: string, daysDelta: number) {
+  const parts = isoDate.split('-').map(Number)
+  if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) {
+    return isoDate
+  }
+  const utcMs = Date.UTC(parts[0], parts[1] - 1, parts[2]) + daysDelta * 86_400_000
+  return new Date(utcMs).toISOString().slice(0, 10)
+}
+
+async function fetchProjectRowsWithOptionalColumns(projectIds: string[]) {
+  const extended = await adminClient
+    .from('projects')
+    .select('id, name, owner_id, status, location, budget, currency_code, start_date, end_date, project_phase, project_type, production_house, client_name, director_name, language, description, auto_approve_threshold, approval_sla_hours')
+    .in('id', projectIds)
+    .eq('is_archived', false)
+
+  if (!extended.error || !isMissingSchemaObjectError(extended.error)) {
+    return extended
+  }
+
+  return adminClient
+    .from('projects')
+    .select('id, name, owner_id, status, location, budget, currency_code, start_date, end_date, project_phase, project_type, production_house, client_name, director_name, language, description')
+    .in('id', projectIds)
+    .eq('is_archived', false)
+}
+
 async function buildProjectPayloads(projectIds: string[]) {
   if (projectIds.length === 0) {
     return new Map<string, ProjectPayload>()
   }
 
   const [{ data: projectRows, error: projectError }, { data: departmentRows, error: departmentError }, { data: settingsRows, error: settingsError }, { data: crewRows, error: crewError }, { data: burnRows, error: burnError }] = await Promise.all([
-    adminClient
-      .from('projects')
-      .select('id, name, owner_id, status, location, budget, currency_code, start_date, end_date, project_phase, project_type, production_house, client_name, director_name, language, description')
-      .in('id', projectIds)
-      .eq('is_archived', false),
+    fetchProjectRowsWithOptionalColumns(projectIds),
     adminClient
       .from('project_departments')
       .select('project_id, department, enabled')
@@ -433,6 +473,8 @@ async function buildProjectPayloads(projectIds: string[]) {
       endDate: row.end_date ?? '',
       enabledDepartments: enabledDepartmentsByProject.get(row.id) ?? [],
       otRulesLabel: settingsByProject.get(row.id)?.ot_rules_label ?? '',
+      autoApproveThreshold: Number(row.auto_approve_threshold ?? 0),
+      approvalSlaHours: Number(row.approval_sla_hours ?? 12),
     })
   }
 
@@ -589,20 +631,45 @@ projectsRouter.get(
 
 projectsRouter.get(
   '/preview/:codeOrToken',
+  inviteRateLimiter,
   authMiddleware,
   asyncHandler(async (req, res) => {
     const codeOrToken = req.params.codeOrToken ?? ''
 
-    const { data: projectRow, error } = await adminClient
+    const extendedPreview = await adminClient
       .from('projects')
-      .select('id, name, location, status, project_phase, owner_id, start_date, end_date')
+      .select('id, name, location, status, project_phase, owner_id, start_date, end_date, invite_enabled, invite_code_enabled, invite_code_expires_at')
       .eq('is_archived', false)
       .eq('invite_enabled', true)
       .or(`project_code.eq.${codeOrToken.toUpperCase()},invite_token.eq.${codeOrToken.toLowerCase()}`)
       .maybeSingle()
 
+    const { data: projectRow, error } = (extendedPreview.error && isMissingSchemaObjectError(extendedPreview.error))
+      ? await adminClient
+        .from('projects')
+        .select('id, name, location, status, project_phase, owner_id, start_date, end_date, invite_enabled')
+        .eq('is_archived', false)
+        .eq('invite_enabled', true)
+        .or(`project_code.eq.${codeOrToken.toUpperCase()},invite_token.eq.${codeOrToken.toLowerCase()}`)
+        .maybeSingle()
+      : extendedPreview
+
     if (error || !projectRow) {
       throw new HttpError(404, 'Invalid or expired project code / link')
+    }
+
+    const rowInvite = projectRow as {
+      invite_code_enabled?: boolean | null
+      invite_code_expires_at?: string | null
+    }
+    if (rowInvite.invite_code_enabled === false) {
+      throw new HttpError(403, 'Invites are currently paused for this project.')
+    }
+    if (
+      rowInvite.invite_code_expires_at &&
+      new Date(rowInvite.invite_code_expires_at).getTime() <= Date.now()
+    ) {
+      throw new HttpError(410, 'This invite code has expired. Ask the producer to regenerate it.')
     }
 
     const [{ data: departmentRows }, { data: crewCountRows }, { data: ownerRow }] = await Promise.all([
@@ -637,6 +704,7 @@ projectsRouter.get(
 
 projectsRouter.post(
   '/join',
+  inviteRateLimiter,
   authMiddleware,
   asyncHandler(async (req, res) => {
     const payload = joinProjectSchema.parse(req.body)
@@ -646,16 +714,41 @@ projectsRouter.post(
       throw new HttpError(401, 'Authenticated user context is missing.')
     }
 
-    const { data: projectRow, error } = await adminClient
+    const extendedJoin = await adminClient
       .from('projects')
-      .select('id')
+      .select('id, invite_code_enabled, invite_code_expires_at')
       .eq('is_archived', false)
       .eq('invite_enabled', true)
       .or(`project_code.eq.${payload.codeOrToken.toUpperCase()},invite_token.eq.${payload.codeOrToken.toLowerCase()}`)
       .maybeSingle()
 
+    const { data: projectRow, error } = (extendedJoin.error && isMissingSchemaObjectError(extendedJoin.error))
+      ? await adminClient
+        .from('projects')
+        .select('id')
+        .eq('is_archived', false)
+        .eq('invite_enabled', true)
+        .or(`project_code.eq.${payload.codeOrToken.toUpperCase()},invite_token.eq.${payload.codeOrToken.toLowerCase()}`)
+        .maybeSingle()
+      : extendedJoin
+
     if (error || !projectRow) {
       throw new HttpError(404, 'Invalid or expired project code / link')
+    }
+
+    const joinMeta = projectRow as {
+      id: string
+      invite_code_enabled?: boolean | null
+      invite_code_expires_at?: string | null
+    }
+    if (joinMeta.invite_code_enabled === false) {
+      throw new HttpError(403, 'Invites are currently paused for this project.')
+    }
+    if (
+      joinMeta.invite_code_expires_at &&
+      new Date(joinMeta.invite_code_expires_at).getTime() <= Date.now()
+    ) {
+      throw new HttpError(410, 'This invite code has expired. Ask the producer for a fresh code.')
     }
 
     const projectId = projectRow.id
@@ -704,11 +797,19 @@ projectsRouter.get(
       throw new HttpError(403, 'Access denied.')
     }
 
-    const { data: projectRow, error } = await adminClient
+    const extendedInviteRead = await adminClient
       .from('projects')
-      .select('id, name, invite_token, project_code, invite_enabled')
+      .select('id, name, invite_token, project_code, invite_enabled, invite_code_enabled, invite_code_expires_at, invite_code_rotated_at')
       .eq('id', projectId)
       .maybeSingle()
+
+    const { data: projectRow, error } = (extendedInviteRead.error && isMissingSchemaObjectError(extendedInviteRead.error))
+      ? await adminClient
+        .from('projects')
+        .select('id, name, invite_token, project_code, invite_enabled')
+        .eq('id', projectId)
+        .maybeSingle()
+      : extendedInviteRead
 
     if (error || !projectRow) {
       throw new HttpError(404, 'Project not found.')
@@ -744,12 +845,153 @@ projectsRouter.get(
       }
     }
 
+    const inviteMeta = projectRow as {
+      invite_enabled: boolean
+      invite_code_enabled?: boolean | null
+      invite_code_expires_at?: string | null
+      invite_code_rotated_at?: string | null
+    }
     const baseUrl = process.env.FRONTEND_URL ?? 'https://app.prodsync.com'
     res.json({
       inviteToken: invite_token,
       projectCode: project_code,
-      inviteEnabled: (projectRow as { invite_enabled: boolean }).invite_enabled,
+      inviteEnabled: Boolean(inviteMeta.invite_enabled && inviteMeta.invite_code_enabled !== false),
+      inviteExpiresAt: inviteMeta.invite_code_expires_at ?? null,
+      inviteRotatedAt: inviteMeta.invite_code_rotated_at ?? null,
       inviteLink: `${baseUrl}/join/${invite_token}`,
+    })
+  }),
+)
+
+projectsRouter.post(
+  '/:projectId/invite-code/regenerate',
+  authMiddleware,
+  projectAccessMiddleware,
+  asyncHandler(async (req, res) => {
+    const projectId = String(req.params.projectId ?? '')
+    const isEpOrOwner =
+      req.projectAccess?.isOwner ||
+      req.projectAccess?.membershipRole === 'EP' ||
+      req.projectAccess?.projectRole === 'executive_producer'
+    if (!isEpOrOwner) {
+      throw new HttpError(403, 'Only Project Owners and Executive Producers can regenerate invite codes.')
+    }
+
+    let nextCode = generateProjectCode()
+    for (let attempts = 0; attempts < 5; attempts++) {
+      const { data: existing } = await adminClient.from('projects').select('id').eq('project_code', nextCode).maybeSingle()
+      if (!existing) break
+      nextCode = generateProjectCode()
+    }
+    const nextToken = crypto.randomUUID()
+    const now = new Date().toISOString()
+
+    const extendedRegen = await adminClient
+      .from('projects')
+      .update({
+        project_code: nextCode,
+        invite_token: nextToken,
+        invite_code_rotated_at: now,
+      })
+      .eq('id', projectId)
+      .select('project_code, invite_token, invite_enabled, invite_code_enabled, invite_code_expires_at, invite_code_rotated_at')
+      .single()
+
+    const { data, error } = (extendedRegen.error && isMissingSchemaObjectError(extendedRegen.error))
+      ? await adminClient
+        .from('projects')
+        .update({
+          project_code: nextCode,
+          invite_token: nextToken,
+        })
+        .eq('id', projectId)
+        .select('project_code, invite_token, invite_enabled')
+        .single()
+      : extendedRegen
+
+    if (error || !data) throw error ?? new HttpError(404, 'Project not found.')
+    const row = data as {
+      project_code: string
+      invite_token: string
+      invite_enabled: boolean
+      invite_code_enabled?: boolean | null
+      invite_code_expires_at?: string | null
+      invite_code_rotated_at?: string | null
+    }
+    const baseUrl = process.env.FRONTEND_URL ?? 'https://app.prodsync.com'
+    res.json({
+      projectCode: row.project_code,
+      inviteToken: row.invite_token,
+      inviteEnabled: Boolean(row.invite_enabled && row.invite_code_enabled !== false),
+      inviteExpiresAt: row.invite_code_expires_at ?? null,
+      inviteRotatedAt: row.invite_code_rotated_at ?? now,
+      inviteLink: `${baseUrl}/join/${row.invite_token}`,
+    })
+  }),
+)
+
+projectsRouter.patch(
+  '/:projectId/invite-code/settings',
+  authMiddleware,
+  projectAccessMiddleware,
+  asyncHandler(async (req, res) => {
+    const projectId = String(req.params.projectId ?? '')
+    const isEpOrOwner =
+      req.projectAccess?.isOwner ||
+      req.projectAccess?.membershipRole === 'EP' ||
+      req.projectAccess?.projectRole === 'executive_producer'
+    if (!isEpOrOwner) {
+      throw new HttpError(403, 'Only Project Owners and Executive Producers can configure invite settings.')
+    }
+
+    const bodySchema = z.object({
+      inviteEnabled: z.boolean().optional(),
+      expiresAt: z.string().nullable().optional(),
+    })
+    const payload = bodySchema.parse(req.body)
+
+    const updates: Record<string, unknown> = {}
+    if (typeof payload.inviteEnabled === 'boolean') {
+      updates.invite_enabled = payload.inviteEnabled
+      updates.invite_code_enabled = payload.inviteEnabled
+    }
+    if (payload.expiresAt !== undefined) {
+      updates.invite_code_expires_at = payload.expiresAt ? new Date(payload.expiresAt).toISOString() : null
+    }
+
+    const extendedInviteSettings = await adminClient
+      .from('projects')
+      .update(updates)
+      .eq('id', projectId)
+      .select('project_code, invite_token, invite_enabled, invite_code_enabled, invite_code_expires_at, invite_code_rotated_at')
+      .single()
+
+    const { data, error } = (extendedInviteSettings.error && isMissingSchemaObjectError(extendedInviteSettings.error))
+      ? await adminClient
+        .from('projects')
+        .update(typeof payload.inviteEnabled === 'boolean' ? { invite_enabled: payload.inviteEnabled } : {})
+        .eq('id', projectId)
+        .select('project_code, invite_token, invite_enabled')
+        .single()
+      : extendedInviteSettings
+
+    if (error || !data) throw error ?? new HttpError(404, 'Project not found.')
+    const row = data as {
+      project_code: string
+      invite_token: string
+      invite_enabled: boolean
+      invite_code_enabled?: boolean | null
+      invite_code_expires_at?: string | null
+      invite_code_rotated_at?: string | null
+    }
+    const baseUrl = process.env.FRONTEND_URL ?? 'https://app.prodsync.com'
+    res.json({
+      projectCode: row.project_code,
+      inviteToken: row.invite_token,
+      inviteEnabled: Boolean(row.invite_enabled && row.invite_code_enabled !== false),
+      inviteExpiresAt: row.invite_code_expires_at ?? null,
+      inviteRotatedAt: row.invite_code_rotated_at ?? null,
+      inviteLink: `${baseUrl}/join/${row.invite_token}`,
     })
   }),
 )
@@ -1525,27 +1767,45 @@ projectsRouter.put(
       enabled: enabledDepartments.has(department as z.infer<typeof departmentSchema>),
     }))
 
-    const [{ error: projectError }, { error: settingsError }, { error: departmentError }] = await Promise.all([
-      adminClient
+    const projectUpdateBase = {
+      name: payload.name,
+      location: payload.location?.trim() || null,
+      status: frontendProjectStatusToDb[payload.status],
+      project_phase: payload.projectPhase,
+      project_type: payload.projectType?.trim() || null,
+      production_house: payload.productionHouse?.trim() || null,
+      client_name: payload.client?.trim() || null,
+      director_name: payload.director?.trim() || null,
+      language: payload.language?.trim() || null,
+      description: payload.description?.trim() || null,
+      // A role that cannot see the budget sends 0 for it: never let that overwrite the real figure.
+      ...(roleSeesBudget(access.projectRole) ? { budget: payload.budgetUSD } : {}),
+      currency_code: payload.currency,
+      start_date: payload.startDate || null,
+      end_date: payload.endDate || null,
+    }
+
+    const projectUpdateExtended = {
+      ...projectUpdateBase,
+      ...(payload.autoApproveThreshold !== undefined && roleSeesBudget(access.projectRole)
+        ? { auto_approve_threshold: roundMoney(payload.autoApproveThreshold) }
+        : {}),
+      ...(payload.approvalSlaHours !== undefined ? { approval_sla_hours: payload.approvalSlaHours } : {}),
+    }
+
+    const updateProjectWithGuardrails = async () => {
+      const attempt = await adminClient
         .from('projects')
-        .update({
-          name: payload.name,
-          location: payload.location?.trim() || null,
-          status: frontendProjectStatusToDb[payload.status],
-          project_phase: payload.projectPhase,
-          project_type: payload.projectType?.trim() || null,
-          production_house: payload.productionHouse?.trim() || null,
-          client_name: payload.client?.trim() || null,
-          director_name: payload.director?.trim() || null,
-          language: payload.language?.trim() || null,
-          description: payload.description?.trim() || null,
-          // A role that cannot see the budget sends 0 for it: never let that overwrite the real figure.
-          ...(roleSeesBudget(access.projectRole) ? { budget: payload.budgetUSD } : {}),
-          currency_code: payload.currency,
-          start_date: payload.startDate || null,
-          end_date: payload.endDate || null,
-        })
-        .eq('id', projectId),
+        .update(projectUpdateExtended)
+        .eq('id', projectId)
+      if (!attempt.error || !isMissingSchemaObjectError(attempt.error)) {
+        return attempt
+      }
+      return adminClient.from('projects').update(projectUpdateBase).eq('id', projectId)
+    }
+
+    const [{ error: projectError }, { error: settingsError }, { error: departmentError }] = await Promise.all([
+      updateProjectWithGuardrails(),
       adminClient
         .from('project_settings')
         .upsert({
@@ -1927,6 +2187,725 @@ projectsRouter.get(
   projectAccessMiddleware,
   asyncHandler(async (req, res) => {
     res.json({ access: req.projectAccess })
+  }),
+)
+
+projectsRouter.get(
+  '/:projectId/asset-wrap-check',
+  authMiddleware,
+  projectAccessMiddleware,
+  asyncHandler(async (req, res) => {
+    const projectId = String(req.params.projectId ?? '')
+
+    const [cameraLogsRes, cameraRequestsRes, artAssetsRes, wardrobeAccRes] = await Promise.all([
+      adminClient
+        .from('asset_logs')
+        .select('id, asset_id, event_type, metadata, created_at')
+        .eq('project_id', projectId)
+        .in('event_type', ['camera_checkin', 'camera_checkout'])
+        .order('created_at', { ascending: false })
+        .limit(250),
+      adminClient
+        .from('approvals')
+        .select('id, request_title, status, approvable_table, metadata')
+        .eq('project_id', projectId)
+        .eq('status', 'pending')
+        .limit(100),
+      adminClient
+        .from('assets')
+        .select('id, name, category, owner_vendor, status, metadata')
+        .eq('project_id', projectId)
+        .eq('department', 'art')
+        .limit(250),
+      adminClient
+        .from('accessory_inventory')
+        .select('id, item_name, category, assigned_character, status')
+        .eq('project_id', projectId)
+        .in('status', ['on_set', 'in_use', 'missing'])
+        .limit(200),
+    ])
+
+    const seenAssets = new Set<string>()
+    const checkedInCameraItems: Array<{ id: string; name: string; status: string; detail: string }> = []
+    if (!cameraLogsRes.error) {
+      for (const row of (cameraLogsRes.data ?? []) as Array<{ id: string; asset_id: string | null; event_type: string; metadata: Record<string, unknown> | null }>) {
+        const assetKey = String(row.asset_id ?? row.id)
+        if (seenAssets.has(assetKey)) continue
+        seenAssets.add(assetKey)
+        const meta = row.metadata ?? {}
+        const status = typeof meta.status === 'string'
+          ? meta.status
+          : (row.event_type === 'camera_checkout' ? 'checked_out' : 'checked_in')
+        if (status === 'checked_in') {
+          checkedInCameraItems.push({
+            id: assetKey,
+            name: typeof meta.assetName === 'string' && meta.assetName ? meta.assetName : 'Camera Gear',
+            status: 'checked_in',
+            detail: 'Active equipment check-in not yet wrapped/checked out',
+          })
+        }
+      }
+    }
+
+    if (!cameraRequestsRes.error) {
+      for (const row of (cameraRequestsRes.data ?? []) as Array<{ id: string; request_title: string | null; status: string; approvable_table: string | null; metadata: Record<string, unknown> | null }>) {
+        const meta = row.metadata ?? {}
+        if (row.approvable_table === 'camera_requests' || meta.cameraModuleType === 'camera_request') {
+          checkedInCameraItems.push({
+            id: row.id,
+            name: row.request_title ?? 'Pending Camera Request',
+            status: row.status,
+            detail: 'Pending equipment request',
+          })
+        }
+      }
+    }
+
+    const artProps: Array<{ id: string; name: string; status: string; detail: string }> = []
+    if (!artAssetsRes.error) {
+      for (const row of (artAssetsRes.data ?? []) as Array<{ id: string; name: string; owner_vendor: string | null; status: string | null; metadata: Record<string, unknown> | null }>) {
+        const meta = row.metadata ?? {}
+        if (meta.artModuleType !== 'art_prop') continue
+        const sourcing = String(meta.sourcingType ?? '').toLowerCase()
+        const lifecycle = String(meta.lifecycleStatus ?? row.status ?? '').toLowerCase()
+        if ((sourcing === 'rented' || sourcing === 'rental' || !sourcing) && lifecycle !== 'returned') {
+          artProps.push({
+            id: row.id,
+            name: row.name,
+            status: lifecycle || 'on_set',
+            detail: row.owner_vendor ? `Vendor: ${row.owner_vendor}` : 'Unreturned rented prop',
+          })
+        }
+      }
+    }
+
+    const wardrobeAccessories: Array<{ id: string; name: string; status: string; detail: string }> = []
+    if (!wardrobeAccRes.error) {
+      for (const row of (wardrobeAccRes.data ?? []) as Array<{ id: string; item_name: string; category: string; assigned_character: string | null; status: string }>) {
+        wardrobeAccessories.push({
+          id: row.id,
+          name: row.item_name,
+          status: row.status,
+          detail: row.assigned_character ? `${row.category} · ${row.assigned_character}` : row.category,
+        })
+      }
+    }
+
+    const totalUnresolved = checkedInCameraItems.length + artProps.length + wardrobeAccessories.length
+    res.json({
+      canWrapCleanly: totalUnresolved === 0,
+      totalUnresolved,
+      cameraItems: checkedInCameraItems,
+      artProps,
+      wardrobeAccessories,
+    })
+  }),
+)
+
+const scheduleShiftSchema = z.object({
+  daysDelta: z.coerce.number().int().min(-365).max(365).refine(v => v !== 0, 'Shift days cannot be 0.'),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')),
+  dryRun: z.boolean().default(true),
+})
+
+projectsRouter.post(
+  '/:projectId/schedule-shift',
+  authMiddleware,
+  projectAccessMiddleware,
+  asyncHandler(async (req, res) => {
+    const projectId = String(req.params.projectId ?? '')
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const access = await getProjectAccess(projectId, userId)
+    const canShiftSchedule =
+      canManageProjectWorkflow({
+        membershipRole: access.membershipRole,
+        projectRole: access.projectRole,
+        isOwner: access.isOwner,
+      }) ||
+      access.projectRole === 'production_manager' ||
+      access.projectRole === 'first_ad'
+
+    if (!canShiftSchedule) {
+      throw new HttpError(403, 'Only producers, production managers, or 1st ADs can shift project shoot dates.')
+    }
+
+    const payload = scheduleShiftSchema.parse(req.body)
+    const fromDate = payload.fromDate?.trim() || null
+
+    const queryCallSheets = async () => {
+      const attempt = await adminClient
+        .from('call_sheets')
+        .select('id, shoot_date, location, location_id')
+        .eq('project_id', projectId)
+        .is('deleted_at', null)
+        .order('shoot_date', { ascending: true })
+      if (!attempt.error || !isMissingSchemaObjectError(attempt.error)) return attempt
+      return adminClient
+        .from('call_sheets')
+        .select('id, shoot_date, location, location_id')
+        .eq('project_id', projectId)
+        .order('shoot_date', { ascending: true })
+    }
+
+    const queryHotelAllocations = async () => {
+      const attempt = await adminClient
+        .from('hotel_allocations')
+        .select('id, person_name, hotel_name, check_in_date, check_out_date, booking_status')
+        .eq('project_id', projectId)
+        .neq('booking_status', 'cancelled')
+        .is('deleted_at', null)
+        .order('check_in_date', { ascending: true })
+      if (!attempt.error || !isMissingSchemaObjectError(attempt.error)) return attempt
+      return adminClient
+        .from('hotel_allocations')
+        .select('id, person_name, hotel_name, check_in_date, check_out_date, booking_status')
+        .eq('project_id', projectId)
+        .neq('booking_status', 'cancelled')
+        .order('check_in_date', { ascending: true })
+    }
+
+    const queryPermissions = async () => {
+      const attempt = await adminClient
+        .from('location_permissions')
+        .select('id, location_id, permission_type, custom_label, status, expiry_date')
+        .eq('project_id', projectId)
+        .is('deleted_at', null)
+      if (!attempt.error || !isMissingSchemaObjectError(attempt.error)) return attempt
+      return adminClient
+        .from('location_permissions')
+        .select('id, location_id, permission_type, custom_label, status, expiry_date')
+        .eq('project_id', projectId)
+    }
+
+    const [callSheetsRes, hotelRes, foodRes, permsRes] = await Promise.all([
+      queryCallSheets(),
+      queryHotelAllocations(),
+      adminClient
+        .from('food_beverage_forecasts')
+        .select('id, forecast_date, department, meal_count')
+        .eq('project_id', projectId)
+        .order('forecast_date', { ascending: payload.daysDelta < 0 }),
+      queryPermissions(),
+    ])
+
+    const callSheets = ((callSheetsRes.data ?? []) as Array<{ id: string; shoot_date: string; location: string | null; location_id: string | null }>)
+      .filter(row => row.shoot_date && (!fromDate || row.shoot_date >= fromDate))
+      .map(row => ({
+        ...row,
+        oldDate: row.shoot_date,
+        newDate: shiftIsoDate(row.shoot_date, payload.daysDelta),
+      }))
+
+    const hotelAllocations = ((hotelRes.data ?? []) as Array<{ id: string; person_name: string; hotel_name: string; check_in_date: string; check_out_date: string }>)
+      .filter(row => row.check_out_date && (!fromDate || row.check_out_date >= fromDate))
+      .map(row => {
+        const shiftCheckIn = !fromDate || row.check_in_date >= fromDate
+        const nextCheckIn = shiftCheckIn ? shiftIsoDate(row.check_in_date, payload.daysDelta) : row.check_in_date
+        const rawCheckOut = shiftIsoDate(row.check_out_date, payload.daysDelta)
+        const nextCheckOut = rawCheckOut < nextCheckIn ? nextCheckIn : rawCheckOut
+        return {
+          ...row,
+          oldCheckIn: row.check_in_date,
+          oldCheckOut: row.check_out_date,
+          newCheckIn: nextCheckIn,
+          newCheckOut: nextCheckOut,
+        }
+      })
+
+    const foodForecasts = ((foodRes.data ?? []) as Array<{ id: string; forecast_date: string; department: string; meal_count: number }>)
+      .filter(row => row.forecast_date && (!fromDate || row.forecast_date >= fromDate))
+      .map(row => ({
+        ...row,
+        oldDate: row.forecast_date,
+        newDate: shiftIsoDate(row.forecast_date, payload.daysDelta),
+      }))
+
+    const permissions = (permsRes.data ?? []) as Array<{
+      id: string
+      location_id: string | null
+      permission_type: string
+      custom_label: string | null
+      status: string
+      expiry_date: string | null
+    }>
+
+    const permissionCollisions: Array<{
+      callSheetId: string
+      locationName: string
+      permissionLabel: string
+      oldDate: string
+      newDate: string
+      expiryDate: string | null
+      status: string
+    }> = []
+
+    for (const sheet of callSheets) {
+      if (!sheet.location_id) continue
+      const matchingPerms = permissions.filter(perm => perm.location_id === sheet.location_id)
+      for (const perm of matchingPerms) {
+        const expiredBeforeNewDate = Boolean(perm.expiry_date && perm.expiry_date < sheet.newDate)
+        if (expiredBeforeNewDate || perm.status === 'expired' || perm.status === 'rejected') {
+          permissionCollisions.push({
+            callSheetId: sheet.id,
+            locationName: sheet.location ?? 'Shoot Location',
+            permissionLabel: perm.custom_label || perm.permission_type,
+            oldDate: sheet.oldDate,
+            newDate: sheet.newDate,
+            expiryDate: perm.expiry_date,
+            status: perm.status,
+          })
+        }
+      }
+    }
+
+    if (payload.dryRun) {
+      return res.json({
+        dryRun: true,
+        daysDelta: payload.daysDelta,
+        fromDate,
+        counts: {
+          callSheets: callSheets.length,
+          hotelAllocations: hotelAllocations.length,
+          foodForecasts: foodForecasts.length,
+        },
+        samples: {
+          callSheets: callSheets.slice(0, 8).map(c => ({ id: c.id, label: c.location ?? 'Shoot Day', from: c.oldDate, to: c.newDate })),
+          hotelAllocations: hotelAllocations.slice(0, 8).map(h => ({ id: h.id, label: `${h.person_name} (${h.hotel_name})`, from: `${h.oldCheckIn} → ${h.oldCheckOut}`, to: `${h.newCheckIn} → ${h.newCheckOut}` })),
+          foodForecasts: foodForecasts.slice(0, 8).map(f => ({ id: f.id, label: `${f.department} (${f.meal_count} meals)`, from: f.oldDate, to: f.newDate })),
+        },
+        permissionCollisions,
+      })
+    }
+
+    const updatedCallSheets: Array<{ id: string; shoot_date: string }> = []
+    const updatedHotels: Array<{ id: string; check_in_date: string; check_out_date: string }> = []
+    const updatedFood: Array<{ id: string; forecast_date: string }> = []
+
+    try {
+      for (const sheet of callSheets) {
+        const { error } = await adminClient.from('call_sheets').update({ shoot_date: sheet.newDate }).eq('id', sheet.id).eq('project_id', projectId)
+        if (error) throw error
+        updatedCallSheets.push({ id: sheet.id, shoot_date: sheet.oldDate })
+      }
+      for (const stay of hotelAllocations) {
+        const { error } = await adminClient
+          .from('hotel_allocations')
+          .update({ check_in_date: stay.newCheckIn, check_out_date: stay.newCheckOut })
+          .eq('id', stay.id)
+          .eq('project_id', projectId)
+        if (error) throw error
+        updatedHotels.push({ id: stay.id, check_in_date: stay.oldCheckIn, check_out_date: stay.oldCheckOut })
+      }
+      for (const forecast of foodForecasts) {
+        const { error } = await adminClient
+          .from('food_beverage_forecasts')
+          .update({ forecast_date: forecast.newDate })
+          .eq('id', forecast.id)
+          .eq('project_id', projectId)
+        if (error) throw error
+        updatedFood.push({ id: forecast.id, forecast_date: forecast.oldDate })
+      }
+    } catch (err) {
+      // Best-effort rollback of already mutated records so dates remain coherent across departments.
+      await Promise.allSettled([
+        ...updatedCallSheets.map(item => adminClient.from('call_sheets').update({ shoot_date: item.shoot_date }).eq('id', item.id)),
+        ...updatedHotels.map(item => adminClient.from('hotel_allocations').update({ check_in_date: item.check_in_date, check_out_date: item.check_out_date }).eq('id', item.id)),
+        ...updatedFood.map(item => adminClient.from('food_beverage_forecasts').update({ forecast_date: item.forecast_date }).eq('id', item.id)),
+      ])
+      throw err
+    }
+
+    await adminClient.from('activity_logs').insert({
+      project_id: projectId,
+      actor_id: userId,
+      action: 'schedule_shifted',
+      entity: 'call_sheets',
+      entity_label: `Shifted ${payload.daysDelta > 0 ? `+${payload.daysDelta}` : payload.daysDelta} days`,
+      details: {
+        daysDelta: payload.daysDelta,
+        fromDate,
+        callSheets: updatedCallSheets.length,
+        hotelAllocations: updatedHotels.length,
+        foodForecasts: updatedFood.length,
+        collisionCount: permissionCollisions.length,
+      },
+    }).then(() => undefined, () => undefined)
+
+    emitProjectEvent('project_updated', { projectId, data: { type: 'schedule_shifted' } })
+    emitDepartmentEvent(projectId, 'actors', 'call_sheets_shifted', { projectId, daysDelta: payload.daysDelta })
+    emitDepartmentEvent(projectId, 'accommodation', 'allocations_shifted', { projectId, daysDelta: payload.daysDelta })
+    emitDepartmentEvent(projectId, 'food-beverages', 'forecasts_shifted', { projectId, daysDelta: payload.daysDelta })
+    emitDepartmentEvent(projectId, 'crew', 'geofence_updated', { projectId })
+
+    res.json({
+      dryRun: false,
+      daysDelta: payload.daysDelta,
+      fromDate,
+      applied: {
+        callSheets: updatedCallSheets.length,
+        hotelAllocations: updatedHotels.length,
+        foodForecasts: updatedFood.length,
+      },
+      permissionCollisions,
+    })
+  }),
+)
+
+const createVendorSchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  category: z.string().trim().min(2).max(64).default('general'),
+  phone: z.string().trim().max(32).optional().or(z.literal('')),
+  gstin: z.string().trim().max(32).optional().or(z.literal('')),
+  bankUpiRef: z.string().trim().max(128).optional().or(z.literal('')),
+  defaultRate: z.coerce.number().min(0).max(1_000_000_000).default(0),
+})
+
+projectsRouter.get(
+  '/:projectId/vendors',
+  authMiddleware,
+  projectAccessMiddleware,
+  requireBudgetAccess,
+  asyncHandler(async (req, res) => {
+    const projectId = String(req.params.projectId ?? '')
+    const { data, error } = await adminClient
+      .from('project_vendors')
+      .select('id, project_id, name, category, phone, gstin, bank_upi_ref, default_rate, created_at')
+      .eq('project_id', projectId)
+      .is('deleted_at', null)
+      .order('name', { ascending: true })
+
+    if (error) {
+      if (isMissingSchemaObjectError(error)) {
+        return res.json({ vendors: [], schemaPending: true })
+      }
+      throw error
+    }
+
+    const vendors = ((data ?? []) as Array<{
+      id: string
+      project_id: string
+      name: string
+      category: string
+      phone: string | null
+      gstin: string | null
+      bank_upi_ref: string | null
+      default_rate: number | string | null
+      created_at: string
+    }>).map(row => ({
+      id: row.id,
+      projectId: row.project_id,
+      name: row.name,
+      category: row.category,
+      phone: row.phone,
+      gstin: row.gstin,
+      bankUpiRef: row.bank_upi_ref,
+      defaultRate: roundMoney(Number(row.default_rate ?? 0)),
+      createdAt: row.created_at,
+    }))
+
+    res.json({ vendors })
+  }),
+)
+
+projectsRouter.post(
+  '/:projectId/vendors',
+  authMiddleware,
+  projectAccessMiddleware,
+  requireBudgetAccess,
+  requireIdempotency('projects:vendors:create'),
+  asyncHandler(async (req, res) => {
+    const projectId = String(req.params.projectId ?? '')
+    const payload = createVendorSchema.parse(req.body)
+
+    const { data, error } = await adminClient
+      .from('project_vendors')
+      .insert({
+        project_id: projectId,
+        name: payload.name,
+        category: payload.category,
+        phone: payload.phone?.trim() || null,
+        gstin: payload.gstin?.trim() || null,
+        bank_upi_ref: payload.bankUpiRef?.trim() || null,
+        default_rate: roundMoney(payload.defaultRate),
+      })
+      .select('id, project_id, name, category, phone, gstin, bank_upi_ref, default_rate, created_at')
+      .single()
+
+    if (error) {
+      if (isMissingSchemaObjectError(error)) {
+        throw new HttpError(503, 'Vendor ledger migration (034) has not been applied yet.')
+      }
+      throw error
+    }
+
+    res.status(201).json({
+      vendor: {
+        id: data.id,
+        projectId: data.project_id,
+        name: data.name,
+        category: data.category,
+        phone: data.phone,
+        gstin: data.gstin,
+        bankUpiRef: data.bank_upi_ref,
+        defaultRate: roundMoney(Number(data.default_rate ?? 0)),
+        createdAt: data.created_at,
+      },
+    })
+  }),
+)
+
+const createSettlementSchema = z.object({
+  vendorId: z.string().uuid().optional().nullable(),
+  vendorName: z.string().trim().min(2).max(160),
+  department: z.string().trim().min(2).max(64).default('production'),
+  sourceType: z.string().trim().max(48).optional(),
+  sourceId: z.string().uuid().optional().nullable(),
+  committedAmount: z.coerce.number().min(0).max(1_000_000_000).default(0),
+  approvedAmount: z.coerce.number().min(0).max(1_000_000_000).default(0),
+  advancePaid: z.coerce.number().min(0).max(1_000_000_000).default(0),
+  balanceSettled: z.coerce.number().min(0).max(1_000_000_000).default(0),
+  gstRate: z.coerce.number().min(0).max(100).optional(),
+  tdsRate: z.coerce.number().min(0).max(100).optional(),
+  gstAmount: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  tdsAmount: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  paymentStatus: z.enum(['committed', 'approved', 'advance_paid', 'settled']).default('committed'),
+  paymentMode: z.enum(['UPI', 'BANK', 'CASH', 'CHEQUE', 'CARD']).optional().nullable(),
+  utrReference: z.string().trim().max(128).optional().nullable(),
+  isRefundableDeposit: z.boolean().default(false),
+})
+
+const updateSettlementSchema = z.object({
+  paymentStatus: z.enum(['committed', 'approved', 'advance_paid', 'settled']).optional(),
+  advancePaid: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  balanceSettled: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  paymentMode: z.enum(['UPI', 'BANK', 'CASH', 'CHEQUE', 'CARD']).optional().nullable(),
+  utrReference: z.string().trim().max(128).optional().nullable(),
+  depositRefunded: z.boolean().optional(),
+})
+
+type VendorSettlementRow = {
+  id: string
+  project_id: string
+  vendor_id: string | null
+  vendor_name: string | null
+  department: string
+  source_type: string | null
+  source_id: string | null
+  committed_amount: number | string | null
+  approved_amount: number | string | null
+  advance_paid: number | string | null
+  balance_settled: number | string | null
+  gst_amount: number | string | null
+  tds_amount: number | string | null
+  payment_status: 'committed' | 'approved' | 'advance_paid' | 'settled'
+  payment_mode: string | null
+  utr_reference: string | null
+  is_refundable_deposit: boolean
+  deposit_refunded_at: string | null
+  settled_by: string | null
+  settled_at: string | null
+  created_at: string
+}
+
+function mapSettlementRow(row: VendorSettlementRow) {
+  const committedAmount = roundMoney(Number(row.committed_amount ?? 0))
+  const approvedAmount = roundMoney(Number(row.approved_amount ?? 0))
+  const advancePaid = roundMoney(Number(row.advance_paid ?? 0))
+  const balanceSettled = roundMoney(Number(row.balance_settled ?? 0))
+  const gstAmount = roundMoney(Number(row.gst_amount ?? 0))
+  const tdsAmount = roundMoney(Number(row.tds_amount ?? 0))
+  const baseObligation = approvedAmount > 0 ? approvedAmount : committedAmount
+  const netPayable = Math.max(0, subtractMoney(baseObligation + gstAmount, tdsAmount))
+  const totalPaid = roundMoney(advancePaid + balanceSettled)
+  const outstandingBalance = Math.max(0, subtractMoney(netPayable, totalPaid))
+
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    vendorId: row.vendor_id,
+    vendorName: row.vendor_name ?? 'Vendor',
+    department: row.department,
+    sourceType: row.source_type,
+    sourceId: row.source_id,
+    committedAmount,
+    approvedAmount,
+    advancePaid,
+    balanceSettled,
+    gstAmount,
+    tdsAmount,
+    netPayable,
+    outstandingBalance,
+    paymentStatus: row.payment_status,
+    paymentMode: row.payment_mode,
+    utrReference: row.utr_reference,
+    isRefundableDeposit: Boolean(row.is_refundable_deposit),
+    depositRefundedAt: row.deposit_refunded_at,
+    settledBy: row.settled_by,
+    settledAt: row.settled_at,
+    createdAt: row.created_at,
+  }
+}
+
+projectsRouter.get(
+  '/:projectId/settlements',
+  authMiddleware,
+  projectAccessMiddleware,
+  requireBudgetAccess,
+  asyncHandler(async (req, res) => {
+    const projectId = String(req.params.projectId ?? '')
+    const { data, error } = await adminClient
+      .from('vendor_settlements')
+      .select('id, project_id, vendor_id, vendor_name, department, source_type, source_id, committed_amount, approved_amount, advance_paid, balance_settled, gst_amount, tds_amount, payment_status, payment_mode, utr_reference, is_refundable_deposit, deposit_refunded_at, settled_by, settled_at, created_at')
+      .eq('project_id', projectId)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+
+    if (error) {
+      if (isMissingSchemaObjectError(error)) {
+        return res.json({
+          settlements: [],
+          summary: {
+            committedTotal: 0,
+            approvedTotal: 0,
+            advancePaidTotal: 0,
+            balanceSettledTotal: 0,
+            gstTotal: 0,
+            tdsTotal: 0,
+            outstandingLiability: 0,
+            refundableDepositsHeld: 0,
+          },
+          schemaPending: true,
+        })
+      }
+      throw error
+    }
+
+    const settlements = ((data ?? []) as VendorSettlementRow[]).map(mapSettlementRow)
+    const refundableDepositsHeld = sumMoney(
+      settlements
+        .filter(item => item.isRefundableDeposit && !item.depositRefundedAt)
+        .map(item => roundMoney(item.advancePaid + item.balanceSettled)),
+    )
+
+    res.json({
+      settlements,
+      summary: {
+        committedTotal: sumMoney(settlements.map(item => item.committedAmount)),
+        approvedTotal: sumMoney(settlements.map(item => item.approvedAmount)),
+        advancePaidTotal: sumMoney(settlements.map(item => item.advancePaid)),
+        balanceSettledTotal: sumMoney(settlements.map(item => item.balanceSettled)),
+        gstTotal: sumMoney(settlements.map(item => item.gstAmount)),
+        tdsTotal: sumMoney(settlements.map(item => item.tdsAmount)),
+        outstandingLiability: sumMoney(settlements.map(item => item.outstandingBalance)),
+        refundableDepositsHeld,
+      },
+    })
+  }),
+)
+
+projectsRouter.post(
+  '/:projectId/settlements',
+  authMiddleware,
+  projectAccessMiddleware,
+  requireBudgetAccess,
+  requireIdempotency('projects:settlements:create'),
+  asyncHandler(async (req, res) => {
+    const projectId = String(req.params.projectId ?? '')
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const payload = createSettlementSchema.parse(req.body)
+    const baseAmount = roundMoney(payload.approvedAmount > 0 ? payload.approvedAmount : payload.committedAmount)
+    const taxBreakdown = calculateTaxBreakdown(baseAmount, payload.gstRate ?? 0, payload.tdsRate ?? 0)
+    const gstAmount = payload.gstAmount !== undefined ? roundMoney(payload.gstAmount) : taxBreakdown.gstAmount
+    const tdsAmount = payload.tdsAmount !== undefined ? roundMoney(payload.tdsAmount) : taxBreakdown.tdsAmount
+    const isSettled = payload.paymentStatus === 'settled'
+
+    const { data, error } = await adminClient
+      .from('vendor_settlements')
+      .insert({
+        project_id: projectId,
+        vendor_id: payload.vendorId ?? null,
+        vendor_name: payload.vendorName,
+        department: payload.department,
+        source_type: payload.sourceType ?? null,
+        source_id: payload.sourceId ?? null,
+        committed_amount: roundMoney(payload.committedAmount),
+        approved_amount: roundMoney(payload.approvedAmount),
+        advance_paid: roundMoney(payload.advancePaid),
+        balance_settled: roundMoney(payload.balanceSettled),
+        gst_amount: gstAmount,
+        tds_amount: tdsAmount,
+        payment_status: payload.paymentStatus,
+        payment_mode: payload.paymentMode ?? null,
+        utr_reference: payload.utrReference?.trim() || null,
+        is_refundable_deposit: payload.isRefundableDeposit,
+        settled_by: isSettled ? userId : null,
+        settled_at: isSettled ? new Date().toISOString() : null,
+      })
+      .select('id, project_id, vendor_id, vendor_name, department, source_type, source_id, committed_amount, approved_amount, advance_paid, balance_settled, gst_amount, tds_amount, payment_status, payment_mode, utr_reference, is_refundable_deposit, deposit_refunded_at, settled_by, settled_at, created_at')
+      .single()
+
+    if (error) {
+      if (isMissingSchemaObjectError(error)) {
+        throw new HttpError(503, 'Vendor settlement migration (034) has not been applied yet.')
+      }
+      throw error
+    }
+
+    emitProjectEvent('project_updated', { projectId, data: { type: 'vendor_settlement_recorded' } })
+    res.status(201).json({ settlement: mapSettlementRow(data as VendorSettlementRow) })
+  }),
+)
+
+projectsRouter.patch(
+  '/:projectId/settlements/:settlementId',
+  authMiddleware,
+  projectAccessMiddleware,
+  requireBudgetAccess,
+  requireIdempotency('projects:settlements:update'),
+  asyncHandler(async (req, res) => {
+    const projectId = String(req.params.projectId ?? '')
+    const settlementId = String(req.params.settlementId ?? '')
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const payload = updateSettlementSchema.parse(req.body)
+    const updates: Record<string, unknown> = {}
+    if (payload.paymentStatus !== undefined) {
+      updates.payment_status = payload.paymentStatus
+      if (payload.paymentStatus === 'settled') {
+        updates.settled_by = userId
+        updates.settled_at = new Date().toISOString()
+      }
+    }
+    if (payload.advancePaid !== undefined) updates.advance_paid = roundMoney(payload.advancePaid)
+    if (payload.balanceSettled !== undefined) updates.balance_settled = roundMoney(payload.balanceSettled)
+    if (payload.paymentMode !== undefined) updates.payment_mode = payload.paymentMode
+    if (payload.utrReference !== undefined) updates.utr_reference = payload.utrReference?.trim() || null
+    if (payload.depositRefunded === true) updates.deposit_refunded_at = new Date().toISOString()
+
+    const { data, error } = await adminClient
+      .from('vendor_settlements')
+      .update(updates)
+      .eq('id', settlementId)
+      .eq('project_id', projectId)
+      .is('deleted_at', null)
+      .select('id, project_id, vendor_id, vendor_name, department, source_type, source_id, committed_amount, approved_amount, advance_paid, balance_settled, gst_amount, tds_amount, payment_status, payment_mode, utr_reference, is_refundable_deposit, deposit_refunded_at, settled_by, settled_at, created_at')
+      .single()
+
+    if (error) {
+      if (isMissingSchemaObjectError(error)) {
+        throw new HttpError(503, 'Vendor settlement migration (034) has not been applied yet.')
+      }
+      throw error
+    }
+    if (!data) throw new HttpError(404, 'Settlement entry not found.')
+
+    emitProjectEvent('project_updated', { projectId, data: { type: 'vendor_settlement_updated' } })
+    res.json({ settlement: mapSettlementRow(data as VendorSettlementRow) })
   }),
 )
 

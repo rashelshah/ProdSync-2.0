@@ -351,6 +351,8 @@ export function SettingsView() {
         enabledDepartments: projectForm.enabledDepartments,
         otRulesLabel: projectForm.otRulesLabel.trim(),
         budgetReason: budgetChangeReason.trim() || undefined,
+        autoApproveThreshold: Math.max(0, Number(projectForm.autoApproveThreshold) || 0),
+        approvalSlaHours: Math.max(1, Math.min(720, Math.round(Number(projectForm.approvalSlaHours) || 12))),
       })
 
       await invalidateProjectData(queryClient, {
@@ -530,6 +532,7 @@ export function SettingsView() {
             isInviteError={inviteInfoQ.isError}
             onRetryInvite={() => void inviteInfoQ.refetch()}
             canManageTeam={canManageTeam}
+            canManageInvites={user?.role === 'EP' || isProjectOwner}
           />
         )}
 

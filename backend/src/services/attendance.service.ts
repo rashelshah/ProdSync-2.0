@@ -110,6 +110,8 @@ export interface CrewProjectLocation {
   isActive: boolean
   createdAt: string
   mapLink: string
+  source?: 'call_sheet' | 'project_base'
+  shootLocationName?: string | null
 }
 
 export interface CrewMemberListItem {
@@ -602,7 +604,7 @@ export async function getLatestEligibleAttendanceForBatta(projectId: string, use
   return getAttendanceForLocalDay(projectId, userId, getLocalDateKey())
 }
 
-export async function getProjectLocation(projectId: string) {
+async function getBaseProjectLocation(projectId: string): Promise<CrewProjectLocation | null> {
   const { data, error } = await adminClient
     .from('project_locations')
     .select('location_id, project_id, name, latitude, longitude, radius_meters, is_active, created_by, created_at')
@@ -632,7 +634,87 @@ export async function getProjectLocation(projectId: string) {
     isActive: Boolean(row.is_active),
     createdAt: row.created_at,
     mapLink: `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=18/${latitude}/${longitude}`,
-  } satisfies CrewProjectLocation
+    source: 'project_base',
+    shootLocationName: row.name?.trim() || 'Project Base',
+  }
+}
+
+export async function getProjectLocation(projectId: string): Promise<CrewProjectLocation | null> {
+  const baseLocation = await getBaseProjectLocation(projectId)
+  const todayDate = getLocalDateKey()
+
+  try {
+    let callSheetsQuery = adminClient
+      .from('call_sheets')
+      .select('id, location, location_id, shoot_date, created_at')
+      .eq('project_id', projectId)
+      .eq('shoot_date', todayDate)
+      .not('location_id', 'is', null)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+
+    let { data: callSheetRows, error: callSheetError } = await callSheetsQuery
+
+    if (callSheetError && (callSheetError.code === '42703' || callSheetError.code === 'PGRST204' || String(callSheetError.message).toLowerCase().includes('deleted_at'))) {
+      const retry = await adminClient
+        .from('call_sheets')
+        .select('id, location, location_id, shoot_date, created_at')
+        .eq('project_id', projectId)
+        .eq('shoot_date', todayDate)
+        .not('location_id', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(1)
+      callSheetRows = retry.data
+      callSheetError = retry.error
+    }
+
+    if (!callSheetError && Array.isArray(callSheetRows) && callSheetRows.length > 0) {
+      const sheet = callSheetRows[0] as {
+        id: string
+        location: string | null
+        location_id: string | null
+        created_at: string | null
+      }
+      if (sheet.location_id) {
+        const { data: locRow, error: locError } = await adminClient
+          .from('locations')
+          .select('id, name, latitude, longitude')
+          .eq('id', sheet.location_id)
+          .eq('project_id', projectId)
+          .maybeSingle()
+
+        if (!locError && locRow) {
+          const parsedLoc = locRow as { id: string; name: string | null; latitude: number | string | null; longitude: number | string | null }
+          const lat = parsedLoc.latitude == null ? null : toNumber(parsedLoc.latitude, NaN)
+          const lng = parsedLoc.longitude == null ? null : toNumber(parsedLoc.longitude, NaN)
+          if (lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)) {
+            const shootName = parsedLoc.name?.trim() || sheet.location?.trim() || "Today's Shoot Location"
+            return {
+              locationId: parsedLoc.id,
+              projectId,
+              name: shootName,
+              latitude: lat,
+              longitude: lng,
+              radiusMeters: baseLocation?.radiusMeters ?? DEFAULT_RADIUS_METERS,
+              isActive: true,
+              createdAt: sheet.created_at ?? baseLocation?.createdAt ?? new Date().toISOString(),
+              mapLink: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=18/${lat}/${lng}`,
+              source: 'call_sheet',
+              shootLocationName: shootName,
+            }
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[crew][call-sheet-geofence] fallback to project base location', {
+      projectId,
+      error: err instanceof Error ? err.message : err,
+    })
+  }
+
+  return baseLocation
 }
 
 export function getCrewModulePermissions(access: CrewAccessContext): CrewModulePermissions {

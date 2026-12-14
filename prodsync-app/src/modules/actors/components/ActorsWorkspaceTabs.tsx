@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarClock,
   CalendarDays,
   Check,
   Copy,
   Image as ImageIcon,
   Loader2,
+  MapPin,
   Plus,
   Search,
   Trash2,
@@ -15,6 +17,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
+import { AppModal } from '@/components/shared/AppModal'
 import {
   BoundedCanvasRegion,
   CANVAS_ROW,
@@ -24,6 +27,12 @@ import {
 import { ImageLightboxModal, type LightboxItem } from '@/components/shared/ImageLightboxModal'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
+import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
+import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
+import {
+  projectsService,
+  type ScheduleShiftPreview,
+} from '@/services/projects.service'
 import type {
   ActorAlert,
   ActorCallSheetAssignment,
@@ -197,23 +206,35 @@ function EmptyCanvasState({
 }
 
 export function ActorsCallSheetsTab({
+  projectId,
   projectName,
   groups,
   projectStartDate,
   projectEndDate,
   canManageActors,
   onCreateCallSheet,
+  onShiftApplied,
 }: {
+  projectId?: string
   projectName: string
   groups: ActorCallSheetGroup[]
   projectStartDate?: string
   projectEndDate?: string
   canManageActors: boolean
   onCreateCallSheet: () => void
+  onShiftApplied?: () => void
 }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [copiedDate, setCopiedDate] = useState<string | null>(null)
   const copyTimerRef = useRef<number | null>(null)
+
+  const [shiftModalOpen, setShiftModalOpen] = useState(false)
+  const [shiftDaysInput, setShiftDaysInput] = useState('1')
+  const [shiftFromDate, setShiftFromDate] = useState('')
+  const [shiftPreview, setShiftPreview] = useState<ScheduleShiftPreview | null>(null)
+  const [isPreviewingShift, setIsPreviewingShift] = useState(false)
+  const [isApplyingShift, setIsApplyingShift] = useState(false)
+  const [shiftError, setShiftError] = useState<string | null>(null)
 
   useEffect(() => {
     return () => {
@@ -222,6 +243,57 @@ export function ActorsCallSheetsTab({
       }
     }
   }, [])
+
+  async function handlePreviewShift() {
+    if (!projectId || isPreviewingShift) return
+    const delta = Number(shiftDaysInput)
+    if (!Number.isInteger(delta) || delta === 0) {
+      setShiftError('Enter a non-zero integer number of days (e.g. +1 or -1).')
+      return
+    }
+    setShiftError(null)
+    setIsPreviewingShift(true)
+    try {
+      const preview = await projectsService.previewScheduleShift(projectId, {
+        daysDelta: delta,
+        fromDate: shiftFromDate || undefined,
+      })
+      setShiftPreview(preview)
+    } catch (error) {
+      const msg = resolveErrorMessage(error, 'Could not preview schedule shift.')
+      setShiftError(msg)
+    } finally {
+      setIsPreviewingShift(false)
+    }
+  }
+
+  async function handleApplyShift() {
+    if (!projectId || !shiftPreview || isApplyingShift) return
+    setShiftError(null)
+    setIsApplyingShift(true)
+    try {
+      const result = await projectsService.applyScheduleShift(projectId, {
+        daysDelta: shiftPreview.daysDelta,
+        fromDate: shiftPreview.fromDate ?? undefined,
+      })
+      const total =
+        result.applied.callSheets +
+        result.applied.hotelAllocations +
+        result.applied.foodForecasts
+      showSuccess(
+        `Shifted ${total} schedule record${total === 1 ? '' : 's'} across Call Sheets, Hotels & F&B.`,
+      )
+      setShiftModalOpen(false)
+      setShiftPreview(null)
+      onShiftApplied?.()
+    } catch (error) {
+      const msg = resolveErrorMessage(error, 'Could not apply schedule shift.')
+      setShiftError(msg)
+      showError(msg)
+    } finally {
+      setIsApplyingShift(false)
+    }
+  }
 
   const filteredGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -257,23 +329,173 @@ export function ActorsCallSheetsTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <ToolbarSearch
-          value={searchQuery}
-          onChange={setSearchQuery}
-          placeholder="Search shoot date, location, actor..."
-        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <ToolbarSearch
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Search shoot date, location, actor..."
+          />
+          <span
+            title="Today's published call sheet location automatically updates Crew GPS check-in geofences."
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] px-2.5 text-[11.5px] font-medium text-[color:var(--app-muted)]"
+          >
+            <MapPin className="h-3.5 w-3.5 text-[color:var(--app-accent-soft-text)]" aria-hidden="true" />
+            <span>Syncs Crew Geofence</span>
+          </span>
+        </div>
 
         {canManageActors ? (
-          <button
-            type="button"
-            onClick={onCreateCallSheet}
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-orange-400"
-          >
-            <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-            Create Call Sheet
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {projectId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setShiftError(null)
+                  setShiftPreview(null)
+                  setShiftModalOpen(true)
+                }}
+                className={FORM_BTN_SECONDARY}
+              >
+                <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Shift Shoot Dates</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onCreateCallSheet}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-orange-400"
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+              Create Call Sheet
+            </button>
+          </div>
         ) : null}
       </div>
+
+      <AppModal
+        open={shiftModalOpen}
+        onClose={() => setShiftModalOpen(false)}
+        isSubmitting={isApplyingShift}
+        maxWidthClassName="max-w-xl"
+        title="Schedule Shift Cascade"
+        subtitle="Preview and atomically shift shoot dates across Call Sheets, Hotels, and Food Forecasts."
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={isApplyingShift}
+              onClick={() => setShiftModalOpen(false)}
+              className={FORM_BTN_SECONDARY}
+            >
+              Cancel
+            </button>
+            {!shiftPreview ? (
+              <button
+                type="button"
+                disabled={isPreviewingShift}
+                onClick={() => void handlePreviewShift()}
+                className={FORM_BTN_PRIMARY}
+              >
+                {isPreviewingShift ? 'Calculating Impact...' : 'Preview Impact'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isApplyingShift}
+                onClick={() => void handleApplyShift()}
+                className={FORM_BTN_PRIMARY}
+              >
+                {isApplyingShift ? 'Shifting Dates...' : `Apply (${shiftPreview.daysDelta > 0 ? `+${shiftPreview.daysDelta}` : shiftPreview.daysDelta}d)`}
+              </button>
+            )}
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {shiftError ? (
+            <div className="border-l-2 border-red-500 bg-red-500/[0.08] px-3 py-2 text-[12.5px] text-red-600 dark:text-red-300">
+              {shiftError}
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[color:var(--app-text-secondary)]">
+                Days Offset (+/-) *
+              </label>
+              <input
+                type="number"
+                value={shiftDaysInput}
+                onChange={e => {
+                  setShiftDaysInput(e.target.value)
+                  setShiftPreview(null)
+                }}
+                placeholder="e.g. 1 or -2"
+                className={FORM_INPUT_CLASS}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[color:var(--app-text-secondary)]">
+                From Date Onward (Optional)
+              </label>
+              <input
+                type="date"
+                value={shiftFromDate}
+                onChange={e => {
+                  setShiftFromDate(e.target.value)
+                  setShiftPreview(null)
+                }}
+                className={FORM_INPUT_CLASS}
+              />
+            </div>
+          </div>
+
+          {shiftPreview ? (
+            <div className="space-y-3 border-t border-[color:var(--app-hairline)] pt-3">
+              <div className="grid grid-cols-3 gap-3 text-center">
+                <div className="rounded-lg border border-[color:var(--app-hairline)] bg-[color:var(--app-surface-recessed)] p-2.5">
+                  <p className="text-lg font-semibold tabular-nums text-[color:var(--app-text)]">
+                    {shiftPreview.counts.callSheets}
+                  </p>
+                  <p className="text-[11px] uppercase tracking-wider text-[color:var(--app-muted)]">Call Sheets</p>
+                </div>
+                <div className="rounded-lg border border-[color:var(--app-hairline)] bg-[color:var(--app-surface-recessed)] p-2.5">
+                  <p className="text-lg font-semibold tabular-nums text-[color:var(--app-text)]">
+                    {shiftPreview.counts.hotelAllocations}
+                  </p>
+                  <p className="text-[11px] uppercase tracking-wider text-[color:var(--app-muted)]">Hotel Stays</p>
+                </div>
+                <div className="rounded-lg border border-[color:var(--app-hairline)] bg-[color:var(--app-surface-recessed)] p-2.5">
+                  <p className="text-lg font-semibold tabular-nums text-[color:var(--app-text)]">
+                    {shiftPreview.counts.foodForecasts}
+                  </p>
+                  <p className="text-[11px] uppercase tracking-wider text-[color:var(--app-muted)]">Food Forecasts</p>
+                </div>
+              </div>
+
+              {shiftPreview.permissionCollisions.length > 0 ? (
+                <div className="border-l-2 border-amber-500/80 bg-amber-500/[0.08] px-3.5 py-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">
+                  <p className="font-semibold">
+                    {shiftPreview.permissionCollisions.length} Location Permit Collision{shiftPreview.permissionCollisions.length === 1 ? '' : 's'}
+                  </p>
+                  <ul className="mt-1 space-y-1 text-[12px]">
+                    {shiftPreview.permissionCollisions.map(col => (
+                      <li key={`${col.callSheetId}-${col.permissionLabel}`}>
+                        {col.locationName}: {col.permissionLabel} expires {col.expiryDate ?? 'N/A'} (moved shoot: {col.newDate})
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <div className="border-l-2 border-emerald-500/70 bg-emerald-500/[0.06] px-3 py-2 text-[12px] text-emerald-700 dark:text-emerald-300">
+                  No location permission conflicts detected for shifted shoot dates.
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+      </AppModal>
 
       {groups.length === 0 ? (
         <EmptyCanvasState

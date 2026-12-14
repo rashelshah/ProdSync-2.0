@@ -68,6 +68,8 @@ export interface ProjectSettingsFormFields {
   endDate: string
   otRulesLabel: string
   enabledDepartments: ProjectDepartment[]
+  autoApproveThreshold: string
+  approvalSlaHours: string
 }
 
 export function mapAllocationState(row: ProjectBudgetAllocation): AllocationRowState {
@@ -89,6 +91,8 @@ export function buildProjectBaseline(project: ProjectRecord): ProjectSettingsFor
     endDate: project.endDate ?? '',
     otRulesLabel: project.otRulesLabel ?? '',
     enabledDepartments: project.enabledDepartments ?? [],
+    autoApproveThreshold: String(project.autoApproveThreshold ?? 0),
+    approvalSlaHours: String(project.approvalSlaHours ?? 12),
   }
 }
 
@@ -137,7 +141,9 @@ export function areProjectFieldsEqual(left: ProjectSettingsFormFields, right: Pr
     left.startDate === right.startDate &&
     left.endDate === right.endDate &&
     left.otRulesLabel === right.otRulesLabel &&
-    sameDepartmentSet(left.enabledDepartments, right.enabledDepartments)
+    sameDepartmentSet(left.enabledDepartments, right.enabledDepartments) &&
+    sameNumericField(left.autoApproveThreshold, right.autoApproveThreshold) &&
+    sameNumericField(left.approvalSlaHours, right.approvalSlaHours)
   )
 }
 

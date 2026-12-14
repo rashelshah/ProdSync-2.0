@@ -402,6 +402,15 @@ export function CrewPunchZone({
               <span className="truncate">{geofenceMessage}</span>
             </span>
 
+            {projectLocation?.source === 'call_sheet' ? (
+              <span
+                title={`Active geofence resolved from today's Call Sheet (${projectLocation.shootLocationName ?? projectLocation.name})`}
+                className="inline-flex items-center gap-1 rounded-md border border-[color:var(--app-accent-soft-border)] bg-[color:var(--app-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-accent-soft-text)]"
+              >
+                Call Sheet Geofence
+              </span>
+            ) : null}
+
             {reading?.accuracy !== null && reading?.accuracy !== undefined ? (
               <span className="text-[11.5px] tabular-nums text-zinc-500 dark:text-neutral-400">
                 ±{reading.accuracy}m accuracy

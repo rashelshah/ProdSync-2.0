@@ -26,6 +26,8 @@ interface BackendProject {
   endDate: string
   enabledDepartments: ProjectDepartment[]
   otRulesLabel: string
+  autoApproveThreshold?: number
+  approvalSlaHours?: number
 }
 
 interface AccessibleProjectRow {
@@ -61,7 +63,119 @@ export interface ProjectInviteInfo {
   inviteToken: string
   projectCode: string
   inviteEnabled: boolean
+  inviteExpiresAt?: string | null
+  inviteRotatedAt?: string | null
   inviteLink: string
+}
+
+export interface AssetWrapItem {
+  id: string
+  name: string
+  status: string
+  detail: string
+}
+
+export interface AssetWrapCheckResult {
+  canWrapCleanly: boolean
+  totalUnresolved: number
+  cameraItems: AssetWrapItem[]
+  artProps: AssetWrapItem[]
+  wardrobeAccessories: AssetWrapItem[]
+}
+
+export interface ScheduleShiftSampleItem {
+  id: string
+  label: string
+  from: string
+  to: string
+}
+
+export interface ScheduleShiftCollision {
+  callSheetId: string
+  locationName: string
+  permissionLabel: string
+  oldDate: string
+  newDate: string
+  expiryDate: string | null
+  status: string
+}
+
+export interface ScheduleShiftPreview {
+  dryRun: true
+  daysDelta: number
+  fromDate: string | null
+  counts: {
+    callSheets: number
+    hotelAllocations: number
+    foodForecasts: number
+  }
+  samples: {
+    callSheets: ScheduleShiftSampleItem[]
+    hotelAllocations: ScheduleShiftSampleItem[]
+    foodForecasts: ScheduleShiftSampleItem[]
+  }
+  permissionCollisions: ScheduleShiftCollision[]
+}
+
+export interface ScheduleShiftApplyResult {
+  dryRun: false
+  daysDelta: number
+  fromDate: string | null
+  applied: {
+    callSheets: number
+    hotelAllocations: number
+    foodForecasts: number
+  }
+  permissionCollisions: ScheduleShiftCollision[]
+}
+
+export interface ProjectVendor {
+  id: string
+  projectId: string
+  name: string
+  category: string
+  phone: string | null
+  gstin: string | null
+  bankUpiRef: string | null
+  defaultRate: number
+  createdAt: string
+}
+
+export interface VendorSettlement {
+  id: string
+  projectId: string
+  vendorId: string | null
+  vendorName: string
+  department: string
+  sourceType: string | null
+  sourceId: string | null
+  committedAmount: number
+  approvedAmount: number
+  advancePaid: number
+  balanceSettled: number
+  gstAmount: number
+  tdsAmount: number
+  netPayable: number
+  outstandingBalance: number
+  paymentStatus: 'committed' | 'approved' | 'advance_paid' | 'settled'
+  paymentMode: string | null
+  utrReference: string | null
+  isRefundableDeposit: boolean
+  depositRefundedAt: string | null
+  settledBy: string | null
+  settledAt: string | null
+  createdAt: string
+}
+
+export interface VendorSettlementSummary {
+  committedTotal: number
+  approvedTotal: number
+  advancePaidTotal: number
+  balanceSettledTotal: number
+  gstTotal: number
+  tdsTotal: number
+  outstandingLiability: number
+  refundableDepositsHeld: number
 }
 
 interface JoinRequestsResponse {
@@ -98,6 +212,8 @@ interface UpdateProjectInput extends CreateProjectInput {
   projectId: string
   reason?: string
   budgetReason?: string
+  autoApproveThreshold?: number
+  approvalSlaHours?: number
 }
 
 function toProjectRecord(project: BackendProject): ProjectRecord {
@@ -126,6 +242,8 @@ function toProjectRecord(project: BackendProject): ProjectRecord {
     endDate: project.endDate ?? '',
     enabledDepartments: project.enabledDepartments ?? [],
     otRulesLabel: project.otRulesLabel ?? '',
+    autoApproveThreshold: Number(project.autoApproveThreshold ?? 0),
+    approvalSlaHours: Number(project.approvalSlaHours ?? 12),
   }
 }
 
@@ -182,6 +300,21 @@ export const projectsService = {
   async getProjectInviteInfo(projectId: string) {
     console.log('[projectsService] fetching invite info', { projectId })
     const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/invite-info`)
+    return readApiJson<ProjectInviteInfo>(response)
+  },
+
+  async regenerateInviteCode(projectId: string) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/invite-code/regenerate`, {
+      method: 'POST',
+    })
+    return readApiJson<ProjectInviteInfo>(response)
+  },
+
+  async updateInviteSettings(projectId: string, settings: { inviteEnabled?: boolean; expiresAt?: string | null }) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/invite-code/settings`, {
+      method: 'PATCH',
+      body: JSON.stringify(settings),
+    })
     return readApiJson<ProjectInviteInfo>(response)
   },
 
@@ -396,6 +529,106 @@ export const projectsService = {
       method: 'DELETE',
     })
     return readApiJson<{ ok: boolean }>(response)
+  },
+
+  async getAssetWrapCheck(projectId: string) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/asset-wrap-check`)
+    return readApiJson<AssetWrapCheckResult>(response)
+  },
+
+  async previewScheduleShift(projectId: string, input: { daysDelta: number; fromDate?: string }) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/schedule-shift`, {
+      method: 'POST',
+      body: JSON.stringify({ ...input, dryRun: true }),
+    })
+    return readApiJson<ScheduleShiftPreview>(response)
+  },
+
+  async applyScheduleShift(projectId: string, input: { daysDelta: number; fromDate?: string }) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/schedule-shift`, {
+      method: 'POST',
+      body: JSON.stringify({ ...input, dryRun: false }),
+    })
+    return readApiJson<ScheduleShiftApplyResult>(response)
+  },
+
+  async getVendors(projectId: string) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/vendors`)
+    return readApiJson<{ vendors: ProjectVendor[]; schemaPending?: boolean }>(response)
+  },
+
+  async createVendor(
+    projectId: string,
+    input: {
+      name: string
+      category?: string
+      phone?: string
+      gstin?: string
+      bankUpiRef?: string
+      defaultRate?: number
+    },
+  ) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/vendors`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return readApiJson<{ vendor: ProjectVendor }>(response)
+  },
+
+  async getSettlements(projectId: string) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/settlements`)
+    return readApiJson<{
+      settlements: VendorSettlement[]
+      summary: VendorSettlementSummary
+      schemaPending?: boolean
+    }>(response)
+  },
+
+  async recordSettlement(
+    projectId: string,
+    input: {
+      vendorId?: string | null
+      vendorName: string
+      department: string
+      committedAmount: number
+      approvedAmount?: number
+      advancePaid?: number
+      balanceSettled?: number
+      gstRate?: number
+      tdsRate?: number
+      paymentStatus?: 'committed' | 'approved' | 'advance_paid' | 'settled'
+      paymentMode?: 'UPI' | 'BANK' | 'CASH' | 'CHEQUE' | 'CARD' | null
+      utrReference?: string | null
+      isRefundableDeposit?: boolean
+    },
+  ) {
+    const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/settlements`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return readApiJson<{ settlement: VendorSettlement }>(response)
+  },
+
+  async updateSettlement(
+    projectId: string,
+    settlementId: string,
+    input: {
+      paymentStatus?: 'committed' | 'approved' | 'advance_paid' | 'settled'
+      advancePaid?: number
+      balanceSettled?: number
+      paymentMode?: 'UPI' | 'BANK' | 'CASH' | 'CHEQUE' | 'CARD' | null
+      utrReference?: string | null
+      depositRefunded?: boolean
+    },
+  ) {
+    const response = await apiFetch(
+      `/projects/${encodeURIComponent(projectId)}/settlements/${encodeURIComponent(settlementId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      },
+    )
+    return readApiJson<{ settlement: VendorSettlement }>(response)
   },
 }
 

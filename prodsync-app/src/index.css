@@ -148,30 +148,30 @@
   }
 
   :root {
-    --app-bg: #F5F4F0;
-    --app-surface: #EFECE6;
-    --app-surface-strong: #FCFBF9;
-    --app-surface-muted: #ECEAE4;
-    --app-surface-hover: rgba(24, 24, 27, 0.05);
+    --app-bg: #F7F7F6;
+    --app-surface: #F1F1EF;
+    --app-surface-strong: #FFFFFF;
+    --app-surface-muted: #F2F2F0;
+    --app-surface-hover: rgba(24, 24, 27, 0.045);
     --app-surface-recessed: rgba(24, 24, 27, 0.03);
-    --app-text: #1A1A1D;
-    --app-text-secondary: #52525B;
-    --app-muted: #71717A;
-    --app-nav-text: #52525B;
-    --app-border: rgba(24, 24, 27, 0.10);
+    --app-text: #171717;
+    --app-text-secondary: #525252;
+    --app-muted: #737373;
+    --app-nav-text: #525252;
+    --app-border: rgba(24, 24, 27, 0.09);
     --app-hairline: rgba(24, 24, 27, 0.06);
-    --app-border-chrome: rgba(24, 24, 27, 0.09);
+    --app-border-chrome: rgba(24, 24, 27, 0.08);
     --app-border-strong: rgba(24, 24, 27, 0.16);
-    --app-accent: #D9580A;
-    --app-accent-strong: #C24B06;
+    --app-accent: #DC5A0B;
+    --app-accent-strong: #C44D07;
     --app-accent-fg: #FFFFFF;
-    --app-accent-soft: rgba(217, 88, 10, 0.09);
+    --app-accent-soft: rgba(220, 90, 11, 0.09);
     --app-accent-soft-text: #B84705;
-    --app-accent-soft-border: rgba(217, 88, 10, 0.22);
+    --app-accent-soft-border: rgba(220, 90, 11, 0.22);
     --app-danger-soft: rgba(220, 38, 38, 0.08);
     --app-warning-soft: rgba(217, 119, 6, 0.10);
-    --chart-accent: #D9580A;
-    --chart-accent-soft: rgba(217, 88, 10, 0.18);
+    --chart-accent: #DC5A0B;
+    --chart-accent-soft: rgba(220, 90, 11, 0.18);
     --chart-muted: rgba(24, 24, 27, 0.10);
     --chart-muted-line: rgba(24, 24, 27, 0.36);
     --chart-grid: rgba(24, 24, 27, 0.07);

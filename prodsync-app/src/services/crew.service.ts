@@ -138,16 +138,18 @@ export const crewService = {
     const response = await apiFetch(`/crew/export/pdf?${buildAttendanceQuery(projectId, filters)}`)
     await downloadResponse(response, 'crew-attendance.pdf')
   },
-  async checkIn(projectId: string, payload: GpsPayload) {
+  async checkIn(projectId: string, payload: GpsPayload, options?: { idempotencyKey?: string }) {
     const response = await apiFetch(`/crew/attendance/check-in?${withProjectId(projectId)}`, {
       method: 'POST',
+      headers: options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : undefined,
       body: JSON.stringify(payload),
     })
     return readApiJson<{ message: string }>(response)
   },
-  async checkOut(projectId: string, payload: GpsPayload) {
+  async checkOut(projectId: string, payload: GpsPayload, options?: { idempotencyKey?: string }) {
     const response = await apiFetch(`/crew/attendance/check-out?${withProjectId(projectId)}`, {
       method: 'POST',
+      headers: options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : undefined,
       body: JSON.stringify(payload),
     })
     return readApiJson<{ message: string }>(response)

@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { authMiddleware } from '../../middleware/auth.middleware'
+import { authRateLimiter } from '../../middleware/rateLimit.middleware'
 import { syncGoogleLogin, type AuthenticatedUserContext } from '../../services/auth.service'
 import { HttpError } from '../../utils/httpError'
 
@@ -40,6 +41,7 @@ authRouter.get(
 
 authRouter.post(
   '/google-login',
+  authRateLimiter,
   authMiddleware,
   asyncHandler(async (req, res) => {
     if (!req.authUser) {

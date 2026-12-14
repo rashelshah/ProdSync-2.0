@@ -16,6 +16,8 @@ import { foodBeveragesRouter } from './modules/food-beverages/food-beverages.rou
 import { reportsRouter } from './modules/reports/reports.routes'
 import { mapRouter } from './modules/map/map.routes'
 import { locationsRouter } from './modules/locations/locations.routes'
+import { buildCorsOptions, securityHeadersMiddleware } from './middleware/security.middleware'
+import { filesRouter } from './routes/files.routes'
 import { HttpError } from './utils/httpError'
 import { transportRouter } from './routes/transport.routes'
 import { publicRouter } from './routes/public.routes'
@@ -34,7 +36,7 @@ function redactSensitive(value: unknown): unknown {
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).map(([key, entry]) => [
       key,
-      /token|secret|password|authorization|apikey|api_key|access[_-]?key/i.test(key)
+      /token|secret|password|authorization|apikey|api_key|access[_-]?key|phone|mobile|contact[_-]?number|gstin|utr/i.test(key)
         ? '[redacted]'
         : redactSensitive(entry),
     ]),
@@ -69,7 +71,9 @@ function serializeError(error: unknown) {
 export function createApp() {
   const app = express()
 
-  app.use(cors())
+  app.disable('x-powered-by')
+  app.use(securityHeadersMiddleware)
+  app.use(cors(buildCorsOptions()))
   app.use(express.json({ limit: '1mb' }))
   app.use(express.urlencoded({ extended: true }))
 
@@ -93,6 +97,14 @@ export function createApp() {
     })
   })
 
+  app.get('/api/ready', (_req, res) => {
+    res.json({
+      ok: true,
+      ready: true,
+      timestamp: new Date().toISOString(),
+    })
+  })
+
   app.use('/api/auth', authRouter)
   app.use('/api/users', usersRouter)
   app.use('/api/projects', projectsRouter)
@@ -111,6 +123,7 @@ export function createApp() {
   app.use('/api/locations', locationsRouter)
   app.use('/api/assistant', assistantRouter)
   app.use('/api', transportRouter)
+  app.use('/api/files', filesRouter)
   app.use('/api/public', publicRouter)
 
   app.use((_req, _res, next) => {
