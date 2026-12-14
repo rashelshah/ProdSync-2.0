@@ -1,17 +1,8 @@
-import { Suspense, lazy, useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { MotionConfig, motion, useInView, useScroll, useTransform, type MotionValue } from 'motion/react'
-import { Aperture, ArrowRight, BadgeCheck, Menu, Moon, Sun, Truck, Users, Wallet, X, type LucideIcon } from 'lucide-react'
-import heroDark from '@/assets/landing-film-set-dark.webp'
-import heroLight from '@/assets/landing-film-set-light.webp'
-import heroPhoneDark from '@/assets/landing-film-set-phone-dark.webp'
-import heroPhoneLight from '@/assets/landing-film-set-phone-light.webp'
-import slateDark from '@/assets/landing-slate-dark.webp'
-import slateLight from '@/assets/landing-slate-light.webp'
-import { useTheme } from '@/components/theme/ThemeProvider'
-import { FooterBranding } from '@/modules/landing/components/FooterBranding'
-import { PRICING_PLANS } from '@/modules/landing/data/pricingConfig'
-import '@/modules/landing/landing.css'
+import { Suspense, lazy, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { motion, useInView, useScroll, useTransform, type MotionValue } from 'motion/react'
+import { Aperture, ArrowRight, BadgeCheck, Truck, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { Art, ContactLinks, LandingShell, Plans, Reveal, StartButton } from '@/modules/landing/components/LandingShell'
 
 // The demos are the app's real screens, so they load only when the reader gets near them.
 const demoFrom = <Name extends string>(load: () => Promise<Record<Name, ComponentType>>) => (name: Name) =>
@@ -94,14 +85,6 @@ const STEPS = [
 
 const STATEMENT = 'The budget lives in a spreadsheet. Call times live in a group chat. Petrol bills live in a glovebox.'.split(' ')
 const ANSWER = 'ProdSync puts the whole unit on the same page.'.split(' ')
-
-function Reveal({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <motion.div className={className} initial={{ opacity: 0, y: 28 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '0px 0px -12% 0px' }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}>
-      {children}
-    </motion.div>
-  )
-}
 
 function Word({ progress, range, children }: { progress: MotionValue<number>; range: [number, number]; children: string }) {
   const opacity = useTransform(progress, range, [0.16, 1])
@@ -227,228 +210,102 @@ function Departments() {
   )
 }
 
-/** White on black for the dark theme, black on white for the light one. */
-const ART = {
-  dark: { hero: heroDark, phone: heroPhoneDark, slate: slateDark },
-  light: { hero: heroLight, phone: heroPhoneLight, slate: slateLight },
-}
-
-/** Wide artwork for desktop. Phones get `phone`, or an empty pixel so they never download the wide one. */
-function Art({ src, phone = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', eager }: { src: string; phone?: string; eager?: boolean }) {
-  return (
-    <picture>
-      <source media={phone.startsWith('data:') ? '(min-width: 900px)' : '(min-width: 600px)'} srcSet={src} />
-      <img src={phone} alt="" fetchPriority={eager ? 'high' : undefined} loading={eager ? undefined : 'lazy'} />
-    </picture>
-  )
-}
-
-function StartButton({ children, className = 'lp-btn' }: { children: ReactNode; className?: string }) {
-  const navigate = useNavigate()
-  return (
-    <button type="button" className={className} onClick={() => navigate('/auth')}>
-      {children}
-    </button>
-  )
-}
-
-const NAV = [
-  { label: 'Features', href: '#features' },
-  { label: 'Departments', href: '#modules' },
-  { label: 'Pricing', href: '/pricing' },
-  { label: 'About', href: '#about' },
-]
-
-function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
-  return NAV.map(({ label, href }) =>
-    href.startsWith('/')
-      ? <Link key={label} to={href} onClick={onNavigate}>{label}</Link>
-      : <a key={label} href={href} onClick={onNavigate}>{label}</a>,
-  )
-}
-
-function Header() {
-  const { theme, toggleTheme } = useTheme()
-  const [solid, setSolid] = useState(false)
-  const [open, setOpen] = useState(false)
-
-  useEffect(() => {
-    const onScroll = () => setSolid(window.scrollY > 24)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
-
-  return (
-    <header className="lp-header" data-solid={solid || open || undefined}>
-      <div className="lp-wrap">
-        <a href="#top" className="lp-logo">ProdSync</a>
-        <nav className="lp-nav" aria-label="Main"><NavLinks /></nav>
-        <div className="lp-header-end">
-          <button type="button" className="lp-icon" onClick={toggleTheme} aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>
-            {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
-          </button>
-          <StartButton className="lp-btn is-small">Get started</StartButton>
-          <button type="button" className="lp-icon lp-menu" onClick={() => setOpen(value => !value)} aria-expanded={open} aria-label={open ? 'Close menu' : 'Open menu'}>
-            {open ? <X size={18} /> : <Menu size={18} />}
-          </button>
-        </div>
-      </div>
-      {open ? <nav className="lp-drawer" aria-label="Mobile"><NavLinks onNavigate={() => setOpen(false)} /></nav> : null}
-    </header>
-  )
-}
-
 export function LandingPage() {
-  const art = ART[useTheme().theme]
   const hero = useRef<HTMLElement>(null)
   const { scrollYProgress } = useScroll({ target: hero, offset: ['start start', 'end start'] })
   const artY = useTransform(scrollYProgress, [0, 1], ['0%', '14%'])
   const copyY = useTransform(scrollYProgress, [0, 1], ['0%', '-18%'])
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div id="top" className="lp">
-        <Header />
-
-        <main>
-          <section ref={hero} className="lp-hero">
-            <motion.div className="lp-hero-art" style={{ y: artY }}><Art src={art.hero} phone={art.phone} eager /></motion.div>
-            <motion.div className="lp-wrap" style={{ y: copyY }}>
-              <h1>
-                <span><span>Run the whole</span></span>
-                <span><span>shoot from</span></span>
-                <span><span><em>one place</em></span></span>
-              </h1>
-              <p>Crew, vehicles, gear, budgets and approvals for film productions, live on every phone in the unit.</p>
-              <div className="lp-actions">
-                <StartButton>Get started<ArrowRight size={16} /></StartButton>
-                <a href="#preview" className="lp-btn is-line">See the app</a>
-              </div>
-            </motion.div>
-          </section>
-
-          <section id="preview" className="lp-section lp-preview">
-            <div className="lp-wrap">
-              <Reveal className="lp-head is-tight">
-                <h2>The whole shoot, <em>on one screen</em></h2>
-                <p>This is the dashboard your producer opens every morning, with a sample production in it.</p>
-              </Reveal>
-              <Reveal><AppWindow Demo={DashboardDemo} /></Reveal>
-            </div>
-          </section>
-
-          <Statement />
-
-          <section className="lp-section">
-            <div className="lp-wrap">
-              <Reveal className="lp-head is-tight">
-                <h2>Don’t take our word, <em>try it</em></h2>
-                <p>These are the real screens on sample data. Nothing you click is saved.</p>
-              </Reveal>
-              <Reveal><Features /></Reveal>
-            </div>
-          </section>
-
-          <section id="modules" className="lp-section">
-            <div className="lp-wrap">
-              <Reveal className="lp-head is-tight">
-                <h2>The rest of the unit, <em>covered</em></h2>
-                <p>Every department gets its own workspace, and they all feed the same project.</p>
-              </Reveal>
-              <Reveal>
-                <Departments />
-              </Reveal>
-            </div>
-          </section>
-
-          <section className="lp-section">
-            <div className="lp-wrap">
-              <Reveal className="lp-head"><h2>From budget sheet <em>to first call</em></h2></Reveal>
-              <ol className="lp-steps">
-                {STEPS.map((step, index) => (
-                  <li key={step.title}>
-                    <Reveal>
-                      <b>{index + 1}</b>
-                      <h3>{step.title}</h3>
-                      <p>{step.body}</p>
-                    </Reveal>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </section>
-
-          <section id="pricing" className="lp-section">
-            <div className="lp-wrap">
-              <Reveal className="lp-head">
-                <h2>Plans sized <em>to the production</em></h2>
-                <p>Pick by how many projects you run and how many departments each one needs.</p>
-              </Reveal>
-              <Reveal>
-                <ul className="lp-plans">
-                  {PRICING_PLANS.map(plan => (
-                    <li key={plan.id}>
-                      <Link to="/pricing">
-                        <strong>{plan.name}</strong>
-                        <span>{plan.tagline}</span>
-                        <b>{plan.projectLimit} projects</b>
-                        <b>{plan.departmentLimit} departments each</b>
-                        <ArrowRight size={18} />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </Reveal>
-            </div>
-          </section>
-
-          <section id="about" className="lp-section">
-            <div className="lp-wrap lp-about">
-              <Reveal>
-                <h2>Made for the people <em>behind the camera</em></h2>
-              </Reveal>
-              <Reveal>
-                <p>ProdSync is built by Tubelight Mediaworks to keep production teams connected and informed, from the first plan to the final report.</p>
-                <p>
-                  <a href="tel:+919176011604">+91 91760 11604</a>
-                  <a href="mailto:dhruva@tubelightmediaworks.com">dhruva@tubelightmediaworks.com</a>
-                </p>
-              </Reveal>
-            </div>
-          </section>
-
-          <section className="lp-close">
-            <Art src={art.slate} />
-            <div className="lp-wrap">
-              <Reveal>
-                <h2>Quiet on set. <em>Roll ProdSync.</em></h2>
-                <p>The Go plan starts with a 14-day free trial.</p>
-                <div className="lp-actions">
-                  <StartButton>Get started<ArrowRight size={16} /></StartButton>
-                  <Link to="/contact" className="lp-btn is-line">Talk to us</Link>
-                </div>
-              </Reveal>
-            </div>
-          </section>
-        </main>
-
-        <footer className="lp-footer">
-          <div className="lp-wrap">
-            <span className="lp-logo">ProdSync</span>
-            <nav aria-label="Footer">
-              <a href="#features">Features</a>
-              <a href="#modules">Departments</a>
-              <Link to="/pricing">Pricing</Link>
-              <Link to="/about">About</Link>
-              <Link to="/contact">Contact</Link>
-              <Link to="/privacy">Privacy</Link>
-            </nav>
-            <small>© 2026 ProdSync. All rights reserved.</small>
+    <LandingShell title="ProdSync — Production Management Platform">
+      <section ref={hero} className="lp-hero">
+        <motion.div className="lp-hero-art" style={{ y: artY }}><Art name="hero" eager /></motion.div>
+        <motion.div className="lp-wrap" style={{ y: copyY }}>
+          <h1>
+            <span><span>Run the whole</span></span>
+            <span><span>shoot from</span></span>
+            <span><span><em>one place</em></span></span>
+          </h1>
+          <p>Crew, vehicles, gear, budgets and approvals for film productions, live on every phone in the unit.</p>
+          <div className="lp-actions">
+            <StartButton>Get started<ArrowRight size={16} /></StartButton>
+            <a href="#preview" className="lp-btn is-line">See the app</a>
           </div>
-          <FooterBranding />
-        </footer>
-      </div>
-    </MotionConfig>
+        </motion.div>
+      </section>
+
+      <section id="preview" className="lp-section lp-preview">
+        <div className="lp-wrap">
+          <Reveal className="lp-head is-tight">
+            <h2>The whole shoot, <em>on one screen</em></h2>
+            <p>This is the dashboard your producer opens every morning, with a sample production in it.</p>
+          </Reveal>
+          <Reveal><AppWindow Demo={DashboardDemo} /></Reveal>
+        </div>
+      </section>
+
+      <Statement />
+
+      <section className="lp-section">
+        <div className="lp-wrap">
+          <Reveal className="lp-head is-tight">
+            <h2>Don’t take our word, <em>try it</em></h2>
+            <p>These are the real screens on sample data. Nothing you click is saved.</p>
+          </Reveal>
+          <Reveal><Features /></Reveal>
+        </div>
+      </section>
+
+      <section id="modules" className="lp-section">
+        <div className="lp-wrap">
+          <Reveal className="lp-head is-tight">
+            <h2>The rest of the unit, <em>covered</em></h2>
+            <p>Every department gets its own workspace, and they all feed the same project.</p>
+          </Reveal>
+          <Reveal>
+            <Departments />
+          </Reveal>
+        </div>
+      </section>
+
+      <section className="lp-section">
+        <div className="lp-wrap">
+          <Reveal className="lp-head"><h2>From budget sheet <em>to first call</em></h2></Reveal>
+          <ol className="lp-steps">
+            {STEPS.map((step, index) => (
+              <li key={step.title}>
+                <Reveal>
+                  <b>{index + 1}</b>
+                  <h3>{step.title}</h3>
+                  <p>{step.body}</p>
+                </Reveal>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section id="pricing" className="lp-section">
+        <div className="lp-wrap">
+          <Reveal className="lp-head is-tight">
+            <h2>Plans sized <em>to the production</em></h2>
+            <p>Pick by how many projects you run and how many departments each one needs. <Link to="/pricing">Compare plans</Link></p>
+          </Reveal>
+          <Reveal><Plans /></Reveal>
+        </div>
+      </section>
+
+      <section id="about" className="lp-section">
+        <div className="lp-wrap lp-about">
+          <Reveal><Art name="chairCrop" /></Reveal>
+          <Reveal>
+            <h2>Made for the people <em>behind the camera</em></h2>
+            <p>ProdSync is built by Tubelight Mediaworks to keep production teams connected and informed, from the first plan to the final report.</p>
+            <ContactLinks />
+            <Link to="/about" className="lp-btn is-line">More about ProdSync<ArrowRight size={16} /></Link>
+          </Reveal>
+        </div>
+      </section>
+    </LandingShell>
   )
 }
