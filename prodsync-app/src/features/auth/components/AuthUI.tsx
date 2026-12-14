@@ -1,7 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { CSSProperties, ReactNode } from 'react'
-import { CheckCircle2, Eye, EyeOff, KeyRound, ArrowRight, ArrowLeft, Sparkles, XCircle } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { CheckCircle2, Circle, Eye, EyeOff, ArrowRight, ArrowLeft, Sparkles } from 'lucide-react'
 
 export const getThemeVars = (isDark: boolean): CSSProperties => ({
   '--auth-bg': isDark
@@ -85,45 +84,26 @@ export function StageFrame({ width, panelKey, children }: { width: string; panel
   )
 }
 
-function RequiredLabel({ children }: { children: ReactNode }) {
-  return (
-    <span style={{ fontSize: '0.7rem', fontWeight: 600, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>
-      {children}
-      <span style={{ color: '#f97316', marginLeft: '4px' }}>*</span>
-    </span>
-  )
-}
-
+// Field, PasswordField, ChecklistItem and Notice are styled by the .authfx-* rules in AuthPage.
 export function Field({
   label,
-  icon: Icon,
   placeholder,
   value,
   onChange,
   type = 'text',
-  required = false,
+  autoComplete,
 }: {
   label: string
-  icon: LucideIcon
   placeholder: string
   value: string
   onChange: (value: string) => void
   type?: 'text' | 'email' | 'tel'
-  required?: boolean
+  autoComplete?: string
 }) {
   return (
-    <label style={{ display: 'grid', gap: '6px' }}>
-      {required ? <RequiredLabel>{label}</RequiredLabel> : <span style={{ fontSize: '0.7rem', fontWeight: 600, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>{label}</span>}
-      <span className="authfx-input-shell" style={{ height: '40px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '10px', padding: '0 12px', ...insetStyle() }}>
-        <Icon size={16} style={{ color: 'var(--auth-soft)', flexShrink: 0 }} />
-        <input
-          value={value}
-          onChange={event => onChange(event.target.value)}
-          type={type}
-          placeholder={placeholder}
-          style={{ width: '100%', border: 0, outline: 0, background: 'transparent', color: 'var(--auth-text)', fontSize: '0.86rem' }}
-        />
-      </span>
+    <label className="authfx-row">
+      <span className="authfx-label">{label}</span>
+      <input value={value} onChange={event => onChange(event.target.value)} type={type} placeholder={placeholder} autoComplete={autoComplete} />
     </label>
   )
 }
@@ -135,7 +115,7 @@ export function PasswordField({
   visible,
   onToggleVisibility,
   placeholder,
-  required = false,
+  autoComplete,
 }: {
   label: string
   value: string
@@ -143,48 +123,30 @@ export function PasswordField({
   visible: boolean
   onToggleVisibility: () => void
   placeholder: string
-  required?: boolean
+  autoComplete?: string
 }) {
   return (
-    <label style={{ display: 'grid', gap: '6px' }}>
-      {required ? <RequiredLabel>{label}</RequiredLabel> : <span style={{ fontSize: '0.7rem', fontWeight: 600, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>{label}</span>}
-      <span className="authfx-input-shell" style={{ height: '40px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '10px', padding: '0 6px 0 12px', ...insetStyle() }}>
-        <KeyRound size={16} style={{ color: 'var(--auth-soft)', flexShrink: 0 }} />
-        <input
-          value={value}
-          onChange={event => onChange(event.target.value)}
-          type={visible ? 'text' : 'password'}
-          placeholder={placeholder}
-          style={{ width: '100%', border: 0, outline: 0, background: 'transparent', color: 'var(--auth-text)', fontSize: '0.86rem' }}
-        />
-        <button
-          type="button"
-          onClick={onToggleVisibility}
-          aria-label={visible ? 'Hide password' : 'Show password'}
-          style={{ width: '32px', height: '32px', border: 0, borderRadius: '6px', background: 'transparent', color: 'var(--auth-soft)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-        >
-          {visible ? <EyeOff size={16} /> : <Eye size={16} />}
-        </button>
-      </span>
+    <label className="authfx-row">
+      <span className="authfx-label">{label}</span>
+      <input value={value} onChange={event => onChange(event.target.value)} type={visible ? 'text' : 'password'} placeholder={placeholder} autoComplete={autoComplete} />
+      <button type="button" className="authfx-eye" onClick={onToggleVisibility} aria-label={visible ? 'Hide password' : 'Show password'}>
+        {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+      </button>
     </label>
   )
 }
 
 export function ChecklistItem({ passed, label }: { passed: boolean; label: string }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: passed ? '#f97316' : 'var(--auth-muted)', fontSize: '0.81rem' }}>
-      {passed ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
+    <li className={passed ? 'is-passed' : undefined}>
+      {passed ? <CheckCircle2 size={14} /> : <Circle size={14} />}
       <span>{label}</span>
-    </div>
+    </li>
   )
 }
 
 export function Notice({ tone, children }: { tone: 'error' | 'info'; children: ReactNode }) {
-  return (
-    <div style={{ padding: '10px 12px', borderRadius: '8px', border: tone === 'error' ? '1px solid rgba(239,68,68,0.28)' : '1px solid rgba(249,115,22,0.28)', background: tone === 'error' ? 'rgba(239,68,68,0.1)' : 'rgba(249,115,22,0.1)', color: tone === 'error' ? '#f87171' : '#fb923c', fontSize: '0.82rem', lineHeight: 1.5 }}>
-      {children}
-    </div>
-  )
+  return <div role={tone === 'error' ? 'alert' : 'status'} className={`authfx-notice is-${tone}`}>{children}</div>
 }
 
 export function StepFooter({

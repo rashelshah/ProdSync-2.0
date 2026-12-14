@@ -1,34 +1,13 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
-import {
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  Clapperboard,
-  Mail,
-  Moon,
-  Phone,
-  Sun,
-  User as UserIcon,
-  XCircle,
-  type LucideIcon,
-} from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, Clapperboard, Moon, Sun } from 'lucide-react'
+import loginArt from '@/assets/login-film-set.webp'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { getDefaultAuthorizedPath } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { showError, showInfo, showLoading, showSuccess } from '@/lib/toast'
 import type { User } from '@/types'
-
-import {
-  getThemeVars,
-  surfaceStyle,
-  insetStyle,
-  primaryButtonStyle,
-  secondaryButtonStyle,
-  StageFrame,
-  Field,
-  PasswordField,
-} from '@/features/auth/components/AuthUI'
+import { ChecklistItem, Field, Notice, PasswordField } from '@/features/auth/components/AuthUI'
 
 type AuthMode = 'signin' | 'signup'
 type SignupStep = 'identity' | 'confirmation'
@@ -43,21 +22,88 @@ interface PasswordChecks {
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const localStyles = `
-.authfx-root{position:relative;min-height:100vh;overflow-x:hidden;background:var(--auth-bg);color:var(--auth-text)}
-.authfx-shell{position:relative;z-index:1;min-height:100vh;max-width:960px;margin:0 auto;padding:24px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.authfx-stage{width:100%;max-width:var(--stage-width);padding:22px 24px;border-radius:14px;background:var(--stage-bg);border:1px solid var(--stage-border);box-shadow:var(--stage-shadow)}
-.authfx-panel{animation:authfx-enter .3s cubic-bezier(.22,1,.36,1) both}
-.authfx-grid{display:grid;gap:12px}
-.authfx-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
-.authfx-summary{display:grid;gap:10px}
-.authfx-meter{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.authfx-meter span{height:5px;border-radius:999px;background:rgba(160,160,170,.24);transition:background .2s ease}
-.authfx-meter span.is-on{background:#f97316}
-.authfx-input-shell{transition:box-shadow 150ms ease}
-.authfx-input-shell:focus-within{box-shadow:0 0 0 1px #f97316,0 0 0 3px rgba(249,115,22,0.16) !important}
-@media (max-width:900px){.authfx-summary{grid-template-columns:1fr}}
-@media (max-width:680px){.authfx-shell{padding:72px 16px 28px}.authfx-grid-2{grid-template-columns:1fr}.authfx-stage{padding:18px}}
-@keyframes authfx-enter{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.authfx-root{--paper:#fbf9f5;--row:#ffffff;--ink:#17110d;--ink-2:#5d544c;--ink-3:#756b62;--line:rgba(23,17,13,.13);--accent:#c44d07;--cta:#17110d;--cta-fg:#fbf9f5;
+  display:grid;grid-template-columns:minmax(440px,min(38%,680px)) minmax(0,1fr);min-height:100dvh;background:var(--paper);color:var(--ink)}
+.dark .authfx-root{--paper:#0b0a09;--row:#151312;--ink:#f5f0ea;--ink-2:#b0a79e;--ink-3:#8f867d;--line:rgba(255,240,225,.13);--accent:#ff8c38;--cta:#f5f0ea;--cta-fg:#17110d}
+.authfx-root :is(a,button):focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+
+.authfx-side{display:flex;flex-direction:column;min-height:100dvh;padding:28px clamp(28px,3.4vw,56px)}
+.authfx-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.authfx-brand{display:inline-flex;align-items:center;gap:8px;font-size:.95rem;font-weight:600;letter-spacing:-.02em;cursor:pointer}
+.authfx-brand svg:first-child{color:var(--ink-3);transition:transform .2s ease}
+.authfx-brand:hover svg:first-child{transform:translateX(-3px)}
+.authfx-nav{display:flex;gap:18px;font-size:.84rem;font-weight:500}
+.authfx-nav button{padding:6px 0;color:var(--ink-3);cursor:pointer;border-bottom:1.5px solid transparent;transition:color .15s ease,border-color .15s ease}
+.authfx-nav button:hover{color:var(--ink)}
+.authfx-nav button[aria-current]{color:var(--ink);border-color:var(--accent)}
+
+.authfx-main{width:100%;margin:auto 0;padding:40px 0;animation:authfx-enter .5s cubic-bezier(.22,1,.36,1) both}
+.authfx-title{font-family:"Newsreader",Georgia,serif;font-size:clamp(2.6rem,3.7vw,3.7rem);font-weight:400;line-height:.98;letter-spacing:-.04em;text-wrap:balance}
+.authfx-copy{margin-top:16px;max-width:38ch;font-size:.92rem;line-height:1.55;color:var(--ink-2)}
+.authfx-form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:32px}
+
+.authfx-rows{border:1px solid var(--line);border-radius:8px;background:var(--row)}
+.authfx-row{display:flex;align-items:center;min-height:52px;padding:0 8px 0 16px;border-radius:7px;cursor:text;transition:box-shadow .15s ease}
+.authfx-row + .authfx-row{border-top:1px solid var(--line);border-top-left-radius:0;border-top-right-radius:0}
+.authfx-row:not(:last-child){border-bottom-left-radius:0;border-bottom-right-radius:0}
+.authfx-row:focus-within{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.authfx-label{flex:0 0 92px;font-size:.84rem;font-weight:600}
+.authfx-row input{flex:1;min-width:0;height:50px;border:0;outline:0;background:transparent;color:var(--ink);font-size:.9rem}
+.authfx-row input::placeholder{color:var(--ink-3);opacity:1}
+.authfx-row input:-webkit-autofill{-webkit-text-fill-color:var(--ink);box-shadow:inset 0 0 0 99px var(--row)}
+.authfx-eye{flex:none;display:grid;place-items:center;width:40px;height:40px;color:var(--ink-3);cursor:pointer}
+.authfx-eye:hover{color:var(--ink)}
+
+.authfx-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:50px;width:100%;padding:0 20px;border-radius:8px;font-size:.9rem;font-weight:600;cursor:pointer;transition:background-color .18s ease,border-color .18s ease,color .18s ease}
+.authfx-btn:disabled{opacity:.6;cursor:not-allowed}
+.authfx-btn.is-cta{background:var(--cta);color:var(--cta-fg)}
+.authfx-btn.is-cta:hover:not(:disabled){background:#ff6214;color:#17110d}
+.authfx-btn.is-cta svg{transition:transform .18s ease}
+.authfx-btn.is-cta:hover:not(:disabled) svg{transform:translateX(4px)}
+.authfx-btn.is-line{border:1px solid var(--line)}
+.authfx-btn.is-line:hover:not(:disabled){border-color:var(--ink-3);background:var(--row)}
+.authfx-link{justify-self:end;font-size:.84rem;font-weight:500;color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px;cursor:pointer}
+.authfx-link:hover{color:var(--accent);text-decoration-color:currentColor}
+
+.authfx-strength{display:flex;align-items:center;gap:4px;font-size:.8rem;color:var(--ink-2)}
+.authfx-strength i{flex:1;height:3px;border-radius:2px;background:var(--line);transition:background-color .2s ease}
+.authfx-strength i.is-on{background:#ff6214}
+.authfx-strength span{min-width:52px;text-align:right;font-weight:600}
+.authfx-checks{display:flex;flex-wrap:wrap;gap:6px 16px;list-style:none;font-size:.8rem;color:var(--ink-3)}
+.authfx-checks li{display:inline-flex;align-items:center;gap:6px}
+.authfx-checks li.is-passed{color:var(--ink)}
+.authfx-checks li.is-passed svg{color:var(--accent)}
+.authfx-notice{padding:12px 14px;border-radius:8px;font-size:.86rem;line-height:1.5}
+.authfx-notice.is-error{background:rgba(200,30,30,.09);color:#a81f1f}
+.authfx-notice.is-info{background:rgba(255,98,20,.11);color:#93390a}
+.dark .authfx-notice.is-error{background:rgba(255,90,90,.13);color:#ff9d9d}
+.dark .authfx-notice.is-info{color:#ffb583}
+
+.authfx-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 18px;font-size:.8rem;color:var(--ink-3)}
+.authfx-foot nav{display:flex;gap:18px}
+.authfx-foot a:hover{color:var(--ink)}
+
+.authfx-art{position:sticky;top:0;height:100dvh;overflow:hidden;background:#f9590f}
+.authfx-art img{width:100%;height:100%;object-fit:cover;object-position:46% 72%;animation:authfx-art 1.4s cubic-bezier(.22,1,.36,1) both}
+.authfx-theme{position:absolute;top:24px;right:24px;display:grid;place-items:center;width:40px;height:40px;border-radius:8px;background:#fbf9f5;color:#17110d;cursor:pointer}
+.authfx-theme:hover{background:#17110d;color:#fbf9f5}
+.authfx-chip{position:absolute;left:24px;bottom:24px;display:inline-flex;align-items:center;gap:8px;padding:9px 13px;border-radius:6px;background:#fbf9f5;color:#17110d;font-size:.82rem;font-weight:500}
+
+@media (max-width:899px){
+  .authfx-root{display:flex;flex-direction:column}
+  .authfx-art{order:-1;position:relative;flex:none;height:clamp(190px,32dvh,340px)}
+  .authfx-art img{object-position:46% 62%}
+  .authfx-theme{top:14px;right:14px}
+  .authfx-chip{display:none}
+  .authfx-side{flex:1;min-height:0;padding:18px 20px 24px}
+  .authfx-main{margin:0;padding:30px 0 36px}
+  .authfx-form{margin-top:24px}
+  .authfx-row input{font-size:1rem}
+  .authfx-foot{margin-top:auto}
+}
+@keyframes authfx-enter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes authfx-art{from{transform:scale(1.06)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.authfx-main,.authfx-art img{animation:none}}
 `
 
 function getPasswordChecks(password: string): PasswordChecks {
@@ -82,7 +128,6 @@ export function AuthPage() {
   const navigate = useNavigate()
   const { theme, toggleTheme } = useTheme()
   const isDark = theme === 'dark'
-  const themeVars = getThemeVars(isDark)
 
   const signInWithEmail = useAuthStore(state => state.signInWithEmail)
   const signInWithGoogle = useAuthStore(state => state.signInWithGoogle)
@@ -265,261 +310,138 @@ export function AuthPage() {
     setSignupStep('confirmation')
   }
 
-  const sectionTitleStyle: CSSProperties = {
-    fontSize: '1.25rem',
-    lineHeight: 1.25,
-    fontWeight: 600,
-    letterSpacing: '-0.02em',
-  }
-
-  const copyStyle: CSSProperties = {
-    marginTop: '4px',
-    fontSize: '0.84rem',
-    lineHeight: 1.5,
-    color: 'var(--auth-muted)',
-  }
-
   return (
-    <div className="authfx-root" style={themeVars}>
+    <div className="authfx-root">
       <style>{localStyles}</style>
 
-      <button
-        onClick={() => navigate('/')}
-        aria-label="Back to landing page"
-        style={{
-          position: 'fixed',
-          top: '16px',
-          left: '16px',
-          zIndex: 40,
-          width: '36px',
-          height: '36px',
-          borderRadius: '8px',
-          border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #e4e4e7',
-          background: isDark ? '#18181b' : '#ffffff',
-          color: isDark ? '#ffffff' : '#18181b',
-          cursor: 'pointer',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <ArrowLeft size={16} />
-      </button>
+      <div className="authfx-side">
+        <header className="authfx-head">
+          <button type="button" className="authfx-brand" onClick={() => navigate('/')} aria-label="Back to ProdSync landing page">
+            <ArrowLeft size={15} />
+            ProdSync
+          </button>
+          <nav className="authfx-nav" aria-label="Account">
+            <button type="button" onClick={openSignIn} aria-current={mode === 'signin' ? 'page' : undefined}>Sign in</button>
+            <button type="button" onClick={openSignUp} aria-current={mode === 'signup' ? 'page' : undefined}>Create account</button>
+          </nav>
+        </header>
 
-      <button
-        onClick={toggleTheme}
-        aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
-        style={{
-          position: 'fixed',
-          top: '16px',
-          right: '16px',
-          zIndex: 40,
-          width: '36px',
-          height: '36px',
-          borderRadius: '8px',
-          border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #e4e4e7',
-          background: isDark ? '#18181b' : '#ffffff',
-          color: isDark ? '#ffffff' : '#18181b',
-          cursor: 'pointer',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        {isDark ? <Sun size={16} /> : <Moon size={16} />}
-      </button>
+        <main key={stepKey} className="authfx-main">
+          {mode === 'signin' ? (
+            <>
+              <h1 className="authfx-title">Welcome back <em>to set</em></h1>
+              <p className="authfx-copy">Sign in to continue to your production workspace.</p>
 
-      <div className="authfx-shell">
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', textAlign: 'center', marginBottom: '16px' }}>
-          <div style={{ width: '40px', height: '40px', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#000000', background: '#f97316' }}>
-            <Clapperboard size={18} />
-          </div>
-          <div>
-            <div style={{ fontSize: '1.15rem', lineHeight: 1.2, fontWeight: 600, letterSpacing: '-0.025em' }}>ProdSync</div>
-            <div style={{ marginTop: '2px', fontSize: '0.82rem', color: 'var(--auth-muted)' }}>Production control for film teams</div>
-          </div>
-        </div>
-        {mode === 'signin' ? (
-          <StageFrame width="420px" panelKey={stepKey}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', padding: '4px', borderRadius: '10px', ...insetStyle() }}>
-              <button type="button" onClick={openSignIn} style={{ border: 0, borderRadius: '7px', height: '34px', fontSize: '0.84rem', fontWeight: 600, color: '#000000', background: '#f97316', cursor: 'pointer' }}>Sign In</button>
-              <button type="button" onClick={openSignUp} style={{ border: 0, borderRadius: '7px', height: '34px', fontSize: '0.84rem', fontWeight: 600, color: 'var(--auth-muted)', background: 'transparent', cursor: 'pointer' }}>Create Account</button>
-            </div>
+              <form onSubmit={handleSignIn} className="authfx-form">
+                <div className="authfx-rows">
+                  <Field label="Email" placeholder="crew@prodsync.app" value={signInEmail} onChange={setSignInEmail} type="email" autoComplete="email" />
+                  <PasswordField label="Password" value={signInPassword} onChange={setSignInPassword} visible={signInPasswordVisible} onToggleVisibility={() => setSignInPasswordVisible(current => !current)} placeholder="Enter your password" autoComplete="current-password" />
+                </div>
 
-            <form onSubmit={handleSignIn} style={{ display: 'grid', gap: '12px', marginTop: '16px' }}>
-              <div>
-                <h1 style={sectionTitleStyle}>Welcome Back</h1>
-                <p style={copyStyle}>Sign in to continue to your production workspace.</p>
-              </div>
+                <button type="button" className="authfx-link" onClick={() => { resetMessages(); setInfo('Contact your Executive Producer or workspace administrator to reset your password.'); showInfo('Contact your producer for password recovery.', { id: 'auth-password-recovery' }) }}>
+                  Forgot password?
+                </button>
 
-              <button type="button" onClick={handleGoogleLogin} disabled={authAction !== null} style={{ width: '100%', ...secondaryButtonStyle(isDark, authAction !== null) }}>
-                {authAction === 'google' ? <span className="ui-spinner" /> : (
+                {error ? <Notice tone="error">{error}</Notice> : null}
+                {info ? <Notice tone="info">{info}</Notice> : null}
+
+                <button type="submit" disabled={authAction !== null} className="authfx-btn is-cta">
+                  {authAction === 'signin' ? <><span className="ui-spinner" />Signing in...</> : <>Sign in<ArrowRight size={16} /></>}
+                </button>
+                <button type="button" onClick={handleGoogleLogin} disabled={authAction !== null} className="authfx-btn is-line">
+                  {authAction === 'google' ? <span className="ui-spinner" /> : (
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
                     <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.16v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
                     <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.16C1.43 8.55 1 10.22 1 12s.43 3.45 1.16 4.93l2.85-2.22.83-.62z" fill="#FBBC05"/>
                     <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.16 7.07l3.68 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
                   </svg>
-                )}
-                {authAction === 'google' ? 'Opening Google...' : 'Continue with Google'}
-              </button>
-
-              <Field label="Email" icon={Mail} placeholder="crew@prodsync.app" value={signInEmail} onChange={setSignInEmail} type="email" />
-              <PasswordField label="Password" value={signInPassword} onChange={setSignInPassword} visible={signInPasswordVisible} onToggleVisibility={() => setSignInPasswordVisible(current => !current)} placeholder="Enter your password" />
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button type="button" onClick={() => { resetMessages(); setInfo('Contact your Executive Producer or workspace administrator to reset your password.'); showInfo('Contact your producer for password recovery.', { id: 'auth-password-recovery' }) }} style={{ border: 0, background: 'transparent', color: '#f97316', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}>
-                  Forgot Password?
+                  )}
+                  {authAction === 'google' ? 'Opening Google...' : 'Continue with Google'}
                 </button>
-              </div>
+              </form>
+            </>
+          ) : signupStep === 'identity' ? (
+            <>
+              <h1 className="authfx-title">Join the crew <em>before call time</em></h1>
+              <p className="authfx-copy">Set up your account details. Project roles are assigned per production.</p>
 
-              {error ? <Notice tone="error">{error}</Notice> : null}
-              {info ? <Notice tone="info">{info}</Notice> : null}
-
-              <button type="submit" disabled={authAction !== null} style={primaryButtonStyle(authAction !== null)}>
-                {authAction === 'signin' ? <span className="ui-spinner" /> : 'Sign In'}
-                {authAction === 'signin' ? 'Signing In...' : null}
-                {authAction === 'signin' ? null : <ArrowRight size={16} />}
-              </button>
-            </form>
-          </StageFrame>
-        ) : signupStep === 'identity' ? (
-          <StageFrame width="480px" panelKey={stepKey}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', padding: '4px', borderRadius: '10px', ...insetStyle() }}>
-              <button type="button" onClick={openSignIn} style={{ border: 0, borderRadius: '7px', height: '34px', fontSize: '0.84rem', fontWeight: 600, color: 'var(--auth-muted)', background: 'transparent', cursor: 'pointer' }}>Sign In</button>
-              <button type="button" onClick={openSignUp} style={{ border: 0, borderRadius: '7px', height: '34px', fontSize: '0.84rem', fontWeight: 600, color: '#000000', background: '#f97316', cursor: 'pointer' }}>Create Account</button>
-            </div>
-
-            <form onSubmit={handleIdentityContinue} style={{ display: 'grid', gap: '12px', marginTop: '16px' }}>
-              <div>
-                <h1 style={sectionTitleStyle}>Create Your Account</h1>
-                <p style={copyStyle}>Set up your account details. Project roles are assigned per production.</p>
-              </div>
-
-              <div className="authfx-grid authfx-grid-2">
-                <Field label="Full Name" icon={UserIcon} placeholder="Alex Rivera" value={fullName} onChange={setFullName} required />
-                <Field label="Phone Number" icon={Phone} placeholder="+91 98765 43210" value={phone} onChange={setPhone} type="tel" required />
-              </div>
-
-              <Field label="Email" icon={Mail} placeholder="you@production.com" value={email} onChange={setEmail} type="email" required />
-
-              <div className="authfx-grid authfx-grid-2">
-                <PasswordField label="Password" value={password} onChange={setPassword} visible={passwordVisible} onToggleVisibility={() => setPasswordVisible(current => !current)} placeholder="Create password" required />
-                <PasswordField label="Confirm Password" value={confirmPassword} onChange={setConfirmPassword} visible={confirmPasswordVisible} onToggleVisibility={() => setConfirmPasswordVisible(current => !current)} placeholder="Repeat password" required />
-              </div>
-
-              <div style={{ borderRadius: '10px', padding: '12px 14px', ...surfaceStyle(isDark) }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 600, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--auth-muted)' }}>
-                    Password Strength · <span style={{ color: 'var(--auth-text)' }}>{passwordStrength.label}</span>
-                  </div>
-                  <div style={{ color: passwordStrength.score >= 3 ? '#f97316' : 'var(--auth-soft)', fontSize: '0.78rem', fontWeight: 500 }}>
-                    {passwordStrength.score}/4 rules
-                  </div>
+              <form onSubmit={handleIdentityContinue} className="authfx-form">
+                <div className="authfx-rows">
+                  <Field label="Full name" placeholder="Alex Rivera" value={fullName} onChange={setFullName} autoComplete="name" />
+                  <Field label="Phone" placeholder="+91 98765 43210" value={phone} onChange={setPhone} type="tel" autoComplete="tel" />
+                  <Field label="Email" placeholder="you@production.com" value={email} onChange={setEmail} type="email" autoComplete="email" />
+                  <PasswordField label="Password" value={password} onChange={setPassword} visible={passwordVisible} onToggleVisibility={() => setPasswordVisible(current => !current)} placeholder="Create password" autoComplete="new-password" />
+                  <PasswordField label="Confirm" value={confirmPassword} onChange={setConfirmPassword} visible={confirmPasswordVisible} onToggleVisibility={() => setConfirmPasswordVisible(current => !current)} placeholder="Repeat password" autoComplete="new-password" />
                 </div>
 
-                <div className="authfx-meter" style={{ marginTop: '10px' }}>
+                <div className="authfx-strength" role="img" aria-label={`Password strength: ${passwordStrength.label}, ${passwordStrength.score} of 4 rules met`}>
                   {Array.from({ length: 4 }).map((_, index) => (
-                    <span key={index} className={index < passwordStrength.score ? 'is-on' : ''} />
+                    <i key={index} className={index < passwordStrength.score ? 'is-on' : undefined} />
                   ))}
+                  <span>{password ? passwordStrength.label : ''}</span>
                 </div>
-
-                <div style={{ marginTop: '10px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '6px' }}>
+                <ul className="authfx-checks">
                   <ChecklistItem passed={passwordChecks.minLength} label="Min 8 characters" />
                   <ChecklistItem passed={passwordChecks.uppercase} label="1 uppercase letter" />
                   <ChecklistItem passed={passwordChecks.number} label="1 number" />
                   <ChecklistItem passed={passwordChecks.special} label="1 special character" />
                   <ChecklistItem passed={passwordsMatch} label="Passwords match" />
+                </ul>
+
+                {error ? <Notice tone="error">{error}</Notice> : null}
+
+                <button type="submit" disabled={authAction === 'signup'} className="authfx-btn is-cta">
+                  {authAction === 'signup' ? <><span className="ui-spinner" />Creating account...</> : <>Create account<ArrowRight size={16} /></>}
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              <h1 className="authfx-title">You&apos;re ready <em>to roll</em></h1>
+              <p className="authfx-copy">Use a project code or invite link from your producer to join a project.</p>
+
+              <div className="authfx-form">
+                <div className="authfx-rows">
+                  <div className="authfx-row" style={{ cursor: 'default' }}>
+                    <span className="authfx-label">Account</span>
+                    <span>{createdUser?.name ?? (fullName || user?.name || 'ProdSync User')}</span>
+                  </div>
                 </div>
+                {info ? <Notice tone="info">{info}</Notice> : null}
+                <button
+                  type="button"
+                  className="authfx-btn is-cta"
+                  onClick={() => {
+                    setAuthAction('workspace')
+                    showLoading('Opening workspace...', { id: 'auth-workspace' })
+                    navigate('/projects', { replace: true })
+                  }}
+                  disabled={authAction === 'workspace'}
+                >
+                  {authAction === 'workspace' ? <><span className="ui-spinner" />Opening workspace...</> : <>Enter workspace<ArrowRight size={16} /></>}
+                </button>
               </div>
+            </>
+          )}
+        </main>
 
-              {error ? <Notice tone="error">{error}</Notice> : null}
-
-              <button type="submit" disabled={authAction === 'signup'} style={primaryButtonStyle(authAction === 'signup')}>
-                {authAction === 'signup' ? <span className="ui-spinner" /> : null}
-                {authAction === 'signup' ? 'Creating Account...' : 'Create Account'}
-                {authAction !== 'signup' ? <ArrowRight size={16} /> : null}
-              </button>
-            </form>
-          </StageFrame>
-        ) : (
-          <StageFrame width="460px" panelKey={stepKey}>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ width: '48px', height: '48px', margin: '0 auto 12px', borderRadius: '12px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#000000', background: '#f97316' }}>
-                <CheckCircle2 size={22} />
-              </div>
-              <h1 style={sectionTitleStyle}>You&apos;re Ready</h1>
-              <p style={copyStyle}>Use a project code or invite link from your producer to join a project.</p>
-
-              <div className="authfx-summary" style={{ margin: '16px 0', padding: '12px 14px', borderRadius: '10px', textAlign: 'left', ...surfaceStyle(isDark) }}>
-                <SummaryCard title="Account Name" value={createdUser?.name ?? (fullName || user?.name || 'ProdSync User')} icon={UserIcon} isDark={isDark} />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthAction('workspace')
-                  showLoading('Opening workspace...', { id: 'auth-workspace' })
-                  navigate('/projects', { replace: true })
-                }}
-                disabled={authAction === 'workspace'}
-                style={{ width: '100%', ...primaryButtonStyle(authAction === 'workspace') }}
-              >
-                {authAction === 'workspace' ? <span className="ui-spinner" /> : 'Enter Workspace'}
-                {authAction === 'workspace' ? 'Opening Workspace...' : null}
-                {authAction === 'workspace' ? null : <ArrowRight size={16} />}
-              </button>
-              {info ? <div style={{ marginTop: '12px' }}><Notice tone="info">{info}</Notice></div> : null}
-            </div>
-          </StageFrame>
-        )}
-
-        <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'center', gap: '16px', flexWrap: 'wrap', color: 'var(--auth-soft)', fontSize: '0.8rem' }}>
-          <a href="#privacy" style={{ color: 'inherit', textDecoration: 'none' }}>Privacy Policy</a>
-          <a href="#terms" style={{ color: 'inherit', textDecoration: 'none' }}>Terms of Service</a>
-          <a href="#help" style={{ color: 'inherit', textDecoration: 'none' }}>Help Center</a>
-        </div>
+        <footer className="authfx-foot">
+          <nav aria-label="Legal and help">
+            <Link to="/privacy">Privacy</Link>
+            <a href="#terms">Terms</a>
+            <Link to="/contact">Help</Link>
+          </nav>
+          <span>Production control for film teams</span>
+        </footer>
       </div>
-    </div>
-  )
-}
 
-function ChecklistItem({ passed, label }: { passed: boolean; label: string }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: passed ? '#ff6a3d' : 'var(--auth-muted)', fontSize: '0.92rem' }}>
-      {passed ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
-      <span>{label}</span>
-    </div>
-  )
-}
-
-function Notice({ tone, children }: { tone: 'error' | 'info'; children: ReactNode }) {
-  return (
-    <div style={{ padding: '12px 14px', borderRadius: '18px', background: tone === 'error' ? 'rgba(239,68,68,0.1)' : 'rgba(255,106,61,0.1)', color: tone === 'error' ? '#c33f2f' : '#c54a22', fontSize: '0.92rem', lineHeight: 1.6 }}>
-      {children}
-    </div>
-  )
-}
-
-function SummaryCard({
-  title,
-  value,
-  icon: Icon,
-  isDark,
-}: {
-  title: string
-  value: string
-  icon: LucideIcon
-  isDark: boolean
-}) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-      <div style={{ width: '36px', height: '36px', borderRadius: '8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#f97316', ...surfaceStyle(isDark) }}>
-        <Icon size={16} />
-      </div>
-      <div>
-        <div style={{ fontSize: '0.68rem', fontWeight: 600, color: 'var(--auth-soft)', letterSpacing: '0.14em', textTransform: 'uppercase' }}>{title}</div>
-        <div style={{ fontSize: '0.9rem', fontWeight: 600 }}>{value}</div>
+      <div className="authfx-art">
+        <img src={loginArt} alt="" fetchPriority="high" />
+        <button type="button" className="authfx-theme" onClick={toggleTheme} aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}>
+          {isDark ? <Sun size={17} /> : <Moon size={17} />}
+        </button>
+        <div className="authfx-chip"><Clapperboard size={15} />Every department, one call sheet</div>
       </div>
     </div>
   )
