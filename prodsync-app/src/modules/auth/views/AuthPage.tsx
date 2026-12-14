@@ -90,17 +90,17 @@ const localStyles = `
 .authfx-chip{position:absolute;left:24px;bottom:24px;display:inline-flex;align-items:center;gap:8px;padding:9px 13px;border-radius:6px;background:#fbf9f5;color:#17110d;font-size:.82rem;font-weight:500}
 
 @media (max-width:899px){
-  .authfx-root{display:flex;flex-direction:column}
-  .authfx-art{order:-1;position:relative;flex:none;height:clamp(190px,32dvh,340px)}
-  .authfx-art img{object-position:46% 62%}
-  .authfx-theme{top:14px;right:14px}
-  .authfx-chip{display:none}
-  .authfx-side{flex:1;min-height:0;padding:18px 20px 24px}
-  .authfx-main{margin:0;padding:30px 0 36px}
+  .authfx-root{display:block;position:relative}
+  .authfx-art{display:contents}
+  .authfx-art img,.authfx-chip{display:none}
+  .authfx-side{padding:18px 20px 24px}
+  .authfx-head{min-height:40px;padding-right:48px}
+  .authfx-theme{top:18px;right:12px;background:none;color:var(--ink-2)}
+  .authfx-main{max-width:480px;margin:auto;padding:32px 0}
   .authfx-form{margin-top:24px}
   .authfx-row input{font-size:1rem}
-  .authfx-foot{margin-top:auto}
 }
+@media (max-width:359px){.authfx-brand svg{display:none}.authfx-head{padding-right:38px}.authfx-nav{gap:12px;font-size:.8rem;white-space:nowrap}}
 @keyframes authfx-enter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @keyframes authfx-art{from{transform:scale(1.06)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.authfx-main,.authfx-art img{animation:none}}
@@ -437,7 +437,8 @@ export function AuthPage() {
       </div>
 
       <div className="authfx-art">
-        <img src={loginArt} alt="" fetchPriority="high" />
+        {/* lazy: phones hide this image, so they never download it */}
+        <img src={loginArt} alt="" loading="lazy" fetchPriority="high" />
         <button type="button" className="authfx-theme" onClick={toggleTheme} aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}>
           {isDark ? <Sun size={17} /> : <Moon size={17} />}
         </button>
