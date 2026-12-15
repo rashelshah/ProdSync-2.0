@@ -275,3 +275,42 @@ html:has(.lp) { scrollbar-width: none; }
   .lp-hero-art, .lp-hero > .lp-wrap, .lp-sheet-copy > *, .lp-stage > *, .lp-dept-panels > div { transform: none !important; }
 }
 @media (max-width: 359px) { .lp-header-end { gap: 2px; } .lp-header > .lp-wrap { gap: 8px; padding: 0 12px 0 20px; } }
+
+/* contact */
+.lp-reach { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(20px, 3vw, 44px); list-style: none; }
+.lp-reach a { position: relative; display: grid; gap: 6px; padding: 26px 44px 30px 0; border-top: 1px solid var(--ink); color: var(--ink); }
+.lp-reach small { font-size: .78rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
+.lp-reach b { font-family: var(--serif); font-size: clamp(1.6rem, 2.4vw, 2.3rem); font-weight: 400; line-height: 1.1; letter-spacing: -.03em; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 8px; text-decoration-thickness: 1px; transition: text-decoration-color .2s ease; }
+.lp-reach span { color: var(--ink-2); }
+.lp-reach svg { position: absolute; top: 28px; right: 0; color: var(--ink-3); transition: transform .3s var(--ease), color .2s ease; }
+.lp-reach a:hover b { text-decoration-color: var(--ink-3); }
+.lp-reach a:hover svg { color: var(--ink); transform: translate(3px, -3px); }
+.lp-reach a:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 6px; }
+
+/* privacy */
+.lp-policy { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 8fr); gap: clamp(32px, 6vw, 96px); align-items: start; margin-top: clamp(28px, 4vw, 56px); }
+.lp-policy nav { position: sticky; top: 104px; display: grid; gap: 14px; }
+.lp-policy nav small { font-size: .78rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
+.lp-policy nav ol { display: grid; gap: 2px; font-size: .92rem; counter-reset: toc; }
+.lp-policy nav li { counter-increment: toc; }
+.lp-policy nav a::before { content: counter(toc) "."; display: inline-block; min-width: 1.8em; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.lp-policy nav a { display: block; padding: 4px 0; color: var(--ink-2); transition: color .2s ease; }
+.lp-policy nav a:hover { color: var(--ink); }
+.lp-policy > div { max-width: 70ch; color: var(--ink-2); font-size: 1.02rem; line-height: 1.75; }
+.lp-policy section { padding: 34px 0; border-top: 1px solid var(--line); scroll-margin-top: 96px; }
+.lp-policy h2:not(.lp-app *) { margin-bottom: 14px; color: var(--ink); font-size: clamp(1.6rem, 2.2vw, 2.05rem); line-height: 1.1; }
+.lp-policy section > * + * { margin-top: 14px; }
+.lp-policy ul { display: grid; gap: 10px; padding-left: 1.2em; list-style: disc; }
+.lp-policy li::marker { color: var(--ink-3); }
+.lp-policy strong { font-weight: 600; color: var(--ink); }
+.lp-policy section a { color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 4px; }
+.lp-policy section a:hover { text-decoration-color: currentColor; }
+.lp-policy-note { margin-bottom: 8px; padding: 2px 0 2px 18px; border-left: 2px solid var(--ink); font-size: .92rem; line-height: 1.65; }
+.lp-policy-card { display: grid; gap: 2px; padding: 18px 20px; border-radius: 12px; background: var(--paper-2); }
+
+@media (max-width: 899px) {
+  .lp-reach, .lp-policy { grid-template-columns: minmax(0, 1fr); }
+  .lp-policy nav { position: static; }
+  .lp-policy nav ol { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+}
+@media (max-width: 499px) { .lp-policy nav ol { grid-template-columns: minmax(0, 1fr); } }
