@@ -314,3 +314,14 @@ html:has(.lp) { scrollbar-width: none; }
   .lp-policy nav ol { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
 }
 @media (max-width: 499px) { .lp-policy nav ol { grid-template-columns: minmax(0, 1fr); } }
+
+/* 404: a slate row, then the headline */
+.lp-missing { display: grid; align-content: center; min-height: 100svh; padding-block: 132px 96px; }
+.lp-missing dl { display: flex; width: fit-content; margin-bottom: clamp(28px, 4vw, 44px); border: 1px solid var(--line); border-radius: 10px; }
+.lp-missing dl div { padding: 10px clamp(14px, 2vw, 22px) 12px; }
+.lp-missing dl div + div { border-left: 1px solid var(--line); }
+.lp-missing dt { color: var(--ink-3); font-size: .7rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.lp-missing dd { font-family: var(--serif); font-size: clamp(1.3rem, 2.2vw, 1.75rem); line-height: 1.1; letter-spacing: -.02em; }
+.lp-missing h1 { max-width: 13ch; font-size: clamp(3rem, 7.4vw, 6.6rem); line-height: .95; }
+.lp-missing p { max-width: 46ch; margin: clamp(20px, 2.4vw, 28px) 0 clamp(28px, 3.4vw, 40px); color: var(--ink-2); font-size: 1.08rem; }
+@media (max-width: 520px) { .lp-missing .lp-actions .lp-btn { flex: 1 1 100%; } }
