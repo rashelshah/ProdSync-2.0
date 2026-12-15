@@ -325,3 +325,14 @@ html:has(.lp) { scrollbar-width: none; }
 .lp-missing h1 { max-width: 13ch; font-size: clamp(3rem, 7.4vw, 6.6rem); line-height: .95; }
 .lp-missing p { max-width: 46ch; margin: clamp(20px, 2.4vw, 28px) 0 clamp(28px, 3.4vw, 40px); color: var(--ink-2); font-size: 1.08rem; }
 @media (max-width: 520px) { .lp-missing .lp-actions .lp-btn { flex: 1 1 100%; } }
+
+/* Auto-advancing tabs (useTabs): a line fills on the active tab over --dwell, then the next one opens. */
+.lp-dwell { display: none; position: absolute; pointer-events: none; }
+[data-auto] [aria-selected="true"] > .lp-dwell { display: block; animation: lp-dwell-x var(--dwell) linear both; }
+[data-paused] .lp-dwell { animation-play-state: paused !important; }
+.lp-switch .lp-dwell { inset: auto 0 0; height: 2px; background: color-mix(in srgb, var(--paper) 60%, transparent); transform-origin: left; }
+.lp-dept-list .lp-dwell { inset: -1px auto -1px 0; width: 3px; background: var(--ink); transform-origin: top; }
+[data-auto] .lp-dept-list [aria-selected="true"] > .lp-dwell { animation-name: lp-dwell-y; }
+[data-auto] .lp-dept-list button[aria-selected="true"]::before { background: var(--line); }
+@keyframes lp-dwell-x { from { transform: scaleX(0); } }
+@keyframes lp-dwell-y { from { transform: scaleY(0); } }

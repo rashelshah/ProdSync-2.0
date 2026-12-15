@@ -1,6 +1,6 @@
-import { Suspense, lazy, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react'
+import { Suspense, lazy, useRef, useState, type ComponentType, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { motion, useInView, useScroll, useTransform, type MotionValue } from 'motion/react'
+import { motion, useInView, useReducedMotion, useScroll, useTransform, type MotionValue } from 'motion/react'
 import { Aperture, ArrowRight, BadgeCheck, Truck, Users, Wallet, type LucideIcon } from 'lucide-react'
 import { Art, ContactLinks, LandingShell, Plans, Reveal, StartButton } from '@/modules/landing/components/LandingShell'
 
@@ -111,14 +111,33 @@ function AppWindow({ Demo, on = true }: { Demo: ComponentType; on?: boolean }) {
   return <div ref={ref} className="lp-app settings-scrollbar">{opened ? <Suspense><Demo /></Suspense> : null}</div>
 }
 
-/** Tab state, arrow keys and scrolling the panel fully into view. */
-function useTabs(count: number) {
+/**
+ * Tab state, arrow keys and scrolling the panel fully into view. The tabs also move on by themselves every `dwell` ms:
+ * a CSS progress line fills on the active tab and its end advances, so pausing the line (off screen, pointer or focus
+ * inside) pauses the timer too. Picking a tab yourself stops it for good, and reduced motion turns it off.
+ */
+function useTabs(count: number, dwell: number) {
   const [active, setActive] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const tabs = useRef<HTMLDivElement>(null)
+  const inView = useInView(root, { amount: 0.35 })
+  const [held, setHeld] = useState({ pointer: false, focus: false })
+  const [stopped, setStopped] = useState(false)
+  const auto = !useReducedMotion() && !stopped
 
   function select(index: number, focus = false) {
+    setStopped(true)
+    show(index, true, focus)
+  }
+
+  function show(index: number, scrollPage: boolean, focus = false) {
     setActive(index)
+    if (!scrollPage) {
+      const bar = tabs.current
+      const tab = bar?.children[index] as HTMLElement | undefined
+      if (bar && tab && bar.scrollWidth > bar.clientWidth) bar.scrollTo({ left: tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' })
+      return
+    }
     // Stacked on a phone the panel is taller than the screen, so line up its top; otherwise move only if it is cut off.
     const tall = (root.current?.offsetHeight ?? 0) > window.innerHeight - 90
     root.current?.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: 'smooth' })
@@ -128,6 +147,20 @@ function useTabs(count: number) {
     bar.scrollTo({ left: tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' })
     if (focus) tab.focus({ preventScroll: true })
   }
+
+  const rootProps = {
+    'data-auto': auto || undefined,
+    'data-paused': (auto && (!inView || held.pointer || held.focus)) || undefined,
+    style: { '--dwell': `${dwell}ms` } as CSSProperties,
+    onPointerEnter: (event: PointerEvent) => { if (event.pointerType === 'mouse') setHeld(h => ({ ...h, pointer: true })) },
+    onPointerLeave: () => setHeld(h => ({ ...h, pointer: false })),
+    // a tap or click anywhere in the section (a tab, or inside a demo) means they're using it: stop moving on
+    onPointerDown: () => setStopped(true),
+    onFocus: () => setHeld(h => ({ ...h, focus: true })),
+    onBlur: (event: FocusEvent) => { if (!root.current?.contains(event.relatedTarget as Node | null)) setHeld(h => ({ ...h, focus: false })) },
+  }
+  // The progress line inside the active tab; when it fills, the next tab opens.
+  const dwellLine = <span className="lp-dwell" aria-hidden="true" onAnimationEnd={() => show((active + 1) % count, false)} />
 
   function onKeyDown(event: KeyboardEvent) {
     const last = count - 1
@@ -147,20 +180,21 @@ function useTabs(count: number) {
     role: 'tabpanel', id: `${group}-panel-${index}`, 'aria-labelledby': `${group}-tab-${index}`,
     'data-on': index === active || undefined, inert: index !== active,
   })
-  return { active, root, tabs, onKeyDown, tabProps, panelProps }
+  return { active, root, tabs, onKeyDown, tabProps, panelProps, rootProps, dwellLine }
 }
 
 /** One panel, five tabs. Panels share a grid cell so the height never jumps and each demo keeps its state. */
 function Features() {
-  const { active, root, tabs, onKeyDown, tabProps, panelProps } = useTabs(FEATURES.length)
+  const { active, root, tabs, onKeyDown, tabProps, panelProps, rootProps, dwellLine } = useTabs(FEATURES.length, 8000)
 
   return (
-    <div ref={root} id="features" className="lp-features">
+    <div ref={root} id="features" className="lp-features" {...rootProps}>
       <div ref={tabs} className="lp-switch" role="tablist" aria-label="Features" onKeyDown={onKeyDown}>
         {FEATURES.map((feature, index) => (
           <button key={feature.name} {...tabProps('feature', index)}>
             <i><feature.Icon size={17} strokeWidth={1.75} aria-hidden="true" /></i>
             <span><b>{feature.name}</b><small><span>{feature.line}</span></small></span>
+            {index === active ? dwellLine : null}
           </button>
         ))}
       </div>
@@ -182,14 +216,15 @@ function Features() {
 
 /** Every other department: names on one side, its real screen on the other. */
 function Departments() {
-  const { active, root, tabs, onKeyDown, tabProps, panelProps } = useTabs(DEPARTMENTS.length)
+  const { active, root, tabs, onKeyDown, tabProps, panelProps, rootProps, dwellLine } = useTabs(DEPARTMENTS.length, 6000)
   return (
-    <div ref={root} className="lp-depts">
+    <div ref={root} className="lp-depts" {...rootProps}>
       <div ref={tabs} className="lp-dept-list" role="tablist" aria-label="Departments" onKeyDown={onKeyDown}>
         {DEPARTMENTS.map(([name, about], index) => (
           <button key={name} {...tabProps('department', index)}>
             <b>{name}</b>
             <span><span>{about}</span></span>
+            {index === active ? dwellLine : null}
           </button>
         ))}
       </div>
