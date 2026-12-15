@@ -15,7 +15,7 @@ export function PricingPage() {
         <div className="lp-wrap">
           <Reveal className="lp-head is-tight">
             <h1>A plan for <em>every size of shoot</em></h1>
-            <p>Pick by how many projects you run. On every plan, you choose the departments each project uses.</p>
+            <p>Start free with every department. When you run more than 2 productions at once, talk to us about Enterprise.</p>
           </Reveal>
           <Reveal><Plans full /></Reveal>
 
@@ -29,13 +29,11 @@ export function PricingPage() {
                 <tbody>
                   {FEATURE_COMPARISON.map(group => (
                     <Fragment key={group.category}>
-                      <tr><th scope="colgroup" colSpan={4}>{group.category}</th></tr>
+                      <tr><th scope="colgroup" colSpan={PRICING_PLANS.length + 1}>{group.category}</th></tr>
                       {group.features.map(feature => (
                         <tr key={feature.name}>
                           <th scope="row">{feature.name}</th>
-                          <td><Included value={feature.go} /></td>
-                          <td><Included value={feature.pro} /></td>
-                          <td><Included value={feature.proPlus} /></td>
+                          {PRICING_PLANS.map(plan => <td key={plan.id}><Included value={feature[plan.id]} /></td>)}
                         </tr>
                       ))}
                     </Fragment>

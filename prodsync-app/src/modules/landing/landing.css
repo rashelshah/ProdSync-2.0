@@ -140,7 +140,7 @@ html:has(.lp) { scrollbar-width: none; }
 .lp-steps p { color: var(--ink-2); max-width: 38ch; }
 
 /* plans: one framed row, the recommended plan inverted and a little taller */
-.lp-plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: 14px; border: 1px solid var(--line); border-radius: 18px; }
+.lp-plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1000px; margin-inline: auto; margin-block: 14px; border: 1px solid var(--line); border-radius: 18px; }
 .lp-plans > li { display: flex; flex-direction: column; padding: 28px clamp(20px, 2.4vw, 34px) 30px; }
 .lp-plans h3 { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-family: var(--serif); font-size: 2rem; font-weight: 400; line-height: 1.1; letter-spacing: -.03em; }
 .lp-plans h3 small { font-family: "Inter", sans-serif; font-size: .78rem; font-weight: 600; letter-spacing: 0; color: var(--ink); }

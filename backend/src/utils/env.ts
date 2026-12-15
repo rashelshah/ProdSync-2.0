@@ -28,6 +28,8 @@ export const env = {
   clientOrigin: runtimeProcess.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
   redisUrl: normalizeRedisUrl(runtimeProcess.env.REDIS_URL),
   geminiApiKey: runtimeProcess.env.GEMINI_API_KEY ?? '',
+  // Enterprise accounts: these emails can create any number of projects. Everyone else is on the Free plan.
+  projectLimitExemptEmails: new Set((runtimeProcess.env.PROJECT_LIMIT_EXEMPT_EMAILS ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean)),
   // Tried in order; when one hits its rate limit or is overloaded the assistant moves on to the next.
   // GEMINI_MODEL (if set) goes first. gemini-3.5-flash is left out: it shares gemini-3.6-flash's quota.
   geminiModels: [...new Set([

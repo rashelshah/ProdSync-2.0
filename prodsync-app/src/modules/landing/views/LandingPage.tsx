@@ -283,8 +283,8 @@ export function LandingPage() {
       <section id="pricing" className="lp-section">
         <div className="lp-wrap">
           <Reveal className="lp-head is-tight">
-            <h2>Plans sized <em>to the production</em></h2>
-            <p>Pick by how many projects you run and how many departments each one needs. <Link to="/pricing">Compare plans</Link></p>
+            <h2>Start free, <em>grow when you need to</em></h2>
+            <p>Every department on both plans. Free covers 2 projects; Enterprise is for production houses running more. <Link to="/pricing">Compare plans</Link></p>
           </Reveal>
           <Reveal><Plans /></Reveal>
         </div>

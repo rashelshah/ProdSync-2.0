@@ -17,7 +17,7 @@ import { canViewBudget } from '@/features/auth/role-capabilities'
 import { useProjectsStore } from '@/features/projects/projects.store'
 import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
-import { showError, showSuccess } from '@/lib/toast'
+import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
 import {
   buildDefaultCrewPlanningDepartments,
   crewPlanningDepartmentTotal,
@@ -91,15 +91,16 @@ function upsertAccessibleProjectCache(current: unknown, project: ProjectRecord) 
     return current
   }
 
-  const snapshot = current as { projects?: ProjectRecord[]; projectMembers?: unknown[] }
+  const snapshot = current as { projects?: ProjectRecord[]; projectMembers?: unknown[]; projectQuota?: { used: number; limit: number | null } | null }
   const projects = snapshot.projects ?? []
-  const nextProjects = projects.some(existing => existing.id === project.id)
-    ? projects.map(existing => existing.id === project.id ? project : existing)
-    : [project, ...projects]
+  const isNew = !projects.some(existing => existing.id === project.id)
+  const nextProjects = isNew ? [project, ...projects] : projects.map(existing => existing.id === project.id ? project : existing)
 
   return {
     ...snapshot,
     projects: nextProjects,
+    // a new project uses one of the plan's slots straight away, so the New Project button locks without waiting for a refetch
+    projectQuota: isNew && snapshot.projectQuota ? { ...snapshot.projectQuota, used: snapshot.projectQuota.used + 1 } : snapshot.projectQuota,
   }
 }
 
@@ -578,7 +579,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
       }
     } catch (error) {
       console.error('[projects][planning][draft] project creation failed', error)
-      showError('Project could not be created right now.')
+      showError(resolveErrorMessage(error, 'Project could not be created right now.'))
       return
     }
 

@@ -16,8 +16,9 @@ import {
   UserPlus,
   Wallet,
   X,
+  Lock,
 } from 'lucide-react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ProjectPhaseControl } from '@/components/project/ProjectPhaseControl'
 import { ConfirmAppModal } from '@/components/shared/AppModal'
 import { StatusBadge } from '@/components/shared/StatusBadge'
@@ -112,8 +113,11 @@ export function ProjectsView() {
   const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore(state => state.user)
   const setActiveProject = useProjectsStore(state => state.setActiveProject)
-  const { projects, projectMembers, activeProjectId, isLoadingProjectContext } =
+  const { projects, projectMembers, projectQuota, activeProjectId, isLoadingProjectContext } =
     useResolvedProjectContext()
+  // Free plan: creating and joining lock once the user is in `limit` projects. The server refuses both too.
+  const atProjectLimit = projectQuota?.limit != null && projectQuota.used >= projectQuota.limit
+  const lockedTitle = atProjectLimit ? `The Free plan includes ${projectQuota?.limit} projects, created or joined` : undefined
 
   const rawTab = searchParams.get('tab')
   const activeTab: WorkspaceTabId =
@@ -447,30 +451,49 @@ export function ProjectsView() {
             <button
               type="button"
               onClick={() => setShowExcelImportModal(true)}
+              disabled={atProjectLimit}
+              title={lockedTitle}
               className={FORM_BTN_SECONDARY}
             >
-              <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />
+              {atProjectLimit ? <Lock className="h-4 w-4" strokeWidth={1.75} /> : <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />}
               <span>Import Excel / CSV</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('join-project')}
+              disabled={atProjectLimit}
+              title={lockedTitle}
               className={FORM_BTN_SECONDARY}
             >
-              <KeyRound className="h-4 w-4" strokeWidth={1.75} />
+              {atProjectLimit ? <Lock className="h-4 w-4" strokeWidth={1.75} /> : <KeyRound className="h-4 w-4" strokeWidth={1.75} />}
               <span>Join with Code</span>
             </button>
             <button
               type="button"
               onClick={() => navigate('/projects/new/planning')}
+              disabled={atProjectLimit}
+              title={lockedTitle}
               className={FORM_BTN_PRIMARY}
             >
-              <Plus className="h-4 w-4" strokeWidth={2} />
+              {atProjectLimit ? <Lock className="h-4 w-4" strokeWidth={2} /> : <Plus className="h-4 w-4" strokeWidth={2} />}
               <span>New Project</span>
             </button>
           </>
         }
       />
+
+      {atProjectLimit ? (
+        <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 border-l-2 border-[color:var(--app-accent)] bg-[color:var(--app-surface-recessed)] px-4 py-3 text-[13px]">
+          <p className="flex items-center gap-2 text-[color:var(--app-text)]">
+            <Lock className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span>
+              <span className="font-semibold">Free plan: {projectQuota?.used} of {projectQuota?.limit} projects used, so creating and joining are locked.</span>{' '}
+              <span className="text-[color:var(--app-text-secondary)]">Delete a project you own or ask a producer to remove you from one, or move to Enterprise for more.</span>
+            </span>
+          </p>
+          <Link to="/contact" className={FORM_BTN_SECONDARY}>Contact us</Link>
+        </div>
+      ) : null}
 
       <ModuleTabs
         tabs={tabs}
@@ -595,9 +618,11 @@ export function ProjectsView() {
                     <button
                       type="button"
                       onClick={() => navigate('/projects/new/planning')}
+                      disabled={atProjectLimit}
+                      title={lockedTitle}
                       className={FORM_BTN_PRIMARY}
                     >
-                      <Plus className="h-4 w-4" />
+                      {atProjectLimit ? <Lock className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
                       <span>New Project</span>
                     </button>
                   </div>
@@ -683,9 +708,11 @@ export function ProjectsView() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('join-project')}
+                  disabled={atProjectLimit}
+                  title={lockedTitle}
                   className={FORM_BTN_PRIMARY}
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
+                  {atProjectLimit ? <Lock className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" />}
                   <span>Join a Project</span>
                 </button>
               </div>
@@ -860,6 +887,12 @@ export function ProjectsView() {
               )}
             </div>
           )
+        ) : atProjectLimit ? (
+          <EmptyState
+            icon="lock"
+            title="Joining is locked on the Free plan"
+            description={`You're already in ${projectQuota?.used} of ${projectQuota?.limit} projects. Make room first, or contact us about Enterprise.`}
+          />
         ) : (
           /* Tab 3: Join a Project */
           <div className="max-w-2xl space-y-5">

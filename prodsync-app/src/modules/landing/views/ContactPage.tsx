@@ -10,7 +10,7 @@ const WAYS = [
 const TOPICS = [
   { title: 'Your account', body: 'Sign-in, access for your crew, and moving a project between people.' },
   { title: 'Features', body: 'What each department screen does and how to set it up for your shoot.' },
-  { title: 'Pricing', body: 'Which plan fits how many projects you run, and the free trial.' },
+  { title: 'Pricing', body: 'The Free plan, and Enterprise pricing for running more productions.' },
   { title: 'Onboarding', body: 'Importing your budget sheet and getting the unit on ProdSync.' },
 ]
 

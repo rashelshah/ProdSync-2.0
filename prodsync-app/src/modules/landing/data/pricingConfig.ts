@@ -1,30 +1,20 @@
 export interface PricingPlan {
-  id: string
+  id: 'free' | 'enterprise'
   name: string
   tagline: string
-  projectLimit: number
-  departmentLimit: number
-  trialDays?: number
-  trialText?: string
-  pricePlaceholder: string
-  monthlyPriceUSD?: number
-  annualPriceUSD?: number
-  monthlyPriceINR?: number
-  annualPriceINR?: number
-  recommended?: boolean
+  /** The two big figures on the card: [value, what it counts]. */
+  stats: [value: string, label: string][]
+  note: string
   recommendedLabel?: string
   ctaText: string
+  /** Where the button goes; the sign-up page when left out. */
+  ctaHref?: string
   benefits: string[]
 }
 
 export interface FeatureCategory {
   category: string
-  features: Array<{
-    name: string
-    go: string | boolean
-    pro: string | boolean
-    proPlus: string | boolean
-  }>
+  features: Array<{ name: string } & Record<PricingPlan['id'], string | boolean>>
 }
 
 export interface PricingFaq {
@@ -32,110 +22,65 @@ export interface PricingFaq {
   answer: string
 }
 
+/** The Free limit is enforced by the server (FREE_PROJECT_LIMIT in backend projects.routes.ts); keep the two in step. */
 export const PRICING_PLANS: PricingPlan[] = [
   {
-    id: 'go',
-    name: 'Go',
-    tagline: 'Entry-level plan for smaller productions and teams.',
-    projectLimit: 2,
-    departmentLimit: 4,
-    trialDays: 14,
-    trialText: '14-day free trial',
-    pricePlaceholder: 'Coming Soon',
-    monthlyPriceUSD: 29,
-    annualPriceUSD: 24,
-    monthlyPriceINR: 2499,
-    annualPriceINR: 1999,
-    recommended: false,
-    ctaText: 'Start Free Trial',
+    id: 'free',
+    name: 'Free',
+    tagline: 'Everything ProdSync does, for your first productions.',
+    stats: [['2', 'projects, created or joined'], ['₹0', 'forever']],
+    note: 'No card needed',
+    recommendedLabel: 'Start here',
+    ctaText: 'Start for free',
     benefits: [
-      'Manage up to 2 active projects',
-      'Select up to 4 departments per project',
-      'Select departments tailored to your requirements',
-      'Core ProdSync production management workflow',
-      'Suitable for smaller productions and teams',
-      'Includes 14-day free trial',
+      'Be in up to 2 projects, ones you create or join',
+      'Every department module included',
+      'Invite your whole crew, with no seat limit',
+      'Delete a finished project to free up a slot',
     ],
   },
   {
-    id: 'pro',
-    name: 'Pro',
-    tagline: 'Designed for growing production teams and active projects.',
-    projectLimit: 5,
-    departmentLimit: 6,
-    trialDays: 14,
-    trialText: 'Popular Choice',
-    pricePlaceholder: 'Coming Soon',
-    monthlyPriceUSD: 79,
-    annualPriceUSD: 64,
-    monthlyPriceINR: 6499,
-    annualPriceINR: 5199,
-    recommended: true,
-    recommendedLabel: 'Recommended',
-    ctaText: 'Choose Pro',
+    id: 'enterprise',
+    name: 'Enterprise',
+    tagline: 'For production houses running many shoots at once.',
+    stats: [['∞', 'projects, created or joined'], ['Ask', 'about pricing']],
+    note: 'Priced for your team',
+    ctaText: 'Contact us',
+    ctaHref: '/contact',
     benefits: [
-      'Manage up to 5 active projects',
-      'Select up to 6 departments per project',
-      'Select departments tailored to your requirements',
-      'Suitable for growing production teams',
-      'Expanded project and department capacity',
-      'Full Multi-Department synchronization',
-    ],
-  },
-  {
-    id: 'pro-plus',
-    name: 'Pro Plus',
-    tagline: 'Maximum capacity for larger production teams and organizations.',
-    projectLimit: 15,
-    departmentLimit: 12,
-    pricePlaceholder: 'Coming Soon',
-    monthlyPriceUSD: 199,
-    annualPriceUSD: 159,
-    monthlyPriceINR: 15999,
-    annualPriceINR: 12799,
-    recommended: false,
-    ctaText: 'Choose Pro Plus',
-    benefits: [
-      'Manage up to 15 active projects',
-      'Select up to 12 departments per project',
-      'Select departments tailored to your requirements',
-      'Designed for larger productions with broad needs',
-      'Highest project and department capacity',
-      'All department modules unlocked',
+      'As many projects as you run',
+      'Every department module included',
+      'Help importing your budgets and setting up the team',
+      'Pricing worked out with you',
     ],
   },
 ]
 
 export const FEATURE_COMPARISON: FeatureCategory[] = [
   {
-    category: 'Core Capacity',
+    category: 'Capacity',
     features: [
-      { name: 'Active Projects', go: '2 Projects', pro: '5 Projects', proPlus: '15 Projects' },
-      { name: 'Departments per Project', go: 'Up to 4', pro: 'Up to 6', proPlus: 'Up to 12' },
-      { name: 'User & Crew Roles', go: 'Unlimited', pro: 'Unlimited', proPlus: 'Unlimited' },
-      { name: 'Free Trial', go: '14 Days', pro: '—', proPlus: '—' },
+      { name: 'Projects, created or joined', free: '2', enterprise: 'No limit' },
+      { name: 'Crew in each project', free: 'No limit', enterprise: 'No limit' },
+      { name: 'Price', free: 'Free', enterprise: 'Contact us' },
     ],
   },
   {
-    category: 'Department Modules',
+    category: 'Every department',
     features: [
-      { name: 'Camera & QR Inventory', go: true, pro: true, proPlus: true },
-      { name: 'Art & Props Master', go: true, pro: true, proPlus: true },
-      { name: 'Transport & Fleet Logistics', go: false, pro: true, proPlus: true },
-      { name: 'Crew Payroll & Geofencing', go: false, pro: true, proPlus: true },
-      { name: 'Accommodation & Hotels', go: false, pro: true, proPlus: true },
-      { name: 'Food & Beverages / Catering', go: true, pro: true, proPlus: true },
-      { name: 'Wardrobe & Laundry Control', go: false, pro: true, proPlus: true },
-      { name: 'Cast & Junior Coordinators', go: true, pro: true, proPlus: true },
+      { name: 'Crew attendance, wages and geofencing', free: true, enterprise: true },
+      { name: 'Transport and live fleet tracking', free: true, enterprise: true },
+      { name: 'Camera and asset check-in', free: true, enterprise: true },
+      { name: 'Art, props and expenses', free: true, enterprise: true },
+      { name: 'Actors, wardrobe, stays and catering', free: true, enterprise: true },
+      { name: 'Budgets, approvals and reports', free: true, enterprise: true },
     ],
   },
   {
-    category: 'Decision Engine & Approvals',
+    category: 'Working with us',
     features: [
-      { name: 'Multi-Level Expense Approvals', go: 'Basic', pro: 'Advanced', proPlus: 'Custom Thresholds' },
-      { name: 'PDF & CSV Financial Reports', go: true, pro: true, proPlus: true },
-      { name: 'Audit Logs & Version History', go: false, pro: true, proPlus: true },
-      { name: 'Permissions Checklist', go: true, pro: true, proPlus: true },
+      { name: 'Help importing your budgets', free: false, enterprise: true },
+      { name: 'Help setting up your team', free: false, enterprise: true },
     ],
   },
 ]
@@ -143,30 +88,26 @@ export const FEATURE_COMPARISON: FeatureCategory[] = [
 export const PRICING_FAQS: PricingFaq[] = [
   {
     question: 'What is ProdSync?',
-    answer: 'ProdSync is a production management platform designed to help film production teams organize planning, departments, crew, expenses, logistics, approvals, and reporting in one place.',
+    answer: 'ProdSync is a production management platform that helps film production teams organize planning, departments, crew, expenses, logistics, approvals and reporting in one place.',
   },
   {
-    question: 'What is included in the Go plan?',
-    answer: 'Go supports up to 2 projects with up to 4 selected departments per project and includes a 14-day free trial.',
+    question: 'What does the Free plan include?',
+    answer: 'Every department and feature, in up to 2 projects at a time, and as many crew in each as you need. It stays free, with no trial period and no card.',
   },
   {
-    question: 'What is included in the Pro plan?',
-    answer: 'Pro supports up to 5 projects with up to 6 selected departments per project.',
+    question: 'What happens when I reach 2 projects?',
+    answer: 'Creating and joining projects both lock. Delete a project you own, or ask a producer to remove you from one, to free up a slot. Or contact us about Enterprise.',
   },
   {
-    question: 'What is included in Pro Plus?',
-    answer: 'Pro Plus supports up to 15 projects with up to 12 selected departments per project.',
+    question: 'Do projects I join count towards the limit?',
+    answer: "Yes. Every project you're in counts, whether you created it or joined it as crew.",
   },
   {
-    question: 'Can I choose which departments I need?',
-    answer: 'Yes. Department limits refer to the number of departments you choose to use for each project.',
+    question: 'How much does Enterprise cost?',
+    answer: "It depends on how many productions you run and the help you need setting up. Call or write to us and we'll work it out with you.",
   },
   {
-    question: 'Is there a free trial?',
-    answer: 'Yes. The Go plan includes a 14-day free trial.',
-  },
-  {
-    question: 'Can I change my plan later?',
-    answer: 'Plan changes can be supported according to the subscription options available when billing is implemented.',
+    question: 'Can I move to Enterprise later?',
+    answer: 'Yes. Your projects and data stay as they are; we lift the limit on your account.',
   },
 ]

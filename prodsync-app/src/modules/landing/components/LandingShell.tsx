@@ -59,20 +59,18 @@ export function Plans({ full }: { full?: boolean }) {
   return (
     <ul className="lp-plans">
       {PRICING_PLANS.map(plan => (
-        <li key={plan.id} data-pick={plan.recommended || undefined}>
-          <h3>{plan.name}{plan.recommended ? <small>{plan.recommendedLabel}</small> : null}</h3>
+        <li key={plan.id} data-pick={plan.recommendedLabel ? true : undefined}>
+          <h3>{plan.name}{plan.recommendedLabel ? <small>{plan.recommendedLabel}</small> : null}</h3>
           <p>{plan.tagline}</p>
           <dl>
-            <div><dd>{plan.projectLimit}</dd><dt>active projects</dt></div>
-            <div><dd>{plan.departmentLimit}</dd><dt>departments in each</dt></div>
+            {plan.stats.map(([value, label]) => <div key={label}><dd>{value}</dd><dt>{label}</dt></div>)}
           </dl>
-          {full ? (
-            // the first three benefits repeat the numbers above and the line under the plans
-            <ul>{plan.benefits.slice(3).map(benefit => <li key={benefit}><Check size={16} aria-hidden="true" />{benefit}</li>)}</ul>
-          ) : null}
+          {full ? <ul>{plan.benefits.map(benefit => <li key={benefit}><Check size={16} aria-hidden="true" />{benefit}</li>)}</ul> : null}
           <div className="lp-plan-end">
-            <span>Price {plan.pricePlaceholder.toLowerCase()}</span>
-            <StartButton>{plan.ctaText}<ArrowRight size={16} /></StartButton>
+            <span>{plan.note}</span>
+            {plan.ctaHref
+              ? <Link to={plan.ctaHref} className="lp-btn">{plan.ctaText}<ArrowRight size={16} /></Link>
+              : <StartButton>{plan.ctaText}<ArrowRight size={16} /></StartButton>}
           </div>
         </li>
       ))}
@@ -164,7 +162,7 @@ export function LandingShell({ title, children }: { title: string; children: Rea
             <div className="lp-wrap">
               <Reveal>
                 <h2>Quiet on set. <em>Roll ProdSync.</em></h2>
-                <p>The Go plan starts with a 14-day free trial.</p>
+                <p>Start free with up to 2 projects. No card needed.</p>
                 <div className="lp-actions">
                   <StartButton>Get started<ArrowRight size={16} /></StartButton>
                   {pathname === '/contact' ? null : <Link to="/contact" className="lp-btn is-line">Talk to us</Link>}
