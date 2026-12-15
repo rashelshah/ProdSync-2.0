@@ -7,6 +7,7 @@ import { useProjectsStore } from '@/features/projects/projects.store'
 import { projectsService, type ProjectPreview } from '@/services/projects.service'
 import { resolveErrorMessage, showError, showSuccess, showLoading } from '@/lib/toast'
 import { invalidateProjectData } from '@/context/project-sync'
+import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import {
   DEPARTMENT_OPTIONS,
   getRoleOptionsForDepartment,
@@ -83,6 +84,7 @@ export function JoinRedirect() {
   const { token } = useParams<{ token: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { projects, projectQuota } = useResolvedProjectContext()
   const { theme } = useTheme()
   const isDark = theme === 'dark'
   const themeVars = getThemeVars(isDark)
@@ -166,14 +168,20 @@ export function JoinRedirect() {
     return <PageLoader open message="Verifying context..." />
   }
 
-  if (errorMsg || !projectPreview) {
+  // Free plan: a person already in `limit` projects can't join another (the server refuses it too).
+  const alreadyIn = projectPreview ? projects.some(project => project.id === projectPreview.id) : false
+  const limitMessage = projectQuota?.limit != null && projectQuota.used >= projectQuota.limit && !alreadyIn
+    ? `You're already in ${projectQuota.used} of ${projectQuota.limit} projects on the Free plan. Delete a project you own or ask a producer to remove you from one, or contact us about Enterprise.`
+    : null
+
+  if (errorMsg || !projectPreview || limitMessage) {
     return (
       <div className="page-shell flex min-h-[80vh] items-center justify-center">
         <StageFrame width="450px" panelKey="error">
           <EmptyState
             icon="error"
-            title="Invitation Unavailable"
-            description={errorMsg || 'The project code or token could not be found.'}
+            title={limitMessage && !errorMsg ? 'Project limit reached' : 'Invitation Unavailable'}
+            description={errorMsg || limitMessage || 'The project code or token could not be found.'}
           />
           <div className="mt-8 text-center">
             <button onClick={() => navigate('/projects')} className="btn-primary">

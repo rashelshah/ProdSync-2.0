@@ -15,6 +15,7 @@ import { getProjectAccess } from '../../services/project-access.service'
 import { getProjectProgressSnapshot } from '../../services/reportService'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
+import { env } from '../../utils/env'
 import { calculateTaxBreakdown, roundMoney, subtractMoney, sumMoney } from '../../utils/money'
 import { buildDefaultCrewTemplatePayload, buildDefaultExpenseTemplatePayload, PLANNING_TEMPLATE_SEED_VERSION } from './expenseTemplate.registry'
 import { getRoleDefinition, hasModule, requireBudgetAccess, requireModule, resolveProjectRole, roleSeesBudget } from '../../utils/projectRoles'
@@ -481,6 +482,52 @@ async function buildProjectPayloads(projectIds: string[]) {
   return projects
 }
 
+/** Free plan: each person can be in this many live projects, created or joined. */
+export const FREE_PROJECT_LIMIT = 2
+
+/** How many live projects the user is in (owners are members of their own), and their limit (null = Enterprise). */
+async function getProjectQuota(userId: string, email: string | null | undefined) {
+  const { data: memberships, error: membershipError } = await adminClient
+    .from('project_members')
+    .select('project_id')
+    .eq('user_id', userId)
+    .eq('status', 'active')
+
+  if (membershipError) {
+    throw membershipError
+  }
+
+  const projectIds = [...new Set((memberships ?? []).map(row => String((row as { project_id: string }).project_id)))]
+  let used = 0
+  if (projectIds.length > 0) {
+    const { count, error } = await adminClient
+      .from('projects')
+      .select('id', { count: 'exact', head: true })
+      .in('id', projectIds)
+      .eq('is_archived', false)
+
+    if (error) {
+      throw error
+    }
+    used = count ?? 0
+  }
+
+  const isEnterprise = Boolean(email && env.projectLimitExemptEmails.has(email.toLowerCase()))
+  return { used, limit: isEnterprise ? null : FREE_PROJECT_LIMIT }
+}
+
+/** Refuses creating or joining once the user is in as many projects as their plan allows. */
+async function assertProjectSlot(userId: string, email: string | null | undefined, action: 'create' | 'join' | 'approve') {
+  const quota = await getProjectQuota(userId, email)
+  if (quota.limit === null || quota.used < quota.limit) {
+    return
+  }
+
+  throw new HttpError(403, action === 'approve'
+    ? `This person is on the Free plan and is already in ${quota.limit} projects, so they can't be added. They need to leave a project or move to Enterprise.`
+    : `The Free plan includes ${quota.limit} projects, created or joined. Leave or delete a project, or contact us about the Enterprise plan for more.`)
+}
+
 async function listAccessibleProjects(userId: string) {
   const { data, error } = await adminClient
     .from('project_members')
@@ -622,10 +669,13 @@ projectsRouter.get(
     const userId = req.authUser?.id ?? ''
     console.log('[projects][list] route hit', { userId })
 
-    const projects = await listAccessibleProjects(userId)
+    const [projects, projectQuota] = await Promise.all([
+      listAccessibleProjects(userId),
+      getProjectQuota(userId, req.authUser?.email),
+    ])
     console.log('[projects][list] db result', { userId, count: projects.length })
 
-    res.json({ projects })
+    res.json({ projects, projectQuota })
   }),
 )
 
@@ -759,6 +809,8 @@ projectsRouter.post(
       const project = await getProjectPayload(projectId)
       return res.json({ project: project && !roleSeesBudget(access.projectRole) ? withoutBudget(project) : project })
     }
+
+    await assertProjectSlot(userId, req.authUser?.email, 'join')
 
     const dbRole = frontendRoleToDbRole[payload.roleRequested as FrontendProjectRole]
     const accessRole = frontendRoleToAccessRole[payload.roleRequested as FrontendProjectRole]
@@ -1635,6 +1687,10 @@ projectsRouter.post(
       throw new HttpError(401, 'Authenticated user context is missing.')
     }
 
+    // The New Project button is locked at the limit too; this is the check that counts.
+    // ponytail: two requests sent at the same instant could both pass; a database trigger would close that.
+    await assertProjectSlot(ownerId, req.authUser?.email, 'create')
+
     let projectCode = generateProjectCode()
     let isUnique = false
     let attempts = 0
@@ -1900,6 +1956,8 @@ projectsRouter.post(
       throw new HttpError(409, 'You already have access to this project.')
     }
 
+    await assertProjectSlot(userId, req.authUser?.email, 'join')
+
     const dbRole = frontendRoleToDbRole[payload.roleRequested as FrontendProjectRole]
     const accessRole = frontendRoleToAccessRole[payload.roleRequested as FrontendProjectRole]
     const department = frontendRoleToDepartment[payload.roleRequested as FrontendProjectRole]
@@ -1947,7 +2005,7 @@ projectsRouter.patch(
 
     const { data: joinRequest, error: joinRequestError } = await adminClient
       .from('project_join_requests')
-      .select('id, project_id, status')
+      .select('id, project_id, user_id, status')
       .eq('id', requestId)
       .single()
 
@@ -1959,6 +2017,13 @@ projectsRouter.patch(
     const isManager = access.isOwner || access.membershipRole === 'EP' || access.membershipRole === 'LINE_PRODUCER'
     if (!isManager) {
       throw new HttpError(403, 'You do not have permission to review this join request.')
+    }
+
+    // Approving adds them to the project, so it must fit the requester's plan, not the reviewer's.
+    if (payload.status === 'approved' && (joinRequest as { status: string }).status !== 'approved') {
+      const requesterId = String((joinRequest as { user_id: string }).user_id)
+      const { data: requester } = await adminClient.from('users').select('email').eq('id', requesterId).maybeSingle()
+      await assertProjectSlot(requesterId, (requester as { email?: string | null } | null)?.email, 'approve')
     }
 
     const roleUpdates: Record<string, string> = {}

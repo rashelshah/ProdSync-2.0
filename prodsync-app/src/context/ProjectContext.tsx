@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ProjectMember, ProjectProgressSnapshot, ProjectRecord } from '@/types'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useProjectsStore } from '@/features/projects/projects.store'
-import { projectsService } from '@/services/projects.service'
+import { projectsService, type ProjectQuota } from '@/services/projects.service'
 import { getTransportSocket } from '@/modules/transport/realtime'
 import { showError, showSuccess } from '@/lib/toast'
 import { invalidateProjectData } from './project-sync'
@@ -15,6 +15,7 @@ interface ProjectContextValue {
   projectProgress: ProjectProgressSnapshot | null
   projects: ProjectRecord[]
   projectMembers: ProjectMember[]
+  projectQuota: ProjectQuota | null
   isLoadingProjectContext: boolean
   isErrorProjectContext: boolean
 }
@@ -161,6 +162,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         projectProgress,
         projects,
         projectMembers: accessibleProjectsQ.data?.projectMembers ?? [],
+        projectQuota: accessibleProjectsQ.data?.projectQuota ?? null,
         isLoadingProjectContext: accessibleProjectsQ.isLoading || (Boolean(resolvedActiveProjectId) && projectQ.isLoading),
         isErrorProjectContext: accessibleProjectsQ.isError || (Boolean(resolvedActiveProjectId) && projectQ.isError),
       }}

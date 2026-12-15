@@ -41,8 +41,15 @@ interface AccessibleProjectRow {
   project: BackendProject | null
 }
 
+/** Projects the user owns against their plan's limit. `limit` is null on Enterprise (no limit). */
+export interface ProjectQuota {
+  used: number
+  limit: number | null
+}
+
 interface ProjectsResponse {
   projects: AccessibleProjectRow[]
+  projectQuota?: ProjectQuota
 }
 
 export interface ProjectPreview {
@@ -274,7 +281,7 @@ export const projectsService = {
     const projectMembers = rows.map(row => toProjectMember(row, userId))
 
     console.log('[projectsService] accessible projects loaded', { count: projects.length })
-    return { projects, projectMembers }
+    return { projects, projectMembers, projectQuota: payload.projectQuota ?? null }
   },
 
   async previewProject(codeOrToken: string) {
