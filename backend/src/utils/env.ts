@@ -25,6 +25,8 @@ export const env = {
   supabaseUrl: requireEnv('SUPABASE_URL'),
   supabaseAnonKey: requireEnv('SUPABASE_ANON_KEY'),
   supabaseServiceRoleKey: requireEnv('SUPABASE_SERVICE_ROLE_KEY'),
+  // 32 random bytes, base64. Encrypts private columns (see utils/fieldEncryption.ts). Losing it loses that data.
+  dataEncryptionKey: runtimeProcess.env.DATA_ENCRYPTION_KEY,
   clientOrigin: runtimeProcess.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
   redisUrl: normalizeRedisUrl(runtimeProcess.env.REDIS_URL),
   geminiApiKey: runtimeProcess.env.GEMINI_API_KEY ?? '',
