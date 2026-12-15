@@ -141,7 +141,7 @@ function Header() {
 
 /** Header, closing scene and footer around a public page. */
 export function LandingShell({ title, children }: { title: string; children: ReactNode }) {
-  const { hash } = useLocation()
+  const { hash, pathname } = useLocation()
   const arrivedByLink = useNavigationType() !== 'POP'
 
   useEffect(() => { document.title = title }, [title])
@@ -167,7 +167,7 @@ export function LandingShell({ title, children }: { title: string; children: Rea
                 <p>The Go plan starts with a 14-day free trial.</p>
                 <div className="lp-actions">
                   <StartButton>Get started<ArrowRight size={16} /></StartButton>
-                  <Link to="/contact" className="lp-btn is-line">Talk to us</Link>
+                  {pathname === '/contact' ? null : <Link to="/contact" className="lp-btn is-line">Talk to us</Link>}
                 </div>
               </Reveal>
             </div>
