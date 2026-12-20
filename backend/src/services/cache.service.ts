@@ -2,6 +2,7 @@ type RedisClientLike = {
   connect: () => Promise<void>
   disconnect?: () => Promise<void>
   get: (key: string) => Promise<string | null>
+  getDel?: (key: string) => Promise<string | null>
   set: (key: string, value: string, options?: { EX?: number }) => Promise<unknown>
   del: (key: string) => Promise<number>
   incr: (key: string) => Promise<number>
@@ -129,6 +130,36 @@ export async function deleteCacheKey(key: string) {
   }
 
   inMemoryStore.delete(key)
+}
+
+/**
+ * Atomic single-use read-and-delete for cryptographic WebAuthn challenges.
+ * Uses Redis GETDEL when connected, falling back atomically to inMemoryStore.
+ */
+export async function consumeCacheStringOnce(key: string): Promise<string | null> {
+  const redis = await getRedisClient()
+  if (redis) {
+    try {
+      if (typeof redis.getDel === 'function') {
+        return await redis.getDel(key)
+      }
+      const val = await redis.get(key)
+      if (val !== null) {
+        await redis.del(key)
+      }
+      return val
+    } catch (error) {
+      if (!redisErrorLogged) {
+        redisErrorLogged = true
+        console.warn('[cache][redis] getDel failed, checking memory fallback', error instanceof Error ? error.message : 'error')
+      }
+    }
+  }
+
+  const entry = cleanupExpiredInMemoryKey(key)
+  if (!entry) return null
+  inMemoryStore.delete(key)
+  return entry.value
 }
 
 export async function getCacheJson<T>(key: string) {

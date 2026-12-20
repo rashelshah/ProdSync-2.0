@@ -2,11 +2,12 @@ import { create } from 'zustand'
 import type { Session, User as SupabaseAuthUser } from '@supabase/supabase-js'
 import { apiBaseUrl } from '@/lib/api'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
+import { isWebAuthnCancellation, passkeysService, setLastAuthMethod } from '@/services/passkeys.service'
 import type { User } from '@/types'
 
 type SignInResult =
   | { ok: true; user: User }
-  | { ok: false; reason: 'not_configured' | 'account_not_found' | 'invalid_password' | 'unexpected'; message?: string }
+  | { ok: false; reason: 'not_configured' | 'account_not_found' | 'invalid_password' | 'cancelled' | 'unexpected'; message?: string }
 
 type GoogleSignInResult =
   | { ok: true; redirected: boolean; user?: User }
@@ -54,8 +55,10 @@ interface AuthStore {
   setSession: (session: Session | null) => Promise<void>
   signInWithEmail: (email: string, password: string) => Promise<SignInResult>
   signInWithGoogle: () => Promise<GoogleSignInResult>
+  signInWithPasskey: () => Promise<SignInResult>
   finalizeGoogleSignIn: () => Promise<GoogleCallbackResult>
   registerAccount: (account: RegisterAccountInput) => Promise<RegisterResult>
+  refreshCurrentUser: () => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -241,7 +244,51 @@ export const useAuthStore = create<AuthStore>()((set, get) => ({
       return { ok: false, reason: 'unexpected', message: 'Account session could not be verified by the backend.' }
     }
 
+    setLastAuthMethod('password')
     return { ok: true, user: nextUser }
+  },
+
+  signInWithPasskey: async () => {
+    if (!isSupabaseConfigured) {
+      return { ok: false, reason: 'not_configured', message: 'Supabase environment variables are missing.' }
+    }
+
+    try {
+      const result = await passkeysService.signInWithPasskey()
+      const { data: sessionData, error } = await supabase.auth.setSession({
+        access_token: result.session.access_token,
+        refresh_token: result.session.refresh_token,
+      })
+      if (error || !sessionData.session) {
+        return {
+          ok: false,
+          reason: 'unexpected',
+          message: error?.message || 'Passkey verified, but the session could not be saved.',
+        }
+      }
+
+      await get().setSession(sessionData.session)
+      const nextUser = get().user
+      if (!nextUser) {
+        return { ok: false, reason: 'unexpected', message: 'Account session could not be verified by the backend.' }
+      }
+
+      setLastAuthMethod('passkey')
+      return { ok: true, user: nextUser }
+    } catch (error) {
+      if (isWebAuthnCancellation(error)) {
+        return {
+          ok: false,
+          reason: 'cancelled',
+          message: 'Passkey prompt cancelled. Try again or use Google/Email.',
+        }
+      }
+      return {
+        ok: false,
+        reason: 'unexpected',
+        message: error instanceof Error ? error.message : 'Passkey sign-in failed.',
+      }
+    }
   },
 
   signInWithGoogle: async () => {
@@ -286,6 +333,7 @@ export const useAuthStore = create<AuthStore>()((set, get) => ({
       )
 
       const nextUser = mapBackendUserToAppUser(payload.user)
+      setLastAuthMethod('google')
       set({
         user: nextUser,
         isAuthenticated: true,
@@ -348,6 +396,14 @@ export const useAuthStore = create<AuthStore>()((set, get) => ({
       ok: true,
       user: nextUser,
       requiresEmailConfirmation: !data.session,
+    }
+  },
+
+  refreshCurrentUser: async () => {
+    if (!isSupabaseConfigured) return
+    const { data } = await supabase.auth.getSession()
+    if (data.session) {
+      await get().setSession(data.session)
     }
   },
 

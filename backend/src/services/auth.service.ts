@@ -1,5 +1,6 @@
 import type { User } from '@supabase/supabase-js'
 import { adminClient } from '../config/supabaseClient'
+import { signedFileUrls } from '../utils/fileStorage'
 import { HttpError } from '../utils/httpError'
 
 export type AuthProvider = 'email' | 'google' | 'both'
@@ -152,6 +153,14 @@ function setCachedAuthContext(accessToken: string, value: AuthenticatedUserConte
   })
 }
 
+export function invalidateAuthContextByUserId(authUserId: string) {
+  for (const [token, entry] of authContextCache.entries()) {
+    if (entry.value.authUserId === authUserId || entry.value.id === authUserId) {
+      authContextCache.delete(token)
+    }
+  }
+}
+
 async function getSupabaseUser(accessToken: string) {
   const { data, error } = await adminClient.auth.getUser(accessToken)
 
@@ -263,6 +272,30 @@ export async function getUserFromAccessToken(accessToken: string, options?: { fo
   }
 
   const context = mapAuthenticatedUser(authUser, canonicalUser)
+  try {
+    const { data: extProfile } = await adminClient
+      .from('user_profiles')
+      .select('full_name, avatar_storage_path')
+      .eq('user_id', authUser.id)
+      .maybeSingle()
+
+    if (extProfile) {
+      const row = extProfile as { full_name?: string | null; avatar_storage_path?: string | null }
+      if (row.full_name?.trim()) {
+        context.fullName = row.full_name.trim()
+      }
+      if (row.avatar_storage_path) {
+        const urls = await signedFileUrls([row.avatar_storage_path])
+        const signed = urls.get(row.avatar_storage_path)
+        if (signed) {
+          context.avatarUrl = signed
+        }
+      }
+    }
+  } catch {
+    // Non-fatal if migration 038 is not yet applied
+  }
+
   setCachedAuthContext(accessToken, context)
   return context
 }

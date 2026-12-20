@@ -28,6 +28,25 @@ export const env = {
   // 32 random bytes, base64. Encrypts private columns (see utils/fieldEncryption.ts). Losing it loses that data.
   dataEncryptionKey: runtimeProcess.env.DATA_ENCRYPTION_KEY,
   clientOrigin: runtimeProcess.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
+  webauthnRpName: runtimeProcess.env.WEBAUTHN_RP_NAME?.trim() || 'ProdSync',
+  webauthnRpId:
+    runtimeProcess.env.WEBAUTHN_RP_ID?.trim() ||
+    ((runtimeProcess.env.NODE_ENV ?? 'development') === 'production' ? 'prodsync.in' : 'localhost'),
+  webauthnOrigins: [
+    ...new Set(
+      [
+        ...(runtimeProcess.env.WEBAUTHN_ORIGIN ?? '')
+          .split(',')
+          .map(origin => origin.trim().replace(/\/+$/, ''))
+          .filter(Boolean),
+        'https://www.prodsync.in',
+        'https://prodsync.in',
+        ...((runtimeProcess.env.NODE_ENV ?? 'development') === 'production'
+          ? []
+          : ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173']),
+      ],
+    ),
+  ],
   redisUrl: normalizeRedisUrl(runtimeProcess.env.REDIS_URL),
   geminiApiKey: runtimeProcess.env.GEMINI_API_KEY ?? '',
   // Enterprise accounts: these emails can create any number of projects. Everyone else is on the Free plan.

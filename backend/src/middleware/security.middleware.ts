@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express'
 import cors from 'cors'
 import { env, isProduction } from '../utils/env'
+import { HttpError } from '../utils/httpError'
 
 function parseAllowedOrigins(): Set<string> {
   const raw = env.clientOrigin || ''
@@ -31,7 +32,7 @@ export function buildCorsOptions(): NonNullable<Parameters<typeof cors>[0]> {
         callback(null, true)
         return
       }
-      callback(new Error(`Origin ${requestOrigin} is not allowed by CORS policy.`))
+      callback(new HttpError(403, `Origin ${requestOrigin} is not allowed by CORS policy.`))
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Idempotency-Key', 'X-Requested-With'],
