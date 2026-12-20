@@ -1,6 +1,7 @@
 import cors from 'cors'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import { authRouter } from './modules/auth/auth.routes'
+import { profileRouter } from './modules/profile/profile.routes'
 import { usersRouter } from './modules/users/users.routes'
 import { projectsRouter } from './modules/projects/projects.routes'
 import { requestsRouter } from './modules/requests/requests.routes'
@@ -106,6 +107,7 @@ export function createApp() {
   })
 
   app.use('/api/auth', authRouter)
+  app.use('/api/profile', profileRouter)
   app.use('/api/users', usersRouter)
   app.use('/api/projects', projectsRouter)
   app.use('/api/requests', requestsRouter)

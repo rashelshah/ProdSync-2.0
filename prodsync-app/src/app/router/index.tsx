@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { Navigate, Routes, Route } from 'react-router-dom'
+import { Routes, Route } from 'react-router-dom'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { RouteAccessGuard } from '@/features/auth/access-control'
 import { ProtectedRoute, PublicOnlyRoute } from '@/features/auth/AuthRouteGate'
@@ -30,6 +30,7 @@ import { PageLoader } from '@/components/system/SystemStates'
 
 const ProjectPlanningWizard = lazy(() => import('@/modules/projects/components/ProjectPlanningWizard').then(module => ({ default: module.ProjectPlanningWizard })))
 const ProjectBudget = lazy(() => import('@/modules/projects/components/ProjectPlanningWizard').then(module => ({ default: module.ProjectBudget })))
+const ProfileView = lazy(() => import('@/modules/profile/views/ProfileView').then(module => ({ default: module.ProfileView })))
 
 export function AppRouter() {
   return (
@@ -69,6 +70,7 @@ export function AppRouter() {
           <Route path="/approvals" element={<RouteAccessGuard routeId="approvals"><ApprovalsView /></RouteAccessGuard>} />
           <Route path="/reports" element={<RouteAccessGuard routeId="reports"><ReportsView /></RouteAccessGuard>} />
           <Route path="/settings" element={<RouteAccessGuard routeId="settings"><SettingsView /></RouteAccessGuard>} />
+          <Route path="/profile" element={<Suspense fallback={<PageLoader open message="Loading your profile..." />}><ProfileView /></Suspense>} />
           <Route path="/join/:token" element={<JoinRedirect />} />
         </Route>
       </Route>

@@ -365,24 +365,45 @@ export function Sidebar({
             ))}
           </nav>
 
-          {/* Compact Footer User Block */}
+          {/* Compact Footer User Block (links to /profile & highlights active when open) */}
           <div className="mt-2 shrink-0 border-t border-[color:var(--app-border-chrome)] pt-2.5">
             <div className={cn('flex items-center gap-2', effectiveCollapsed ? 'flex-col' : '')}>
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[color:var(--app-text)] text-[11px] font-semibold text-[color:var(--app-bg)]">
-                {user?.name.charAt(0) ?? 'U'}
-              </div>
-              {!effectiveCollapsed ? (
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12.5px] font-medium leading-tight text-[color:var(--app-text)]">
-                    {user?.name}
-                  </p>
-                  {projectRole ? (
-                    <p className="truncate text-[9.5px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
-                      {projectRole.role}
-                    </p>
-                  ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  hideCollapsedTooltip()
+                  if (isMobileViewport && onMobileClose) onMobileClose()
+                  navigate('/profile', { state: { from: location.pathname } })
+                }}
+                onMouseEnter={e => showCollapsedTooltip(e.currentTarget, 'Profile & Security')}
+                onMouseLeave={hideCollapsedTooltip}
+                className={cn(
+                  'flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-[color:var(--app-surface-muted)]',
+                  location.pathname === '/profile' && 'bg-[color:var(--app-accent-soft)] ring-1 ring-[color:var(--app-accent-soft-border)]',
+                  effectiveCollapsed && 'flex-none justify-center',
+                )}
+                aria-label="Open Profile & Security"
+              >
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[color:var(--app-text)] text-[11px] font-semibold text-[color:var(--app-bg)]">
+                  {user?.avatarUrl ? (
+                    <img src={user.avatarUrl} alt={user.name} className="h-full w-full object-cover" />
+                  ) : (
+                    user?.name.charAt(0) ?? 'U'
+                  )}
                 </div>
-              ) : null}
+                {!effectiveCollapsed ? (
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] font-medium leading-tight text-[color:var(--app-text)]">
+                      {user?.name}
+                    </p>
+                    <p className="truncate text-[9.5px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
+                      {location.pathname === '/profile'
+                        ? 'Profile & Security'
+                        : projectRole?.role ?? 'Account'}
+                    </p>
+                  </div>
+                ) : null}
+              </button>
               <button
                 type="button"
                 onClick={() => {

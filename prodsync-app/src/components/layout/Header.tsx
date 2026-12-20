@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Plus, Sparkles } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Plus, ShieldCheck, Sparkles } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAssistantWidgetStore } from '@/features/assistant/assistantWidget.store'
 import { useProjectAlerts } from '@/features/alerts/useProjectAlerts'
 import { useActiveProjectRole } from '@/features/projects/useActiveProjectRole'
@@ -22,6 +22,8 @@ export function Header({
   onToggleMobileSidebar,
 }: HeaderProps) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const isProfilePage = location.pathname === '/profile'
   const { alerts, unreadCount, acknowledgeAll, isAcknowledgingAll } = useProjectAlerts()
   const user = useAuthStore(s => s.user)
   const projectRole = useActiveProjectRole()
@@ -52,18 +54,24 @@ export function Header({
             <span className="material-symbols-outlined text-[20px]">menu</span>
           </button>
 
-          <ProjectSwitcher />
+          {!isProfilePage ? <ProjectSwitcher /> : (
+            <span className="max-md:hidden text-[13px] font-medium text-[color:var(--app-muted)]">
+              Account & Security Settings
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            onClick={() => navigate('/projects')}
-            className="max-md:hidden flex h-9 w-9 items-center justify-center rounded-lg bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)] transition-colors hover:bg-[color:var(--app-accent-strong)] pointer-events-auto"
-            aria-label="Create or join project"
-            title="Projects Hub"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2} />
-          </button>
+          {!isProfilePage ? (
+            <button
+              onClick={() => navigate('/projects')}
+              className="max-md:hidden flex h-9 w-9 items-center justify-center rounded-lg bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)] transition-colors hover:bg-[color:var(--app-accent-strong)] pointer-events-auto"
+              aria-label="Create or join project"
+              title="Projects Hub"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2} />
+            </button>
+          ) : null}
 
           <button
             onClick={toggleTheme}
@@ -169,13 +177,27 @@ export function Header({
                   </p>
                 )}
               </div>
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color:var(--app-text)] text-xs font-semibold text-[color:var(--app-bg)]">
-                {user?.name.charAt(0) ?? 'U'}
+              <div className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-md bg-[color:var(--app-text)] text-xs font-semibold text-[color:var(--app-bg)]">
+                {user?.avatarUrl ? (
+                  <img src={user.avatarUrl} alt={user.name} className="h-full w-full object-cover" />
+                ) : (
+                  user?.name.charAt(0) ?? 'U'
+                )}
               </div>
             </button>
 
             {showProfileMenu && (
-              <div className="absolute right-0 top-full z-50 mt-2 w-44 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] p-1.5 shadow-lg pointer-events-auto flex flex-col gap-0.5">
+              <div className="absolute right-0 top-full z-50 mt-2 w-48 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] p-1.5 shadow-lg pointer-events-auto flex flex-col gap-0.5">
+                <button
+                  onClick={() => {
+                    navigate('/profile', { state: { from: location.pathname } })
+                    setShowProfileMenu(false)
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[color:var(--app-text)] hover:bg-[color:var(--app-surface-muted)] transition-colors text-left"
+                >
+                  <ShieldCheck className="h-4 w-4 text-[color:var(--app-accent)]" strokeWidth={1.75} aria-hidden="true" />
+                  Profile & Security
+                </button>
                 <button
                   onClick={() => { toggleTheme(); setShowProfileMenu(false); }}
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[color:var(--app-text)] hover:bg-[color:var(--app-surface-muted)] transition-colors text-left"
@@ -183,13 +205,15 @@ export function Header({
                   <span className="material-symbols-outlined text-[16px]">{theme === 'light' ? 'dark_mode' : 'light_mode'}</span>
                   {theme === 'light' ? 'Dark Mode' : 'Light Mode'}
                 </button>
-                <button
-                  onClick={() => { navigate('/projects'); setShowProfileMenu(false); }}
-                  className="hidden max-md:flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[color:var(--app-text)] hover:bg-[color:var(--app-surface-muted)] transition-colors text-left"
-                >
-                  <Plus className="h-4 w-4" />
-                  Projects
-                </button>
+                {!isProfilePage ? (
+                  <button
+                    onClick={() => { navigate('/projects'); setShowProfileMenu(false); }}
+                    className="hidden max-md:flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[color:var(--app-text)] hover:bg-[color:var(--app-surface-muted)] transition-colors text-left"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Projects
+                  </button>
+                ) : null}
                 <div className="my-1 h-px bg-[color:var(--app-hairline)]" />
                 <button
                   onClick={async () => { await logout(); showSuccess('Signed out successfully.', { id: 'auth-logout' }); navigate('/auth'); setShowProfileMenu(false); }}

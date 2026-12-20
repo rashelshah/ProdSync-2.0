@@ -22,6 +22,7 @@ export const ENCRYPTED_COLUMNS: Record<string, Record<string, 'text' | 'json'>> 
   food_beverage_meal_logs: { vendor_contact_number: 'text' },
   location_permissions: { authority_contact: 'text' },
   art_expenses: { ocr_text: 'text' },
+  user_profiles: { emergency_contact_name: 'text', emergency_contact_phone: 'text' },
   assistant_conversations: { contents: 'json', display: 'json', pending: 'json' },
   // Audit snapshots and cached responses carry copies of the rows above.
   activity_logs: { old_data: 'json', new_data: 'json' },

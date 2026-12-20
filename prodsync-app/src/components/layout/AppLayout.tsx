@@ -9,6 +9,7 @@ import { usePreviewModeStore } from '@/features/auth/previewMode.store'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { useProjectWorkflow } from '@/features/workflow/projectWorkflow'
 import { AssistantWidget } from '@/components/assistant/AssistantWidget'
+import { OnboardingNudges } from '@/components/system/OnboardingNudges'
 
 const SIDEBAR_EXPANDED_WIDTH = 248
 const SIDEBAR_MOBILE_EXPANDED_WIDTH = 272
@@ -29,6 +30,12 @@ export function AppLayout({ children }: { children?: ReactNode }) {
     if (typeof window === 'undefined') return false
     return window.innerWidth < 768
   })
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && location.pathname !== '/profile') {
+      window.sessionStorage.setItem('prodsync.last_workspace_path', location.pathname)
+    }
+  }, [location.pathname])
 
   useEffect(() => {
     window.localStorage.setItem('prodsync.sidebar.collapsed', String(isSidebarCollapsed))
@@ -118,6 +125,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
         </main>
       </div>
 
+      <OnboardingNudges />
       <AssistantWidget />
     </div>
   )

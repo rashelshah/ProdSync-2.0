@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { BrowserRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'motion/react'
@@ -63,6 +63,15 @@ function AppToaster() {
   )
 }
 
+function MotionRoot({ children }: { children: ReactNode }) {
+  const { reducedMotion } = useTheme()
+  return (
+    <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
+      {children}
+    </MotionConfig>
+  )
+}
+
 function App() {
   const initializeAuth = useAuthStore(state => state.initializeAuth)
 
@@ -71,9 +80,9 @@ function App() {
   }, [initializeAuth])
 
   return (
-    <MotionConfig reducedMotion="user">
-      <QueryClientProvider client={queryClient}>
-        <ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <MotionRoot>
           <ProjectProvider>
             <AppToaster />
             <BrowserRouter>
@@ -83,9 +92,9 @@ function App() {
               </ErrorBoundary>
             </BrowserRouter>
           </ProjectProvider>
-        </ThemeProvider>
-      </QueryClientProvider>
-    </MotionConfig>
+        </MotionRoot>
+      </ThemeProvider>
+    </QueryClientProvider>
   )
 }
 
