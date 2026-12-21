@@ -46,6 +46,7 @@ import {
   ensureProjectRateCard,
   getAiBudgetJobStatus,
   listAiBudgetProposals,
+  releaseOmittedScenes,
   rejectBudgetProposals,
   retrySingleSceneAiBudget,
   startAiBudgetRun,
@@ -429,6 +430,7 @@ screenplayRouter.patch(
 
     const input = updateSceneStatusSchema.parse(req.body)
     const result = await updateWorkingSceneStatus({ projectId, sceneId, userId, input })
+    if (input.status === 'omitted') await releaseOmittedScenes(projectId)
     res.json(result)
   }),
 )

@@ -39,7 +39,7 @@ import { cn, formatCurrency } from '@/utils'
 import type { PlanningSectionType, ProjectCurrency, ProjectPhase, ProjectPlanningSection, ProjectRecord, ProjectStage } from '@/types'
 
 type CastRow = { id: string; category: string; estimatedCount: number; estimatedRate: number; estimatedDays: number; sceneId?: string | null; sceneLabel?: string | null }
-type ExpenseItem = { id: string; item: string; qty: number; unit: string; rate: number; numberOfDays: number; bufferPercent: number; sceneId?: string | null; sceneLabel?: string | null; notes: string; sortOrder: number; isPlanned: boolean }
+type ExpenseItem = { id: string; item: string; qty: number; unit: string; rate: number; numberOfDays: number; bufferPercent: number; sceneId?: string | null; sceneIds?: string[]; sceneLabel?: string | null; notes: string; sortOrder: number; isPlanned: boolean }
 type ExpenseDepartment = { id: string; name: string; moduleKey: string; isCustom: boolean; sortOrder: number; items: ExpenseItem[] }
 type PlanningAction = 'save-draft' | 'save-continue' | null
 
@@ -159,6 +159,8 @@ function normalizeExpenseDepartments(payload: Record<string, unknown> | undefine
             numberOfDays: normalizeExpenseDays(itemRecord.numberOfDays ?? itemRecord.dailyWagePerDay ?? itemRecord.dailyWage),
             bufferPercent: numberValue(itemRecord.bufferPercent),
             sceneId: typeof itemRecord.sceneId === 'string' ? itemRecord.sceneId : null,
+            // Items approved from the AI breakdown can belong to several scenes.
+            ...(Array.isArray(itemRecord.sceneIds) ? { sceneIds: itemRecord.sceneIds.map(String) } : {}),
             sceneLabel: typeof itemRecord.sceneLabel === 'string' ? itemRecord.sceneLabel : null,
             notes: String(itemRecord.notes ?? ''),
             sortOrder: Number(itemRecord.sortOrder ?? itemIndex),

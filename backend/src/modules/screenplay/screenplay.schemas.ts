@@ -222,7 +222,7 @@ export const rateCardUpsertSchema = z.object({
       itemKey: z.string().trim().min(2).max(80).regex(/^[a-z0-9_]+$/),
       label: z.string().trim().min(1).max(140),
       unitLabel: z.string().trim().min(1).max(40),
-      currency: z.enum(['INR', 'USD']).default('INR'),
+      currency: z.enum(['INR', 'USD', 'EUR']).default('INR'),
       unitPrice: z.coerce.number().min(0).max(1_000_000_000),
     }),
   ).min(1).max(100),

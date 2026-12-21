@@ -390,7 +390,7 @@ export const screenplayService = {
       itemKey: string
       label: string
       unitLabel: string
-      currency: 'INR' | 'USD'
+      currency: 'INR' | 'USD' | 'EUR'
       unitPrice: number
     }>,
   ) {

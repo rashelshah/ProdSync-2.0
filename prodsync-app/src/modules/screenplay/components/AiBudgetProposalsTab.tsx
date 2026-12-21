@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   AlertTriangle,
   Check,
@@ -34,6 +34,7 @@ import { useTheme } from '@/components/theme/ThemeProvider'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
 import { RateCardDrawer } from '@/modules/screenplay/components/RateCardDrawer'
 import {
+  countLabel,
   formatSceneShortCode,
   type AiBudgetDepartment,
   type AiBudgetJobProgress,
@@ -91,6 +92,7 @@ export function AiBudgetProposalsTab({
   const [runningTrigger, setRunningTrigger] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [rowEdits, setRowEdits] = useState<Record<string, { qty: string; price: string }>>({})
+  const savingEdits = useRef(new Map<object, Promise<boolean>>())
   const [showAddForm, setShowAddForm] = useState(false)
 
   // Manual proposal form state
@@ -131,7 +133,7 @@ export function AiBudgetProposalsTab({
           ])
           if (res.job.status === 'completed') {
             showSuccess(
-              `AI breakdown complete: ${res.job.newProposalsCount} proposal item(s) synced across ${res.job.processedScenes} scene(s).`,
+              `AI breakdown complete: ${countLabel(res.job.newProposalsCount, 'proposal', 'proposals')} updated from ${countLabel(res.job.processedScenes, 'scene', 'scenes')}.`,
             )
           } else if (res.job.status === 'failed') {
             showError(res.job.error || 'AI budget breakdown did not complete.')
@@ -198,13 +200,14 @@ export function AiBudgetProposalsTab({
     }
   }
 
-  const commitInlineEdit = async (proposal: AiBudgetProposalRecord) => {
-    if (!projectId || !permissions.canManageBudgetProposals) return
+  const saveInlineEdit = async (proposal: AiBudgetProposalRecord, isQuiet = false): Promise<boolean> => {
+    if (!projectId || !permissions.canManageBudgetProposals) return false
     const edit = rowEdits[proposal.id]
-    if (!edit) return
+    if (!edit) return true
 
-    const nextQty = Math.max(0.01, Number(edit.qty) || proposal.quantity)
-    const nextPrice = Math.max(0, Number(edit.price) || 0)
+    // An emptied box is not a zero: it goes back to the saved value.
+    const nextQty = Number(edit.qty) > 0 ? Number(edit.qty) : proposal.quantity
+    const nextPrice = edit.price.trim() && Number(edit.price) >= 0 ? Number(edit.price) : proposal.unitPrice
 
     if (nextQty === proposal.quantity && nextPrice === proposal.unitPrice) {
       setRowEdits(prev => {
@@ -212,7 +215,7 @@ export function AiBudgetProposalsTab({
         delete copy[proposal.id]
         return copy
       })
-      return
+      return true
     }
 
     try {
@@ -220,22 +223,44 @@ export function AiBudgetProposalsTab({
         quantity: nextQty,
         unitPrice: nextPrice,
       })
+      await queryClient.invalidateQueries({ queryKey: ['screenplay-ai-budget', projectId] })
       setRowEdits(prev => {
+        // Anything typed while this was saving still needs its own save.
+        if (prev[proposal.id] !== edit) return prev
         const copy = { ...prev }
         delete copy[proposal.id]
         return copy
       })
-      await queryClient.invalidateQueries({ queryKey: ['screenplay-ai-budget', projectId] })
-      showSuccess(`Updated "${proposal.itemName}".`)
+      if (!isQuiet) showSuccess(`Updated "${proposal.itemName}".`)
+      return true
     } catch (error) {
       showError(resolveErrorMessage(error, 'Could not update proposal item.'))
+      return false
     }
+  }
+
+  /**
+   * Returns false when the typed values could not be saved.
+   * Leaving the box and clicking Approve happen at once, so both share one save.
+   */
+  const commitInlineEdit = (proposal: AiBudgetProposalRecord, isQuiet = false): Promise<boolean> => {
+    const edit = rowEdits[proposal.id]
+    if (!edit) return Promise.resolve(true)
+    const running = savingEdits.current.get(edit)
+    if (running) return running
+    const save = saveInlineEdit(proposal, isQuiet).finally(() => savingEdits.current.delete(edit))
+    savingEdits.current.set(edit, save)
+    return save
   }
 
   const handleApprove = async (ids: string[]) => {
     if (!projectId || ids.length === 0 || bulkBusy) return
     setBulkBusy(true)
     try {
+      // Save what was just typed first, so the budget never gets the old number.
+      const edited = proposals.filter(item => ids.includes(item.id) && rowEdits[item.id])
+      const saved = await Promise.all(edited.map(item => commitInlineEdit(item, true)))
+      if (saved.includes(false)) return
       const res = await screenplayService.approveProposals(projectId, ids)
       setSelectedIds(new Set())
       await Promise.all([
@@ -386,7 +411,7 @@ export function AiBudgetProposalsTab({
               </AppTooltip>
             ) : null}
 
-            <AppTooltip content="Customize default INR or USD unit prices used by the AI budget estimator.">
+            <AppTooltip content="Set the unit prices the AI budget estimator uses for this project.">
               <button
                 type="button"
                 onClick={() => setRateCardOpen(true)}
@@ -644,6 +669,8 @@ export function AiBudgetProposalsTab({
                 onChange={val => {
                   setDeptFilter(val)
                   setPage(1)
+                  // Rows that are out of sight must not be approved with the rest.
+                  setSelectedIds(new Set())
                 }}
                 options={[
                   { value: '', label: 'All Departments' },
@@ -815,6 +842,9 @@ export function AiBudgetProposalsTab({
                                   className="cursor-pointer rounded bg-[color:var(--app-surface-muted)]/75 px-1.5 py-0.5 text-[11px] font-medium text-[color:var(--app-text)] transition-colors duration-150 hover:text-[color:var(--app-accent)]"
                                 >
                                   {formatSceneShortCode(sc.sceneNumber)}
+                                  {proposal.scenes.length > 1 && proposal.sceneQuantities[sc.id] ? (
+                                    <span className="font-normal text-[color:var(--app-muted)]"> · {proposal.sceneQuantities[sc.id]}</span>
+                                  ) : null}
                                 </button>
                               ))}
                               {proposal.scenes.length > 4 ? (
@@ -889,6 +919,9 @@ export function AiBudgetProposalsTab({
 
                         <td className="px-3 py-3.5 align-top text-right font-semibold text-[12.5px] tabular-nums text-[color:var(--app-text)] whitespace-nowrap">
                           {formatCurrency(liveRowTotal, currency, 0)}
+                          {isEditable && Number(displayPrice) === 0 ? (
+                            <p className="mt-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">Add a price</p>
+                          ) : null}
                         </td>
 
                         <td className="px-3 py-3.5 align-top text-right whitespace-nowrap">
