@@ -18,8 +18,11 @@ import {
   Upload,
 } from 'lucide-react'
 import { AppSelect } from '@/components/shared/AppSelect'
+import { AppTooltip } from '@/components/shared/AppTooltip'
 import { OpenKpiStrip, type OpenKpiItem } from '@/components/shared/DepartmentCanvas'
 import { StatusBadge } from '@/components/shared/StatusBadge'
+import { TablePagination } from '@/components/shared/TablePagination'
+import { usePersistedPageSize } from '@/hooks/usePersistedPageSize'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY } from '@/components/shared/formClasses'
 import { useTheme } from '@/components/theme/ThemeProvider'
@@ -79,6 +82,8 @@ export function WorkingTimelineTab({
   const { reducedMotion } = useTheme()
   const queryClient = useQueryClient()
   const [groupBy, setGroupBy] = useState<GroupingMode>('order')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = usePersistedPageSize('screenplay-timeline-page-size', 10)
 
   const orderedScenes = useMemo(
     () => [...scenes].sort((a, b) => a.sortOrder - b.sortOrder),
@@ -240,6 +245,29 @@ export function WorkingTimelineTab({
     return [{ id: 'all', label: 'Script Sequence', scenes: orderedScenes }]
   }, [groupBy, orderedScenes])
 
+  const totalPages = Math.max(1, Math.ceil(orderedScenes.length / pageSize))
+  const safePage = Math.min(Math.max(1, page), totalPages)
+  const pagedGroupedSections = useMemo(() => {
+    const startIdx = (safePage - 1) * pageSize
+    const endIdx = startIdx + pageSize
+    let cursor = 0
+    const out: Array<{ id: string; label: string; scenes: ScriptSceneRecord[] }> = []
+
+    for (const group of groupedSections) {
+      const groupStart = cursor
+      const groupEnd = cursor + group.scenes.length
+      cursor = groupEnd
+      if (groupEnd <= startIdx || groupStart >= endIdx) continue
+      const sliceFrom = Math.max(0, startIdx - groupStart)
+      const sliceTo = Math.min(group.scenes.length, endIdx - groupStart)
+      const sliced = group.scenes.slice(sliceFrom, sliceTo)
+      if (sliced.length > 0) {
+        out.push({ ...group, scenes: sliced })
+      }
+    }
+    return out
+  }, [groupedSections, pageSize, safePage])
+
   const kpiItems: OpenKpiItem[] = [
     {
       id: 'wrapped',
@@ -254,6 +282,7 @@ export function WorkingTimelineTab({
       label: 'Page Eighths Shot',
       value: formatPageEighths(metrics.wrappedEighths),
       subtext: `of ${formatPageEighths(metrics.totalEighths)} total pages`,
+      tooltip: 'Standard film length unit. 8/8 equals one full script page.',
     },
     {
       id: 'remaining',
@@ -382,18 +411,26 @@ export function WorkingTimelineTab({
                 <button
                   type="button"
                   onClick={() => onOpenSceneReader(previousWrappedScene.id)}
-                  className="text-[12px] font-medium text-[color:var(--app-accent)] hover:underline"
+                  className={cn(
+                    'cursor-pointer rounded px-1.5 py-0.5 text-[12px] font-medium text-[color:var(--app-accent)] transition-all duration-150 ease-out hover:bg-[color:var(--app-accent-soft)] hover:underline',
+                    !reducedMotion && 'active:scale-[0.98]',
+                  )}
                 >
                   Read Scene
                 </button>
                 {permissions.canUpdateWorkingScene ? (
-                  <button
-                    type="button"
-                    onClick={() => void onUpdateSceneStatus(previousWrappedScene, 'in_progress', { demoteCurrentTo: 'scheduled' })}
-                    className="ml-auto text-[12px] font-medium text-[color:var(--app-text-secondary)] hover:text-[color:var(--app-text)]"
-                  >
-                    Re-open on set
-                  </button>
+                  <AppTooltip content="Move this scene back to Current Working Scene on set.">
+                    <button
+                      type="button"
+                      onClick={() => void onUpdateSceneStatus(previousWrappedScene, 'in_progress', { demoteCurrentTo: 'scheduled' })}
+                      className={cn(
+                        'ml-auto cursor-pointer rounded px-2 py-0.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-all duration-150 ease-out hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)]',
+                        !reducedMotion && 'active:scale-[0.98]',
+                      )}
+                    >
+                      Re-open on set
+                    </button>
+                  </AppTooltip>
                 ) : null}
               </div>
             ) : null}
@@ -428,9 +465,11 @@ export function WorkingTimelineTab({
                       </span>
                       <span>Current Working Scene</span>
                     </span>
-                    <span className="text-[11.5px] font-medium tabular-nums text-[color:var(--app-text-secondary)]">
-                      {formatPageEighths(currentWorkingScene.pageEighths)}
-                    </span>
+                    <AppTooltip content="Standard film length unit. 8/8 equals one full script page.">
+                      <span className="cursor-help text-[11.5px] font-medium tabular-nums text-[color:var(--app-text-secondary)]">
+                        {formatPageEighths(currentWorkingScene.pageEighths)}
+                      </span>
+                    </AppTooltip>
                   </div>
 
                   <p className="text-[15px] font-semibold leading-snug text-[color:var(--app-text)]">
@@ -465,36 +504,52 @@ export function WorkingTimelineTab({
                 <div className="mt-4 flex flex-wrap items-center gap-2 pt-2">
                   {permissions.canUpdateWorkingScene ? (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => advanceMutation.mutate()}
-                        disabled={advanceMutation.isPending}
-                        className={cn(FORM_BTN_PRIMARY, 'h-8 px-3 text-[12px]')}
-                      >
-                        {advanceMutation.isPending ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        <span>
-                          {advanceMutation.isPending ? 'Advancing...' : 'Wrap & Move to Next Scene'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void onUpdateSceneStatus(currentWorkingScene, 'reshoot')}
-                        className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-[11.5px]')}
-                      >
-                        <AlertTriangle className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-                        <span>Flag for Reshoot</span>
-                      </button>
+                      <AppTooltip content="Mark Current Working Scene wrapped and promote Up Next on set (5s Undo available).">
+                        <button
+                          type="button"
+                          onClick={() => advanceMutation.mutate()}
+                          disabled={advanceMutation.isPending}
+                          className={cn(
+                            FORM_BTN_PRIMARY,
+                            'h-8 cursor-pointer px-3 text-[12px] transition-all duration-150 ease-out disabled:cursor-not-allowed',
+                            !reducedMotion && 'active:scale-[0.98]',
+                          )}
+                        >
+                          {advanceMutation.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {advanceMutation.isPending ? 'Advancing...' : 'Wrap & Move to Next Scene'}
+                          </span>
+                        </button>
+                      </AppTooltip>
+                      <AppTooltip content="Flag this scene for reshoot or pickup coverage.">
+                        <button
+                          type="button"
+                          onClick={() => void onUpdateSceneStatus(currentWorkingScene, 'reshoot')}
+                          className={cn(
+                            FORM_BTN_SECONDARY,
+                            'h-8 cursor-pointer px-2.5 text-[11.5px] transition-all duration-150 ease-out',
+                            !reducedMotion && 'active:scale-[0.98]',
+                          )}
+                        >
+                          <AlertTriangle className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                          <span>Flag for Reshoot</span>
+                        </button>
+                      </AppTooltip>
                     </>
                   ) : (
                     <>
                       <button
                         type="button"
                         onClick={() => onOpenSceneReader(currentWorkingScene.id)}
-                        className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-[12px]')}
+                        className={cn(
+                          FORM_BTN_SECONDARY,
+                          'h-8 cursor-pointer px-2.5 text-[12px] transition-all duration-150 ease-out',
+                          !reducedMotion && 'active:scale-[0.98]',
+                        )}
                       >
                         <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Read Scene</span>
@@ -502,7 +557,11 @@ export function WorkingTimelineTab({
                       <button
                         type="button"
                         onClick={() => onOpenNotesTab(currentWorkingScene.id)}
-                        className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-[12px]')}
+                        className={cn(
+                          FORM_BTN_SECONDARY,
+                          'h-8 cursor-pointer px-2.5 text-[12px] transition-all duration-150 ease-out',
+                          !reducedMotion && 'active:scale-[0.98]',
+                        )}
                       >
                         <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Shot List</span>
@@ -525,7 +584,11 @@ export function WorkingTimelineTab({
                   <button
                     type="button"
                     onClick={() => void onUpdateSceneStatus(upNextScene, 'in_progress')}
-                    className={cn(FORM_BTN_PRIMARY, 'h-8 self-start px-3 text-[12px]')}
+                    className={cn(
+                      FORM_BTN_PRIMARY,
+                      'h-8 cursor-pointer self-start px-3 text-[12px] transition-all duration-150 ease-out',
+                      !reducedMotion && 'active:scale-[0.98]',
+                    )}
                   >
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Start {formatSceneShortCode(upNextScene.sceneNumber)}</span>
@@ -570,18 +633,26 @@ export function WorkingTimelineTab({
                 <button
                   type="button"
                   onClick={() => onOpenSceneReader(upNextScene.id)}
-                  className="text-[12px] font-medium text-[color:var(--app-accent)] hover:underline"
+                  className={cn(
+                    'cursor-pointer rounded px-1.5 py-0.5 text-[12px] font-medium text-[color:var(--app-accent)] transition-all duration-150 ease-out hover:bg-[color:var(--app-accent-soft)] hover:underline',
+                    !reducedMotion && 'active:scale-[0.98]',
+                  )}
                 >
                   Read Scene
                 </button>
                 {permissions.canUpdateWorkingScene ? (
-                  <button
-                    type="button"
-                    onClick={() => void onUpdateSceneStatus(upNextScene, 'in_progress')}
-                    className="ml-auto text-[12px] font-semibold text-[color:var(--app-text)] hover:text-[color:var(--app-accent)]"
-                  >
-                    Set as Working
-                  </button>
+                  <AppTooltip content="Promote this scene to Current Working Scene on set immediately.">
+                    <button
+                      type="button"
+                      onClick={() => void onUpdateSceneStatus(upNextScene, 'in_progress')}
+                      className={cn(
+                        'ml-auto cursor-pointer rounded-md border border-[color:var(--app-border)] px-2.5 py-1 text-[12px] font-semibold text-[color:var(--app-text)] transition-all duration-150 ease-out hover:border-[color:var(--app-accent)] hover:bg-[color:var(--app-accent-soft)] hover:text-[color:var(--app-accent-soft-text)]',
+                        !reducedMotion && 'active:scale-[0.98]',
+                      )}
+                    >
+                      Set as Working
+                    </button>
+                  </AppTooltip>
                 ) : null}
               </div>
             ) : null}
@@ -631,9 +702,13 @@ export function WorkingTimelineTab({
               <button
                 key={option.id}
                 type="button"
-                onClick={() => setGroupBy(option.id)}
+                onClick={() => {
+                  setGroupBy(option.id)
+                  setPage(1)
+                }}
                 className={cn(
-                  'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors',
+                  'cursor-pointer rounded-md px-2.5 py-1 text-[12px] font-medium transition-all duration-150 ease-out',
+                  !reducedMotion && 'active:scale-[0.98]',
                   groupBy === option.id
                     ? 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
                     : 'text-[color:var(--app-muted)] hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)]',
@@ -646,7 +721,7 @@ export function WorkingTimelineTab({
         </div>
 
         <div className="space-y-6">
-          {groupedSections.map(group => (
+          {pagedGroupedSections.map(group => (
             <div key={group.id} className="space-y-2">
               {groupedSections.length > 1 ? (
                 <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
@@ -659,26 +734,32 @@ export function WorkingTimelineTab({
                 {group.scenes.map(scene => {
                   const statusMeta = SCENE_STATUS_META[scene.status]
                   const isWorking = scene.status === 'in_progress'
+                  const missingLocation =
+                    (scene.status === 'scheduled' || scene.status === 'in_progress') &&
+                    scene.linkedCounts.locations === 0
                   const deptChips = [
                     scene.linkedCounts.wardrobe > 0
-                      ? { label: `${scene.linkedCounts.wardrobe} Wardrobe`, path: '/wardrobe' }
+                      ? { label: `${scene.linkedCounts.wardrobe} Wardrobe`, path: '/wardrobe', dept: 'Wardrobe' }
                       : null,
                     scene.linkedCounts.locations > 0
-                      ? { label: `${scene.linkedCounts.locations} Location`, path: '/locations' }
+                      ? { label: `${scene.linkedCounts.locations} Location`, path: '/locations', dept: 'Locations' }
                       : null,
                     scene.linkedCounts.transport > 0
-                      ? { label: `${scene.linkedCounts.transport} Vehicle`, path: '/transport' }
+                      ? { label: `${scene.linkedCounts.transport} Vehicle`, path: '/transport', dept: 'Transport' }
                       : null,
                     scene.linkedCounts.actors > 0
-                      ? { label: `${scene.linkedCounts.actors} Cast`, path: '/actors' }
+                      ? { label: `${scene.linkedCounts.actors} Cast`, path: '/actors', dept: 'Cast' }
                       : null,
                     scene.linkedCounts.art > 0
-                      ? { label: `${scene.linkedCounts.art} Art`, path: '/expenses' }
+                      ? { label: `${scene.linkedCounts.art} Art`, path: '/expenses', dept: 'Art' }
                       : null,
                     scene.linkedCounts.camera > 0
-                      ? { label: `${scene.linkedCounts.camera} Camera`, path: '/camera' }
+                      ? { label: `${scene.linkedCounts.camera} Camera`, path: '/camera', dept: 'Camera' }
                       : null,
-                  ].filter((item): item is { label: string; path: string } => Boolean(item))
+                    scene.linkedCounts.budget > 0
+                      ? { label: `${scene.linkedCounts.budget} Budget`, path: '/budget', dept: 'Budget' }
+                      : null,
+                  ].filter((item): item is { label: string; path: string; dept: string } => Boolean(item))
 
                   return (
                     <div
@@ -703,6 +784,11 @@ export function WorkingTimelineTab({
                           <span className="text-[11.5px] tabular-nums text-[color:var(--app-muted)]">
                             · {formatPageEighths(scene.pageEighths)}
                           </span>
+                          {missingLocation ? (
+                            <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
+                              Location unassigned
+                            </span>
+                          ) : null}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[color:var(--app-muted)]">
                           {scene.characters.length > 0 ? (
@@ -712,14 +798,18 @@ export function WorkingTimelineTab({
                             </span>
                           ) : null}
                           {deptChips.map(chip => (
-                            <button
+                            <AppTooltip
                               key={chip.path}
-                              type="button"
-                              onClick={() => onNavigateDepartment(chip.path, scene.id)}
-                              className="rounded bg-[color:var(--app-surface-muted)]/70 px-1.5 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:text-[color:var(--app-accent)]"
+                              content={`Open ${chip.dept} filtered to ${formatSceneShortCode(scene.sceneNumber)}.`}
                             >
-                              {chip.label}
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => onNavigateDepartment(chip.path, scene.id)}
+                                className="cursor-pointer rounded bg-[color:var(--app-surface-muted)]/70 px-1.5 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)] transition-colors duration-150 ease-out hover:bg-[color:var(--app-accent-soft)] hover:text-[color:var(--app-accent-soft-text)]"
+                              >
+                                {chip.label}
+                              </button>
+                            </AppTooltip>
                           ))}
                         </div>
                       </div>
@@ -728,7 +818,10 @@ export function WorkingTimelineTab({
                         <button
                           type="button"
                           onClick={() => onOpenSceneReader(scene.id)}
-                          className="inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
+                          className={cn(
+                            'inline-flex h-8 cursor-pointer items-center gap-1 rounded-md px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-all duration-150 ease-out hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]',
+                            !reducedMotion && 'active:scale-[0.98]',
+                          )}
                         >
                           <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Read</span>
@@ -736,7 +829,10 @@ export function WorkingTimelineTab({
                         <button
                           type="button"
                           onClick={() => onOpenNotesTab(scene.id)}
-                          className="inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
+                          className={cn(
+                            'inline-flex h-8 cursor-pointer items-center gap-1 rounded-md px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-all duration-150 ease-out hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]',
+                            !reducedMotion && 'active:scale-[0.98]',
+                          )}
                         >
                           <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Shots ({scene.linkedCounts.notes})</span>
@@ -764,6 +860,19 @@ export function WorkingTimelineTab({
               <TaperedDivider />
             </div>
           ))}
+
+          <TablePagination
+            page={safePage}
+            pageSize={pageSize}
+            totalItems={orderedScenes.length}
+            pageSizeOptions={[5, 10, 15]}
+            itemLabel="scenes"
+            onPageChange={setPage}
+            onPageSizeChange={size => {
+              setPageSize(size)
+              setPage(1)
+            }}
+          />
         </div>
       </section>
     </div>

@@ -145,7 +145,10 @@ export function TransportView() {
 
   const activeTrips = useMemo(() => trips.filter((t) => t.status === 'active'), [trips])
   const filteredTrips = useMemo(
-    () => (urlSceneId ? trips.filter((t) => t.sceneId === urlSceneId) : trips),
+    () =>
+      urlSceneId
+        ? trips.filter((t) => t.sceneId === urlSceneId || (t.sceneIds?.includes(urlSceneId) ?? false))
+        : trips,
     [trips, urlSceneId],
   )
   const assignedDriverVehicle = useMemo(

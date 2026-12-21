@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { LayoutGroup, motion } from 'motion/react'
 import type { LucideIcon } from 'lucide-react'
+import { AppTooltip } from '@/components/shared/AppTooltip'
 import { PRODSYNC_EASE } from '@/lib/motion'
 import { cn } from '@/utils'
 
@@ -9,6 +10,7 @@ export interface ModuleTabItem<T extends string = string> {
   label: string
   icon?: LucideIcon
   badge?: string | number
+  tooltip?: string
   disabled?: boolean
 }
 
@@ -78,7 +80,7 @@ export function ModuleTabs<T extends string = string>({
           {tabs.map((tab, index) => {
             const isActive = tab.id === activeTab
             const Icon = tab.icon
-            return (
+            const buttonEl = (
               <button
                 key={tab.id}
                 ref={(el) => {
@@ -94,7 +96,7 @@ export function ModuleTabs<T extends string = string>({
                 onClick={() => onChange(tab.id)}
                 onKeyDown={(e) => handleKeyDown(e, index)}
                 className={cn(
-                  'relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap pb-2.5 pt-1 text-[13.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--app-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-bg)] disabled:pointer-events-none disabled:opacity-45',
+                  'relative inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap pb-2.5 pt-1 text-[13.5px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--app-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--app-bg)] disabled:cursor-not-allowed disabled:opacity-45',
                   isActive
                     ? 'text-[color:var(--app-accent-soft-text)]'
                     : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
@@ -129,6 +131,13 @@ export function ModuleTabs<T extends string = string>({
                   />
                 ) : null}
               </button>
+            )
+            return tab.tooltip ? (
+              <AppTooltip key={tab.id} content={tab.tooltip} side="bottom">
+                {buttonEl}
+              </AppTooltip>
+            ) : (
+              buttonEl
             )
           })}
         </div>

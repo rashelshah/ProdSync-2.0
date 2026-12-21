@@ -450,7 +450,7 @@ function SceneOptionRow({
       aria-selected={selected}
       onClick={() => onSelect(scene)}
       className={cn(
-        'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors',
+        'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors duration-150 ease-out',
         selected
           ? 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
           : 'text-[color:var(--app-text)] hover:bg-[color:var(--app-surface-muted)]',
@@ -466,5 +466,113 @@ function SceneOptionRow({
       </div>
       {selected ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : null}
     </button>
+  )
+}
+
+export interface MultiSceneSelectionValue {
+  sceneIds: string[]
+  sceneId: string | null
+  sceneLabel: string
+}
+
+export function MultiSceneSelect({
+  projectId,
+  values = [],
+  sceneLabel,
+  onChange,
+  placeholder = 'Add synced scenes...',
+  disabled = false,
+  className,
+}: {
+  projectId: string | null | undefined
+  values?: string[]
+  sceneLabel?: string | null
+  onChange: (selection: MultiSceneSelectionValue) => void
+  placeholder?: string
+  disabled?: boolean
+  className?: string
+}) {
+  const scenesQuery = useQuery({
+    queryKey: ['screenplay-scenes', projectId ?? 'none'],
+    queryFn: () => screenplayService.listScenes(projectId!),
+    enabled: Boolean(projectId),
+    staleTime: 60_000,
+    retry: 1,
+  })
+
+  const scenes = useMemo(
+    () => (scenesQuery.data?.scenes ?? []).filter(s => s.status !== 'omitted'),
+    [scenesQuery.data?.scenes],
+  )
+
+  const selectedScenes = useMemo(
+    () => values.map(id => scenes.find(s => s.id === id)).filter((s): s is ScriptSceneRecord => Boolean(s)),
+    [scenes, values],
+  )
+
+  const emitSelection = (nextIds: string[], fallbackLabel?: string) => {
+    const unique = Array.from(new Set(nextIds))
+    const labels = unique
+      .map(id => scenes.find(s => s.id === id))
+      .filter((s): s is ScriptSceneRecord => Boolean(s))
+      .map(s => formatSceneShortCode(s.sceneNumber))
+    onChange({
+      sceneIds: unique,
+      sceneId: unique[0] ?? null,
+      sceneLabel: labels.join(', ') || fallbackLabel || '',
+    })
+  }
+
+  return (
+    <div className={cn('space-y-2', className)}>
+      <SceneSelect
+        projectId={projectId}
+        value={null}
+        sceneLabel=""
+        placeholder={selectedScenes.length > 0 ? `${selectedScenes.length} scene(s) linked · Add another...` : placeholder}
+        disabled={disabled}
+        clearable={false}
+        allowManualText={selectedScenes.length === 0}
+        onChange={sel => {
+          if (sel.sceneId) {
+            if (values.includes(sel.sceneId)) {
+              emitSelection(values.filter(id => id !== sel.sceneId))
+            } else {
+              emitSelection([...values, sel.sceneId])
+            }
+          } else if (sel.sceneLabel) {
+            onChange({ sceneIds: [], sceneId: null, sceneLabel: sel.sceneLabel })
+          }
+        }}
+      />
+      {selectedScenes.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {selectedScenes.map(scene => (
+            <span
+              key={scene.id}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[color:var(--app-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text)]"
+            >
+              <span
+                className={cn('h-1.5 w-1.5 rounded-full', SCENE_STATUS_META[scene.status].dotClass)}
+                aria-hidden="true"
+              />
+              <span>{formatSceneShortCode(scene.sceneNumber)}</span>
+              {!disabled ? (
+                <button
+                  type="button"
+                  onClick={() => emitSelection(values.filter(id => id !== scene.id))}
+                  aria-label={`Remove ${formatSceneShortCode(scene.sceneNumber)}`}
+                  className="cursor-pointer text-[color:var(--app-muted)] transition-colors hover:text-[color:var(--app-text)]"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              ) : null}
+            </span>
+          ))}
+        </div>
+      ) : sceneLabel ? (
+        <p className="text-[11px] text-[color:var(--app-muted)]">Manual scene: {sceneLabel}</p>
+      ) : null}
+    </div>
   )
 }

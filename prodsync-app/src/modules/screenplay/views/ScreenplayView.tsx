@@ -8,8 +8,10 @@ import {
   ListChecks,
   Lock,
   NotebookPen,
+  Sparkles,
   Upload,
 } from 'lucide-react'
+import { AppTooltip } from '@/components/shared/AppTooltip'
 import { ModuleTabs, type ModuleTabItem } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
@@ -17,7 +19,8 @@ import { FORM_BTN_PRIMARY } from '@/components/shared/formClasses'
 import { ErrorState } from '@/components/system/SystemStates'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { tabContentVariants } from '@/lib/motion'
-import { resolveErrorMessage } from '@/lib/toast'
+import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
+import { AiBudgetProposalsTab } from '@/modules/screenplay/components/AiBudgetProposalsTab'
 import { DirectorNotesTab } from '@/modules/screenplay/components/DirectorNotesTab'
 import { ManualSceneModal } from '@/modules/screenplay/components/ManualSceneModal'
 import { SceneDetailDrawer } from '@/modules/screenplay/components/SceneDetailDrawer'
@@ -26,6 +29,7 @@ import { ScriptRevisionsTab } from '@/modules/screenplay/components/ScriptRevisi
 import { WatermarkedScriptReaderModal } from '@/modules/screenplay/components/WatermarkedScriptReaderModal'
 import { WorkingTimelineTab } from '@/modules/screenplay/components/WorkingTimelineTab'
 import { useScreenplayData } from '@/modules/screenplay/hooks/useScreenplayData'
+import { screenplayService } from '@/services/screenplay.service'
 import {
   REVISION_COLOR_META,
   type ScreenplayTabId,
@@ -33,7 +37,7 @@ import {
 } from '@/modules/screenplay/types'
 import { cn } from '@/utils'
 
-const VALID_TABS = new Set<ScreenplayTabId>(['timeline', 'scenes', 'scripts', 'notes'])
+const VALID_TABS = new Set<ScreenplayTabId>(['timeline', 'scenes', 'scripts', 'notes', 'budget'])
 
 function ScreenplaySkeleton() {
   return (
@@ -101,6 +105,8 @@ export function ScreenplayView() {
   const [manualSceneOpen, setManualSceneOpen] = useState(false)
   const [editingScene, setEditingScene] = useState<ScriptSceneRecord | null>(null)
   const [editingSceneBody, setEditingSceneBody] = useState<string | null>(null)
+  const [activeAiJobId, setActiveAiJobId] = useState<string | null>(null)
+  const [retryingSceneId, setRetryingSceneId] = useState<string | null>(null)
 
   const setTab = useCallback(
     (nextTab: ScreenplayTabId, extra?: { scene?: string | null }) => {
@@ -155,6 +161,24 @@ export function ScreenplayView() {
     [navigate, projectId],
   )
 
+  const handleRetrySceneAiBudget = useCallback(
+    async (sceneId: string) => {
+      if (!projectId || retryingSceneId) return
+      setRetryingSceneId(sceneId)
+      try {
+        const res = await screenplayService.retrySceneAiBudget(projectId, sceneId)
+        setActiveAiJobId(res.job.jobId)
+        showSuccess('Running AI budget extraction for this scene...')
+        setTab('budget')
+      } catch (error) {
+        showError(resolveErrorMessage(error, 'Could not re-analyze this scene.'))
+      } finally {
+        setRetryingSceneId(null)
+      }
+    },
+    [projectId, retryingSceneId, setTab],
+  )
+
   useEffect(() => {
     const handleEsc = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && readerScriptId) {
@@ -191,14 +215,44 @@ export function ScreenplayView() {
   }
 
   const tabs: readonly ModuleTabItem<ScreenplayTabId>[] = [
-    { id: 'timeline', label: 'Working Timeline', icon: Clapperboard },
-    { id: 'scenes', label: 'Scenes & Breakdown', icon: ListChecks, badge: scenes.length || undefined },
-    { id: 'scripts', label: 'Script & Revisions', icon: FileText, badge: scripts.length || undefined },
-    { id: 'notes', label: "Director's Notes & Shot List", icon: NotebookPen },
+    {
+      id: 'timeline',
+      label: 'Working Timeline',
+      icon: Clapperboard,
+      tooltip: 'Track the live scene on set, wrap completed scenes, and queue what shoots next.',
+    },
+    {
+      id: 'scenes',
+      label: 'Scenes & Breakdown',
+      icon: ListChecks,
+      badge: scenes.length || undefined,
+      tooltip: 'Browse extracted scenes, cast lists, page eighths, and linked department items.',
+    },
+    {
+      id: 'scripts',
+      label: 'Script & Revisions',
+      icon: FileText,
+      badge: scripts.length || undefined,
+      tooltip: 'Upload screenplay drafts (.pdf, .fdx, .fountain, .docx) and open the watermarked reader.',
+    },
+    {
+      id: 'notes',
+      label: "Director's Notes & Shot List",
+      icon: NotebookPen,
+      tooltip: 'Plan camera shots, lens notes, and private direction notes per scene.',
+    },
+    {
+      id: 'budget',
+      label: 'AI Budget Proposals',
+      icon: Sparkles,
+      tooltip: 'Review AI-estimated resources from the script before approving them into the live budget.',
+    },
   ]
 
   const activeColorMeta = activeScript ? REVISION_COLOR_META[activeScript.revisionColor] : null
-  const isDrawerOpen = Boolean(urlSceneId && (activeTab === 'timeline' || activeTab === 'scenes'))
+  const isDrawerOpen = Boolean(
+    urlSceneId && (activeTab === 'timeline' || activeTab === 'scenes' || activeTab === 'budget'),
+  )
 
   return (
     <div className="page-shell space-y-7">
@@ -224,24 +278,36 @@ export function ScreenplayView() {
             ) : null}
 
             {permissions.canManageScripts ? (
-              <button
-                type="button"
-                onClick={() => setTab('scripts')}
-                className={FORM_BTN_PRIMARY}
-              >
-                <Upload className="h-4 w-4" aria-hidden="true" />
-                <span>Upload New Draft</span>
-              </button>
+              <AppTooltip content="Jump to Script & Revisions to upload or manage screenplay drafts.">
+                <button
+                  type="button"
+                  onClick={() => setTab('scripts')}
+                  className={cn(
+                    FORM_BTN_PRIMARY,
+                    'cursor-pointer transition-all duration-150 ease-out',
+                    !reducedMotion && 'active:scale-[0.98]',
+                  )}
+                >
+                  <Upload className="h-4 w-4" aria-hidden="true" />
+                  <span>Upload New Draft</span>
+                </button>
+              </AppTooltip>
             ) : (
-              <button
-                type="button"
-                disabled={!activeScript}
-                onClick={() => activeScript && setReaderScriptId(activeScript.id)}
-                className={FORM_BTN_PRIMARY}
-              >
-                <BookOpen className="h-4 w-4" aria-hidden="true" />
-                <span>Read Active Script</span>
-              </button>
+              <AppTooltip content="Open the active draft in the watermarked reader.">
+                <button
+                  type="button"
+                  disabled={!activeScript}
+                  onClick={() => activeScript && setReaderScriptId(activeScript.id)}
+                  className={cn(
+                    FORM_BTN_PRIMARY,
+                    'cursor-pointer transition-all duration-150 ease-out disabled:cursor-not-allowed',
+                    !reducedMotion && 'active:scale-[0.98]',
+                  )}
+                >
+                  <BookOpen className="h-4 w-4" aria-hidden="true" />
+                  <span>Read Active Script</span>
+                </button>
+              </AppTooltip>
             )}
           </div>
         }
@@ -287,6 +353,8 @@ export function ScreenplayView() {
             <ScenesBreakdownTab
               scenes={scenes}
               permissions={permissions}
+              retryingSceneId={retryingSceneId}
+              onRetrySceneAiBudget={permissions.canTriggerAiBudget ? (id => void handleRetrySceneAiBudget(id)) : undefined}
               onOpenSceneReader={openSceneDrawer}
               onOpenNotesTab={openNotesForScene}
               onNavigateDepartment={navigateToDepartment}
@@ -318,6 +386,18 @@ export function ScreenplayView() {
               permissions={permissions}
               onSelectScene={sceneId => setTab('notes', { scene: sceneId })}
               onRefreshScenes={invalidateScreenplay}
+              onOpenSceneReader={openSceneDrawer}
+              onNavigateDepartment={navigateToDepartment}
+            />
+          ) : null}
+
+          {activeTab === 'budget' ? (
+            <AiBudgetProposalsTab
+              projectId={projectId}
+              permissions={permissions}
+              activeJobId={activeAiJobId}
+              onActiveJobChange={setActiveAiJobId}
+              onOpenSceneReader={openSceneDrawer}
             />
           ) : null}
         </motion.div>

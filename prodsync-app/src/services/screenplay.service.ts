@@ -1,5 +1,11 @@
 import { apiFetch, readApiJson } from '@/lib/api'
 import type {
+  AiBudgetDepartment,
+  AiBudgetJobProgress,
+  AiBudgetProposalRecord,
+  AiBudgetQuotaStatus,
+  AiBudgetSummaryResponse,
+  BudgetRateCardItem,
   DirectorNoteRecord,
   DirectorShotType,
   ReadScriptResponse,
@@ -206,5 +212,112 @@ export const screenplayService = {
       method: 'DELETE',
     })
     return readApiJson<{ ok: boolean }>(res)
+  },
+
+  async runAiBudget(projectId: string) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/ai-budget/run`, {
+      method: 'POST',
+    })
+    return readApiJson<{
+      alreadyUpToDate: boolean
+      alreadyRunning?: boolean
+      job: AiBudgetJobProgress | null
+      message: string
+      quota: AiBudgetQuotaStatus
+    }>(res)
+  },
+
+  async retrySceneAiBudget(projectId: string, sceneId: string) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/ai-budget/scene/${sceneId}/retry`, {
+      method: 'POST',
+    })
+    return readApiJson<{ job: AiBudgetJobProgress; quota: AiBudgetQuotaStatus }>(res)
+  },
+
+  async getAiBudgetJob(projectId: string, jobId: string) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/ai-budget/jobs/${jobId}`)
+    return readApiJson<{ job: AiBudgetJobProgress }>(res)
+  },
+
+  async listAiBudgetProposals(projectId: string) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/ai-budget/proposals`)
+    return readApiJson<AiBudgetSummaryResponse>(res)
+  },
+
+  async createManualProposal(
+    projectId: string,
+    payload: {
+      department: AiBudgetDepartment
+      itemName: string
+      quantity: number
+      unitLabel: string
+      unitPrice: number
+      sceneIds: string[]
+      aiReasoning?: string | null
+    },
+  ) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/ai-budget/proposals`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+    return readApiJson<{ proposal: AiBudgetProposalRecord }>(res)
+  },
+
+  async updateProposal(
+    projectId: string,
+    proposalId: string,
+    payload: {
+      department?: AiBudgetDepartment
+      itemName?: string
+      quantity?: number
+      unitLabel?: string
+      unitPrice?: number
+      sceneIds?: string[]
+    },
+  ) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/ai-budget/proposals/${proposalId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+    return readApiJson<{ proposal: AiBudgetProposalRecord }>(res)
+  },
+
+  async approveProposals(projectId: string, proposalIds: string[]) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/ai-budget/proposals/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ proposalIds }),
+    })
+    return readApiJson<{ approvedCount: number; summary: AiBudgetSummaryResponse }>(res)
+  },
+
+  async rejectProposals(projectId: string, proposalIds: string[]) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/ai-budget/proposals/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ proposalIds }),
+    })
+    return readApiJson<{ rejectedCount: number; summary: AiBudgetSummaryResponse }>(res)
+  },
+
+  async getRateCard(projectId: string) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/rate-card`)
+    return readApiJson<{ items: BudgetRateCardItem[]; permissions: ScreenplayPermissions }>(res)
+  },
+
+  async updateRateCard(
+    projectId: string,
+    items: Array<{
+      department: AiBudgetDepartment
+      itemKey: string
+      label: string
+      unitLabel: string
+      currency: 'INR' | 'USD'
+      unitPrice: number
+    }>,
+  ) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/rate-card`, {
+      method: 'PUT',
+      body: JSON.stringify({ items }),
+    })
+    return readApiJson<{ items: BudgetRateCardItem[] }>(res)
   },
 }

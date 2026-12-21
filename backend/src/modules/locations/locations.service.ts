@@ -351,6 +351,14 @@ function mapLocationRow(
     status: (asString(row.status) ?? 'draft') as LocationStatus,
     notes: asString(row.notes),
     sceneId: asString(row.scene_id) ?? asString(meta.sceneId),
+    sceneIds: Array.from(
+      new Set([
+        ...(asString(row.scene_id) ? [asString(row.scene_id)!] : []),
+        ...(Array.isArray(row.scene_ids) ? row.scene_ids.map(String).filter(Boolean) : []),
+        ...(asString(meta.sceneId) ? [asString(meta.sceneId)!] : []),
+        ...(Array.isArray(meta.sceneIds) ? meta.sceneIds.map(String).filter(Boolean) : []),
+      ]),
+    ),
     sceneLabel: asString(row.scene_label) ?? asString(meta.sceneLabel),
     coverMediaId,
     coverPhotoUrl,
@@ -1002,6 +1010,14 @@ export async function createLocation(input: CreateLocationInput, actorUserId: st
     address = await getCachedReverseAddress(input.projectId, input.latitude, input.longitude)
   }
 
+  const resolvedSceneIds = Array.from(
+    new Set([
+      ...(Array.isArray(input.sceneIds) ? input.sceneIds : []),
+      ...(input.sceneId ? [input.sceneId] : []),
+    ]),
+  )
+  const primarySceneId = resolvedSceneIds[0] ?? input.sceneId ?? null
+
   const baseInsert: DbRow = {
     project_id: input.projectId,
     name: input.name,
@@ -1014,12 +1030,13 @@ export async function createLocation(input: CreateLocationInput, actorUserId: st
     risk_level: input.riskLevel,
     status: input.status,
     notes: input.notes ?? null,
-    scene_id: input.sceneId ?? null,
+    scene_id: primarySceneId,
+    scene_ids: resolvedSceneIds,
     scene_label: input.sceneLabel ?? null,
     created_by: actorUserId,
     updated_by: actorUserId,
     metadata: {
-      ...(input.sceneId !== undefined ? { sceneId: input.sceneId ?? null } : {}),
+      ...(input.sceneId !== undefined || input.sceneIds !== undefined ? { sceneId: primarySceneId, sceneIds: resolvedSceneIds } : {}),
       ...(input.sceneLabel !== undefined ? { sceneLabel: input.sceneLabel ?? null } : {}),
       integrationPrep: {
         transport: {
@@ -1042,6 +1059,7 @@ export async function createLocation(input: CreateLocationInput, actorUserId: st
 
   if (error && isMissingColumnError(error)) {
     delete baseInsert.scene_id
+    delete baseInsert.scene_ids
     delete baseInsert.scene_label
     const retry = await adminClient
       .from('locations')
@@ -1105,19 +1123,30 @@ export async function updateLocation(locationId: string, input: UpdateLocationIn
   if (input.riskLevel !== undefined) updatePayload.risk_level = input.riskLevel
   if (input.status !== undefined) updatePayload.status = input.status
   if (input.notes !== undefined) updatePayload.notes = input.notes ?? null
-  if (input.sceneId !== undefined) updatePayload.scene_id = input.sceneId ?? null
+  const nextSceneIds =
+    input.sceneIds !== undefined
+      ? Array.from(new Set(input.sceneIds))
+      : input.sceneId !== undefined
+        ? (input.sceneId ? [input.sceneId] : [])
+        : undefined
+  const nextPrimarySceneId = nextSceneIds ? (nextSceneIds[0] ?? null) : undefined
+
+  if (nextSceneIds !== undefined) {
+    updatePayload.scene_id = nextPrimarySceneId ?? null
+    updatePayload.scene_ids = nextSceneIds
+  }
   if (input.sceneLabel !== undefined) updatePayload.scene_label = input.sceneLabel ?? null
   if (
     input.coverMediaId !== undefined ||
     input.coverPhotoUrl !== undefined ||
-    input.sceneId !== undefined ||
+    nextSceneIds !== undefined ||
     input.sceneLabel !== undefined
   ) {
     updatePayload.metadata = {
       ...currentMeta,
       ...(input.coverMediaId !== undefined ? { coverMediaId: input.coverMediaId ?? null } : {}),
       ...(input.coverPhotoUrl !== undefined ? { coverPhotoUrl: input.coverPhotoUrl ?? null } : {}),
-      ...(input.sceneId !== undefined ? { sceneId: input.sceneId ?? null } : {}),
+      ...(nextSceneIds !== undefined ? { sceneId: nextPrimarySceneId ?? null, sceneIds: nextSceneIds } : {}),
       ...(input.sceneLabel !== undefined ? { sceneLabel: input.sceneLabel ?? null } : {}),
     }
     if (input.coverMediaId !== undefined) updatePayload.cover_media_id = input.coverMediaId ?? null
@@ -1136,6 +1165,7 @@ export async function updateLocation(locationId: string, input: UpdateLocationIn
     delete updatePayload.cover_media_id
     delete updatePayload.cover_photo_url
     delete updatePayload.scene_id
+    delete updatePayload.scene_ids
     delete updatePayload.scene_label
     const retry = await adminClient
       .from('locations')

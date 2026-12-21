@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Check, Clapperboard, Edit3, Loader2, NotebookPen, Plus, Trash2 } from 'lucide-react'
+import { Check, Clapperboard, Edit3, Loader2, MapPin, NotebookPen, Plus, Shirt, Trash2 } from 'lucide-react'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import {
@@ -9,6 +9,7 @@ import {
   FORM_INPUT_CLASS,
   FORM_TEXTAREA_CLASS,
 } from '@/components/shared/formClasses'
+import { useTheme } from '@/components/theme/ThemeProvider'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
 import {
   SCENE_STATUS_META,
@@ -29,6 +30,8 @@ interface DirectorNotesTabProps {
   permissions: ScreenplayPermissions
   onSelectScene: (sceneId: string) => void
   onRefreshScenes: () => Promise<void>
+  onOpenSceneReader?: (sceneId: string) => void
+  onNavigateDepartment?: (path: string, sceneId: string) => void
 }
 
 const SHOT_TYPES: DirectorShotType[] = [
@@ -49,7 +52,10 @@ export function DirectorNotesTab({
   permissions,
   onSelectScene,
   onRefreshScenes,
+  onOpenSceneReader,
+  onNavigateDepartment,
 }: DirectorNotesTabProps) {
+  const { reducedMotion } = useTheme()
   const queryClient = useQueryClient()
   const nonOmittedScenes = useMemo(
     () => scenes.filter(scene => scene.status !== 'omitted'),
@@ -76,6 +82,13 @@ export function DirectorNotesTab({
     queryFn: () => screenplayService.listNotes(projectId!, activeSceneId),
     enabled: Boolean(projectId && activeSceneId),
     staleTime: 20_000,
+  })
+
+  const sceneContextQuery = useQuery({
+    queryKey: ['screenplay-scene-detail', projectId ?? 'none', activeSceneId || 'none'],
+    queryFn: () => screenplayService.readScene(projectId!, activeSceneId),
+    enabled: Boolean(projectId && activeSceneId),
+    staleTime: 30_000,
   })
 
   const [shotNumber, setShotNumber] = useState('')
@@ -203,29 +216,80 @@ export function DirectorNotesTab({
 
   return (
     <div className="space-y-8">
-      {/* Pinned Scene Selector */}
-      <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2.5">
-          <NotebookPen className="h-4 w-4 text-[color:var(--app-accent)]" aria-hidden="true" />
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
-              Selected Scene
-            </p>
-            <p className="text-[13.5px] font-semibold text-[color:var(--app-text)]">
-              {defaultScene ? formatSceneOptionLabel(defaultScene) : 'Choose a scene'}
-            </p>
+      {/* Pinned Scene Selector & Two-Way Continuity Context */}
+      <section className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <NotebookPen className="h-4 w-4 text-[color:var(--app-accent)]" aria-hidden="true" />
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
+                Selected Scene
+              </p>
+              <p className="text-[13.5px] font-semibold text-[color:var(--app-text)]">
+                {defaultScene ? formatSceneOptionLabel(defaultScene) : 'Choose a scene'}
+              </p>
+            </div>
+          </div>
+          <div className="w-full sm:w-96">
+            <AppSelect
+              value={activeSceneId}
+              onChange={onSelectScene}
+              options={sceneSelectOptions}
+              placeholder="Select a scene..."
+              searchPlaceholder="Filter scenes..."
+              ariaLabel="Select scene for shot list"
+            />
           </div>
         </div>
-        <div className="w-full sm:w-96">
-          <AppSelect
-            value={activeSceneId}
-            onChange={onSelectScene}
-            options={sceneSelectOptions}
-            placeholder="Select a scene..."
-            searchPlaceholder="Filter scenes..."
-            ariaLabel="Select scene for shot list"
-          />
-        </div>
+
+        {defaultScene ? (
+          <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[color:var(--app-muted)]">
+            {sceneContextQuery.data?.scene.linkedItems.locations.length ? (
+              <button
+                type="button"
+                onClick={() => onNavigateDepartment?.('/locations', defaultScene.id)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded bg-[color:var(--app-surface-muted)]/75 px-2 py-0.5 font-medium text-[color:var(--app-text-secondary)] transition-colors duration-150 hover:text-[color:var(--app-accent)]"
+              >
+                <MapPin className="h-3 w-3" aria-hidden="true" />
+                <span>
+                  Location: {sceneContextQuery.data.scene.linkedItems.locations.map(l => l.label).slice(0, 2).join(', ')}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigateDepartment?.('/locations', defaultScene.id)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded bg-amber-500/10 px-2 py-0.5 font-medium text-amber-700 transition-colors duration-150 hover:bg-amber-500/20 dark:text-amber-300"
+              >
+                <MapPin className="h-3 w-3" aria-hidden="true" />
+                <span>Location unassigned</span>
+              </button>
+            )}
+
+            {sceneContextQuery.data?.scene.linkedItems.wardrobe.length ? (
+              <button
+                type="button"
+                onClick={() => onNavigateDepartment?.('/wardrobe', defaultScene.id)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded bg-[color:var(--app-surface-muted)]/75 px-2 py-0.5 font-medium text-[color:var(--app-text-secondary)] transition-colors duration-150 hover:text-[color:var(--app-accent)]"
+              >
+                <Shirt className="h-3 w-3" aria-hidden="true" />
+                <span>
+                  Wardrobe: {sceneContextQuery.data.scene.linkedItems.wardrobe.length} item(s)
+                </span>
+              </button>
+            ) : null}
+
+            {onOpenSceneReader ? (
+              <button
+                type="button"
+                onClick={() => onOpenSceneReader(defaultScene.id)}
+                className="cursor-pointer font-medium text-[color:var(--app-accent)] hover:underline"
+              >
+                Read Scene
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       <TaperedDivider />
@@ -309,7 +373,15 @@ export function DirectorNotesTab({
             </div>
 
             <div className="flex justify-end gap-2">
-              <button type="submit" disabled={submitting || !noteText.trim()} className={FORM_BTN_PRIMARY}>
+              <button
+                type="submit"
+                disabled={submitting || !noteText.trim()}
+                className={cn(
+                  FORM_BTN_PRIMARY,
+                  'cursor-pointer transition-all duration-150 ease-out disabled:cursor-not-allowed',
+                  !reducedMotion && 'active:scale-[0.98]',
+                )}
+              >
                 {submitting ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
@@ -352,10 +424,10 @@ export function DirectorNotesTab({
                   disabled={!permissions.canManageDirectorNotes}
                   aria-label={note.isCompleted ? 'Mark shot incomplete' : 'Mark shot complete'}
                   className={cn(
-                    'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors',
+                    'mt-0.5 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-all duration-150 ease-out',
                     note.isCompleted
                       ? 'border-emerald-500 bg-emerald-500 text-white'
-                      : 'border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-recessed)]',
+                      : 'border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-recessed)] hover:border-[color:var(--app-accent)]',
                     !permissions.canManageDirectorNotes && 'cursor-default opacity-80',
                   )}
                 >
@@ -404,7 +476,11 @@ export function DirectorNotesTab({
                         setLensNotes(note.lensNotes ?? '')
                         setNoteText(note.note)
                       }}
-                      className={cn(FORM_BTN_SECONDARY, 'h-7 px-2 text-[11px]')}
+                      className={cn(
+                        FORM_BTN_SECONDARY,
+                        'h-7 cursor-pointer px-2 text-[11px] transition-all duration-150 ease-out',
+                        !reducedMotion && 'active:scale-[0.98]',
+                      )}
                       aria-label="Edit shot note"
                     >
                       <Edit3 className="h-3 w-3" aria-hidden="true" />
@@ -412,7 +488,10 @@ export function DirectorNotesTab({
                     <button
                       type="button"
                       onClick={() => void handleDelete(note)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[color:var(--app-muted)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-red-500"
+                      className={cn(
+                        'inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[color:var(--app-muted)] transition-all duration-150 ease-out hover:bg-[color:var(--app-surface-muted)] hover:text-red-500',
+                        !reducedMotion && 'active:scale-[0.98]',
+                      )}
                       aria-label="Delete shot note"
                     >
                       <Trash2 className="h-3 w-3" aria-hidden="true" />

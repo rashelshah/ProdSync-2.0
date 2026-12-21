@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react'
-import { BookOpen, Clapperboard, NotebookPen, Plus, RotateCcw, Search, Upload } from 'lucide-react'
+import { BookOpen, Clapperboard, Loader2, NotebookPen, Plus, RotateCcw, Search, Sparkles, Upload } from 'lucide-react'
 import { AppSelect } from '@/components/shared/AppSelect'
+import { AppTooltip } from '@/components/shared/AppTooltip'
 import { CANVAS_ROW, CANVAS_TH, CANVAS_THEAD_ROW } from '@/components/shared/DepartmentCanvas'
 import { StatusBadge } from '@/components/shared/StatusBadge'
+import { TablePagination } from '@/components/shared/TablePagination'
+import { usePersistedPageSize } from '@/hooks/usePersistedPageSize'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
+import { useTheme } from '@/components/theme/ThemeProvider'
 import {
   SCENE_STATUS_META,
   type SceneStatus,
@@ -18,6 +22,8 @@ import { cn } from '@/utils'
 interface ScenesBreakdownTabProps {
   scenes: ScriptSceneRecord[]
   permissions: ScreenplayPermissions
+  retryingSceneId?: string | null
+  onRetrySceneAiBudget?: (sceneId: string) => void
   onOpenSceneReader: (sceneId: string) => void
   onOpenNotesTab: (sceneId: string) => void
   onNavigateDepartment: (path: string, sceneId: string) => void
@@ -29,17 +35,22 @@ interface ScenesBreakdownTabProps {
 export function ScenesBreakdownTab({
   scenes,
   permissions,
+  retryingSceneId,
+  onRetrySceneAiBudget,
   onOpenSceneReader,
   onOpenNotesTab,
   onNavigateDepartment,
   onGoToUpload,
   onOpenAddScene,
 }: ScenesBreakdownTabProps) {
+  const { reducedMotion } = useTheme()
   const [search, setSearch] = useState('')
   const [intExtFilter, setIntExtFilter] = useState('')
   const [timeFilter, setTimeFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [characterFilter, setCharacterFilter] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = usePersistedPageSize('screenplay-scenes-page-size', 10)
 
   const timeOptions = useMemo(() => {
     const unique = Array.from(
@@ -82,6 +93,7 @@ export function ScenesBreakdownTab({
     setTimeFilter('')
     setStatusFilter('')
     setCharacterFilter('')
+    setPage(1)
   }
 
   const filteredScenes = useMemo(() => {
@@ -101,6 +113,13 @@ export function ScenesBreakdownTab({
       )
     })
   }, [characterFilter, intExtFilter, scenes, search, statusFilter, timeFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredScenes.length / pageSize))
+  const safePage = Math.min(Math.max(1, page), totalPages)
+  const paginatedScenes = useMemo(() => {
+    const start = (safePage - 1) * pageSize
+    return filteredScenes.slice(start, start + pageSize)
+  }, [filteredScenes, pageSize, safePage])
 
   if (scenes.length === 0) {
     return (
@@ -149,35 +168,50 @@ export function ScenesBreakdownTab({
             <input
               type="text"
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={e => {
+                setSearch(e.target.value)
+                setPage(1)
+              }}
               placeholder="Search scene, slugline, cast..."
               className={cn(FORM_INPUT_CLASS, 'pl-8')}
             />
           </div>
           <AppSelect
             value={intExtFilter}
-            onChange={setIntExtFilter}
+            onChange={val => {
+              setIntExtFilter(val)
+              setPage(1)
+            }}
             options={intExtOptions}
             searchable={false}
             ariaLabel="Filter by interior or exterior"
           />
           <AppSelect
             value={timeFilter}
-            onChange={setTimeFilter}
+            onChange={val => {
+              setTimeFilter(val)
+              setPage(1)
+            }}
             options={timeOptions}
             searchable={false}
             ariaLabel="Filter by time of day"
           />
           <AppSelect
             value={statusFilter}
-            onChange={setStatusFilter}
+            onChange={val => {
+              setStatusFilter(val)
+              setPage(1)
+            }}
             options={statusOptions}
             searchable={false}
             ariaLabel="Filter by status"
           />
           <AppSelect
             value={characterFilter}
-            onChange={setCharacterFilter}
+            onChange={val => {
+              setCharacterFilter(val)
+              setPage(1)
+            }}
             options={characterOptions}
             ariaLabel="Filter by character"
           />
@@ -226,16 +260,23 @@ export function ScenesBreakdownTab({
                   <th className={CANVAS_TH}>Scene</th>
                   <th className={CANVAS_TH}>Slugline &amp; Synopsis</th>
                   <th className={CANVAS_TH}>Cast</th>
-                  <th className={CANVAS_TH}>Pages</th>
+                  <th className={CANVAS_TH}>
+                    <AppTooltip content="Standard film length unit. 8/8 equals one full script page.">
+                      <span className="cursor-help underline decoration-dotted underline-offset-4">Pages</span>
+                    </AppTooltip>
+                  </th>
                   <th className={CANVAS_TH}>Status</th>
                   <th className={CANVAS_TH}>Synced Departments</th>
                   <th className={cn(CANVAS_TH, 'text-right')}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredScenes.map(scene => {
+                {paginatedScenes.map(scene => {
                   const statusMeta = SCENE_STATUS_META[scene.status]
                   const chips = buildDeptChips(scene)
+                  const missingLocation =
+                    (scene.status === 'scheduled' || scene.status === 'in_progress') &&
+                    scene.linkedCounts.locations === 0
                   return (
                     <tr key={scene.id} className={CANVAS_ROW}>
                       <td className="px-3 py-3.5 align-top font-semibold text-[13px] tabular-nums text-[color:var(--app-text)] whitespace-nowrap">
@@ -245,7 +286,7 @@ export function ScenesBreakdownTab({
                         <button
                           type="button"
                           onClick={() => onOpenSceneReader(scene.id)}
-                          className="text-left text-[13px] font-semibold text-[color:var(--app-text)] hover:text-[color:var(--app-accent)]"
+                          className="cursor-pointer text-left text-[13px] font-semibold text-[color:var(--app-text)] transition-colors duration-150 hover:text-[color:var(--app-accent)]"
                         >
                           {scene.slugline}
                         </button>
@@ -269,20 +310,31 @@ export function ScenesBreakdownTab({
                         {formatPageEighths(scene.pageEighths)}
                       </td>
                       <td className="px-3 py-3.5 align-top">
-                        <StatusBadge variant={statusMeta.badgeVariant} label={statusMeta.label} />
+                        <div className="space-y-1">
+                          <StatusBadge variant={statusMeta.badgeVariant} label={statusMeta.label} />
+                          {missingLocation ? (
+                            <p className="text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
+                              Location unassigned
+                            </p>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="px-3 py-3.5 align-top">
                         {chips.length > 0 ? (
                           <div className="flex flex-wrap gap-1.5">
                             {chips.map(chip => (
-                              <button
+                              <AppTooltip
                                 key={chip.path}
-                                type="button"
-                                onClick={() => onNavigateDepartment(chip.path, scene.id)}
-                                className="rounded bg-[color:var(--app-surface-muted)]/75 px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:text-[color:var(--app-accent)]"
+                                content={`View ${chip.label} linked to ${formatSceneShortCode(scene.sceneNumber)}.`}
                               >
-                                {chip.label}
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onNavigateDepartment(chip.path, scene.id)}
+                                  className="cursor-pointer rounded bg-[color:var(--app-surface-muted)]/75 px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)] transition-colors duration-150 ease-out hover:bg-[color:var(--app-accent-soft)] hover:text-[color:var(--app-accent-soft-text)]"
+                                >
+                                  {chip.label}
+                                </button>
+                              </AppTooltip>
                             ))}
                           </div>
                         ) : (
@@ -291,10 +343,33 @@ export function ScenesBreakdownTab({
                       </td>
                       <td className="px-3 py-3.5 align-top text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {onRetrySceneAiBudget ? (
+                            <AppTooltip content="Re-run AI budget extraction for this scene only.">
+                              <button
+                                type="button"
+                                disabled={retryingSceneId === scene.id}
+                                onClick={() => onRetrySceneAiBudget(scene.id)}
+                                aria-label={`Re-analyze ${formatSceneShortCode(scene.sceneNumber)} for budget`}
+                                className={cn(
+                                  'inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[color:var(--app-muted)] transition-all duration-150 ease-out hover:bg-[color:var(--app-accent-soft)] hover:text-[color:var(--app-accent)] disabled:cursor-not-allowed',
+                                  !reducedMotion && 'active:scale-[0.98]',
+                                )}
+                              >
+                                {retryingSceneId === scene.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
+                              </button>
+                            </AppTooltip>
+                          ) : null}
                           <button
                             type="button"
                             onClick={() => onOpenSceneReader(scene.id)}
-                            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
+                            className={cn(
+                              'inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-[color:var(--app-text-secondary)] transition-all duration-150 ease-out hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]',
+                              !reducedMotion && 'active:scale-[0.98]',
+                            )}
                           >
                             <BookOpen className="h-3 w-3" aria-hidden="true" />
                             <span>Read</span>
@@ -302,7 +377,10 @@ export function ScenesBreakdownTab({
                           <button
                             type="button"
                             onClick={() => onOpenNotesTab(scene.id)}
-                            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
+                            className={cn(
+                              'inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-[color:var(--app-text-secondary)] transition-all duration-150 ease-out hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]',
+                              !reducedMotion && 'active:scale-[0.98]',
+                            )}
                           >
                             <NotebookPen className="h-3 w-3" aria-hidden="true" />
                             <span>Notes</span>
@@ -318,7 +396,7 @@ export function ScenesBreakdownTab({
 
           {/* Boxless Mobile Rows */}
           <div className="divide-y divide-[color:var(--app-hairline)] md:hidden">
-            {filteredScenes.map(scene => {
+            {paginatedScenes.map(scene => {
               const statusMeta = SCENE_STATUS_META[scene.status]
               const chips = buildDeptChips(scene)
               return (
@@ -345,7 +423,7 @@ export function ScenesBreakdownTab({
                           key={chip.path}
                           type="button"
                           onClick={() => onNavigateDepartment(chip.path, scene.id)}
-                          className="rounded bg-[color:var(--app-surface-muted)]/75 px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)]"
+                          className="cursor-pointer rounded bg-[color:var(--app-surface-muted)]/75 px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:text-[color:var(--app-accent)]"
                         >
                           {chip.label}
                         </button>
@@ -356,14 +434,14 @@ export function ScenesBreakdownTab({
                     <button
                       type="button"
                       onClick={() => onOpenSceneReader(scene.id)}
-                      className={cn(FORM_BTN_SECONDARY, 'h-8 flex-1 text-[12px]')}
+                      className={cn(FORM_BTN_SECONDARY, 'h-8 flex-1 cursor-pointer text-[12px]')}
                     >
                       Read Scene
                     </button>
                     <button
                       type="button"
                       onClick={() => onOpenNotesTab(scene.id)}
-                      className={cn(FORM_BTN_SECONDARY, 'h-8 flex-1 text-[12px]')}
+                      className={cn(FORM_BTN_SECONDARY, 'h-8 flex-1 cursor-pointer text-[12px]')}
                     >
                       Shot List
                     </button>
@@ -372,6 +450,19 @@ export function ScenesBreakdownTab({
               )
             })}
           </div>
+
+          <TablePagination
+            page={safePage}
+            pageSize={pageSize}
+            totalItems={filteredScenes.length}
+            pageSizeOptions={[5, 10, 15]}
+            itemLabel="scenes"
+            onPageChange={setPage}
+            onPageSizeChange={size => {
+              setPageSize(size)
+              setPage(1)
+            }}
+          />
         </>
       )}
     </div>

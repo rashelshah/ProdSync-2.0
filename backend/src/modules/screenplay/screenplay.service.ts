@@ -207,22 +207,45 @@ async function safeSelectSceneRows(
   table: string,
   columns: string,
   projectId: string,
-  extraFilter?: (query: ReturnType<ReturnType<typeof adminClient.from>['select']>) => ReturnType<ReturnType<typeof adminClient.from>['select']>,
+  fallbackColumns?: string,
 ): Promise<DbRow[]> {
   try {
-    let query = adminClient.from(table).select(columns).eq('project_id', projectId)
-    if (extraFilter) {
-      query = extraFilter(query)
-    }
-    const { data, error } = await query
+    const { data, error } = await adminClient.from(table).select(columns).eq('project_id', projectId)
     if (error) {
-      if (isMissingSchemaError(error)) return []
+      if (fallbackColumns && isMissingSchemaError(error)) {
+        const retry = await adminClient.from(table).select(fallbackColumns).eq('project_id', projectId)
+        return (retry.data ?? []) as unknown as DbRow[]
+      }
       return []
     }
     return (data ?? []) as unknown as DbRow[]
   } catch {
     return []
   }
+}
+
+function collectRowSceneIds(row: DbRow, fallbackSceneIdByNum?: string | null): string[] {
+  const ids = new Set<string>()
+  const single = asString(row.scene_id)
+  if (single) ids.add(single)
+  if (Array.isArray(row.scene_ids)) {
+    for (const item of row.scene_ids) {
+      const val = asString(item)
+      if (val) ids.add(val)
+    }
+  }
+  const meta = asObject(row.metadata)
+  if (asString(meta.sceneId)) ids.add(asString(meta.sceneId)!)
+  if (Array.isArray(meta.sceneIds)) {
+    for (const item of meta.sceneIds) {
+      const val = asString(item)
+      if (val) ids.add(val)
+    }
+  }
+  if (ids.size === 0 && fallbackSceneIdByNum) {
+    ids.add(fallbackSceneIdByNum)
+  }
+  return Array.from(ids)
 }
 
 async function computeSceneLinkedCounts(
@@ -246,6 +269,10 @@ async function computeSceneLinkedCounts(
     if (entry) entry[dept] += 1
   }
 
+  const incrementMany = (sceneIds: string[], dept: keyof SceneLinkedCounts) => {
+    for (const sid of sceneIds) increment(sid, dept)
+  }
+
   const [
     continuityRows,
     costumeRows,
@@ -260,14 +287,14 @@ async function computeSceneLinkedCounts(
     planningRows,
     noteRows,
   ] = await Promise.all([
-    safeSelectSceneRows('continuity_logs', 'id, scene_id, scene_number', projectId),
-    safeSelectSceneRows('costumes', 'id, scene_id, last_used_scene', projectId),
-    safeSelectSceneRows('locations', 'id, scene_id', projectId),
-    safeSelectSceneRows('trips', 'id, scene_id', projectId),
-    safeSelectSceneRows('call_sheets', 'id, scene_id', projectId),
-    safeSelectSceneRows('actor_looks', 'id, scene_id', projectId),
-    safeSelectSceneRows('expenses', 'id, department, scene_id, status', projectId),
-    safeSelectSceneRows('set_construction', 'id, scene_id', projectId),
+    safeSelectSceneRows('continuity_logs', 'id, scene_id, scene_ids, scene_number', projectId, 'id, scene_id, scene_number'),
+    safeSelectSceneRows('costumes', 'id, scene_id, scene_ids, last_used_scene', projectId, 'id, scene_id, last_used_scene'),
+    safeSelectSceneRows('locations', 'id, scene_id, scene_ids, metadata', projectId, 'id, scene_id, metadata'),
+    safeSelectSceneRows('trips', 'id, scene_id, scene_ids, metadata', projectId, 'id, scene_id, metadata'),
+    safeSelectSceneRows('call_sheets', 'id, scene_id, scene_ids', projectId, 'id, scene_id'),
+    safeSelectSceneRows('actor_looks', 'id, scene_id, scene_ids', projectId, 'id, scene_id'),
+    safeSelectSceneRows('expenses', 'id, department, scene_id, scene_ids, status', projectId, 'id, department, scene_id, status'),
+    safeSelectSceneRows('set_construction', 'id, scene_id, scene_ids', projectId, 'id, scene_id'),
     safeSelectSceneRows('approvals', 'id, department, metadata', projectId),
     safeSelectSceneRows('report_snapshots', 'id, snapshot', projectId),
     safeSelectSceneRows('project_planning_sections', 'section_type, payload', projectId),
@@ -275,35 +302,34 @@ async function computeSceneLinkedCounts(
   ])
 
   for (const row of continuityRows) {
-    const sid = asString(row.scene_id) ?? sceneIdByNumber.get(normalizeSceneNumberKey(asString(row.scene_number))) ?? null
-    increment(sid, 'wardrobe')
+    const fallback = sceneIdByNumber.get(normalizeSceneNumberKey(asString(row.scene_number))) ?? null
+    incrementMany(collectRowSceneIds(row, fallback), 'wardrobe')
   }
   for (const row of costumeRows) {
-    const sid = asString(row.scene_id) ?? sceneIdByNumber.get(normalizeSceneNumberKey(asString(row.last_used_scene))) ?? null
-    increment(sid, 'wardrobe')
+    const fallback = sceneIdByNumber.get(normalizeSceneNumberKey(asString(row.last_used_scene))) ?? null
+    incrementMany(collectRowSceneIds(row, fallback), 'wardrobe')
   }
   for (const row of locationRows) {
-    increment(asString(row.scene_id), 'locations')
+    incrementMany(collectRowSceneIds(row), 'locations')
   }
   for (const row of tripRows) {
-    increment(asString(row.scene_id), 'transport')
+    incrementMany(collectRowSceneIds(row), 'transport')
   }
   for (const row of callSheetRows) {
-    increment(asString(row.scene_id), 'actors')
+    incrementMany(collectRowSceneIds(row), 'actors')
   }
   for (const row of lookRows) {
-    increment(asString(row.scene_id), 'actors')
+    incrementMany(collectRowSceneIds(row), 'actors')
   }
   for (const row of expenseRows) {
-    const sid = asString(row.scene_id)
-    if (!sid) continue
-    increment(sid, 'budget')
+    const sids = collectRowSceneIds(row)
+    incrementMany(sids, 'budget')
     if (asString(row.department) === 'art') {
-      increment(sid, 'art')
+      incrementMany(sids, 'art')
     }
   }
   for (const row of setRows) {
-    increment(asString(row.scene_id), 'art')
+    incrementMany(collectRowSceneIds(row), 'art')
   }
   for (const row of approvalRows) {
     const meta = asObject(row.metadata)
@@ -327,8 +353,15 @@ async function computeSceneLinkedCounts(
       const deptObj = asObject(dept)
       const items = Array.isArray(deptObj.items) ? deptObj.items : Array.isArray(deptObj.roles) ? deptObj.roles : []
       for (const item of items) {
-        const sid = asString(asObject(item).sceneId)
-        increment(sid, 'budget')
+        const obj = asObject(item)
+        const sids = new Set<string>()
+        if (asString(obj.sceneId)) sids.add(asString(obj.sceneId)!)
+        if (Array.isArray(obj.sceneIds)) {
+          for (const sid of obj.sceneIds) {
+            if (asString(sid)) sids.add(asString(sid)!)
+          }
+        }
+        incrementMany(Array.from(sids), 'budget')
       }
     }
     const castRows = Array.isArray(payload.rows) ? payload.rows : []
@@ -913,13 +946,13 @@ export async function getSceneDetail(
     planningRows,
     noteRows,
   ] = await Promise.all([
-    safeSelectSceneRows('continuity_logs', 'id, scene_id, scene_number, character_name, actor_name', projectId),
-    safeSelectSceneRows('costumes', 'id, scene_id, title, character_name, status, last_used_scene', projectId),
-    safeSelectSceneRows('locations', 'id, name, address, status, scene_id', projectId),
-    safeSelectSceneRows('trips', 'id, origin, destination, purpose, status, scene_id', projectId),
-    safeSelectSceneRows('call_sheets', 'id, shoot_date, location, time_in, scene_id', projectId),
-    safeSelectSceneRows('expenses', 'id, department, title, category, amount, status, scene_id', projectId),
-    safeSelectSceneRows('set_construction', 'id, set_name, status, scene_id', projectId),
+    safeSelectSceneRows('continuity_logs', 'id, scene_id, scene_ids, scene_number, character_name, actor_name', projectId, 'id, scene_id, scene_number, character_name, actor_name'),
+    safeSelectSceneRows('costumes', 'id, scene_id, scene_ids, title, character_name, status, last_used_scene', projectId, 'id, scene_id, title, character_name, status, last_used_scene'),
+    safeSelectSceneRows('locations', 'id, name, address, status, scene_id, scene_ids, metadata', projectId, 'id, name, address, status, scene_id, metadata'),
+    safeSelectSceneRows('trips', 'id, origin, destination, purpose, status, scene_id, scene_ids, metadata', projectId, 'id, origin, destination, purpose, status, scene_id, metadata'),
+    safeSelectSceneRows('call_sheets', 'id, shoot_date, location, time_in, scene_id, scene_ids', projectId, 'id, shoot_date, location, time_in, scene_id'),
+    safeSelectSceneRows('expenses', 'id, department, title, category, amount, status, scene_id, scene_ids', projectId, 'id, department, title, category, amount, status, scene_id'),
+    safeSelectSceneRows('set_construction', 'id, set_name, status, scene_id, scene_ids', projectId, 'id, set_name, status, scene_id'),
     safeSelectSceneRows('approvals', 'id, request_title, status, metadata', projectId),
     safeSelectSceneRows('report_snapshots', 'id, title, snapshot', projectId),
     safeSelectSceneRows('project_planning_sections', 'section_type, payload', projectId),
@@ -963,7 +996,7 @@ export async function getSceneDetail(
     }
   }
   for (const r of locationRows) {
-    if (asString(r.scene_id) === sceneId) {
+    if (collectRowSceneIds(r).includes(sceneId)) {
       linkedItems.locations.push({
         id: String(r.id),
         label: asString(r.name) ?? 'Location',
@@ -973,7 +1006,7 @@ export async function getSceneDetail(
     }
   }
   for (const r of tripRows) {
-    if (asString(r.scene_id) === sceneId) {
+    if (collectRowSceneIds(r).includes(sceneId)) {
       linkedItems.transport.push({
         id: String(r.id),
         label: asString(r.purpose) ?? 'Unit Trip',
@@ -983,7 +1016,7 @@ export async function getSceneDetail(
     }
   }
   for (const r of callSheetRows) {
-    if (asString(r.scene_id) === sceneId) {
+    if (collectRowSceneIds(r).includes(sceneId)) {
       linkedItems.actors.push({
         id: String(r.id),
         label: `Call Sheet · ${asString(r.shoot_date) ?? ''}`,
@@ -1051,7 +1084,10 @@ export async function getSceneDetail(
       const items = Array.isArray(deptObj.items) ? deptObj.items : Array.isArray(deptObj.roles) ? deptObj.roles : []
       for (const item of items) {
         const obj = asObject(item)
-        if (asString(obj.sceneId) === sceneId) {
+        const matchesScene =
+          asString(obj.sceneId) === sceneId
+          || (Array.isArray(obj.sceneIds) && obj.sceneIds.some(sid => asString(sid) === sceneId))
+        if (matchesScene) {
           const qty = asNumber(obj.qty ?? obj.estimatedCount, 0)
           const rate = asNumber(obj.rate ?? obj.dailyWage, 0)
           const days = asNumber(obj.numberOfDays ?? obj.shootDays, 1)

@@ -82,6 +82,7 @@ export interface Trip {
   destination?: string | null
   purpose?: string | null
   sceneId?: string | null
+  sceneIds?: string[]
   sceneLabel?: string | null
   metadata?: Record<string, unknown>
 }

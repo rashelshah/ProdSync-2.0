@@ -3,10 +3,11 @@ type RedisClientLike = {
   disconnect?: () => Promise<void>
   get: (key: string) => Promise<string | null>
   getDel?: (key: string) => Promise<string | null>
-  set: (key: string, value: string, options?: { EX?: number }) => Promise<unknown>
+  set: (key: string, value: string, options?: { EX?: number; NX?: boolean }) => Promise<unknown>
   del: (key: string) => Promise<number>
   incr: (key: string) => Promise<number>
   expire: (key: string, seconds: number) => Promise<number>
+  ttl?: (key: string) => Promise<number>
   isOpen?: boolean
   on?: (event: string, listener: (...args: unknown[]) => void) => void
 }
@@ -178,6 +179,39 @@ export async function getCacheJson<T>(key: string) {
 
 export async function setCacheJson(key: string, value: unknown, ttlSeconds?: number) {
   await setCacheString(key, JSON.stringify(value), ttlSeconds)
+}
+
+export async function acquireCacheLock(key: string, value: string, ttlSeconds: number): Promise<boolean> {
+  const redis = await getRedisClient()
+  if (redis) {
+    try {
+      const result = await redis.set(key, value, { EX: ttlSeconds, NX: true })
+      return result === 'OK' || result === true
+    } catch {
+      // Fallback to in-memory lock check if NX fails on mock client
+    }
+  }
+
+  const existing = cleanupExpiredInMemoryKey(key)
+  if (existing) return false
+
+  inMemoryStore.set(key, {
+    value,
+    expiresAt: Date.now() + ttlSeconds * 1000,
+  })
+  return true
+}
+
+export async function getCacheTtlSeconds(key: string): Promise<number> {
+  const redis = await getRedisClient()
+  if (redis && typeof redis.ttl === 'function') {
+    const ttl = await redis.ttl(key)
+    return ttl > 0 ? ttl : 0
+  }
+
+  const existing = cleanupExpiredInMemoryKey(key)
+  if (!existing || existing.expiresAt == null) return 0
+  return Math.max(0, Math.ceil((existing.expiresAt - Date.now()) / 1000))
 }
 
 export async function incrementCacheCounter(key: string, ttlSeconds: number) {

@@ -77,6 +77,16 @@ function toTripRecord(row: Record<string, unknown>): TripRecord {
     purpose: row.purpose ? String(row.purpose) : null,
     callSheetReference: row.call_sheet_reference ? String(row.call_sheet_reference) : null,
     sceneId: row.scene_id ? String(row.scene_id) : (typeof (row.metadata as Record<string, unknown> | null)?.sceneId === 'string' ? String((row.metadata as Record<string, unknown>).sceneId) : null),
+    sceneIds: Array.from(
+      new Set([
+        ...(row.scene_id ? [String(row.scene_id)] : []),
+        ...(Array.isArray(row.scene_ids) ? row.scene_ids.map(String).filter(Boolean) : []),
+        ...(typeof (row.metadata as Record<string, unknown> | null)?.sceneId === 'string' ? [String((row.metadata as Record<string, unknown>).sceneId)] : []),
+        ...(Array.isArray((row.metadata as Record<string, unknown> | null)?.sceneIds)
+          ? ((row.metadata as Record<string, unknown>).sceneIds as unknown[]).map(String).filter(Boolean)
+          : []),
+      ]),
+    ),
     sceneLabel: row.scene_label ? String(row.scene_label) : (typeof (row.metadata as Record<string, unknown> | null)?.sceneLabel === 'string' ? String((row.metadata as Record<string, unknown>).sceneLabel) : null),
     status: String(row.status) as TripRecord['status'],
     outstationFlag: Boolean(row.outstation),
@@ -316,6 +326,14 @@ export async function startTrip(input: TripStartInput, actorUserId: string, isDr
     throw new HttpError(403, 'Drivers can only start trips for vehicles assigned to them.')
   }
 
+  const resolvedTripSceneIds = Array.from(
+    new Set([
+      ...(Array.isArray(input.sceneIds) ? input.sceneIds : []),
+      ...(input.sceneId ? [input.sceneId] : []),
+    ]),
+  )
+  const primaryTripSceneId = resolvedTripSceneIds[0] ?? input.sceneId ?? null
+
   const baseTripInsert: Record<string, unknown> = {
     project_id: input.projectId,
     vehicle_id: input.vehicleId,
@@ -327,12 +345,13 @@ export async function startTrip(input: TripStartInput, actorUserId: string, isDr
     start_odometer_km: input.odometerKm ?? null,
     purpose: input.purpose ?? null,
     call_sheet_reference: input.callSheetReference ?? null,
-    scene_id: input.sceneId ?? null,
+    scene_id: primaryTripSceneId,
+    scene_ids: resolvedTripSceneIds,
     scene_label: input.sceneLabel ?? null,
     status: 'active',
     metadata: {
       trackingPlan,
-      ...(input.sceneId !== undefined ? { sceneId: input.sceneId ?? null } : {}),
+      ...(input.sceneId !== undefined || input.sceneIds !== undefined ? { sceneId: primaryTripSceneId, sceneIds: resolvedTripSceneIds } : {}),
       ...(input.sceneLabel !== undefined ? { sceneLabel: input.sceneLabel ?? null } : {}),
     },
     created_by: actorUserId,
@@ -346,6 +365,7 @@ export async function startTrip(input: TripStartInput, actorUserId: string, isDr
 
   if (error && typeof (error as { message?: string }).message === 'string' && (error as { message: string }).message.toLowerCase().includes('scene_')) {
     delete baseTripInsert.scene_id
+    delete baseTripInsert.scene_ids
     delete baseTripInsert.scene_label
     const retry = await adminClient
       .from('trips')
