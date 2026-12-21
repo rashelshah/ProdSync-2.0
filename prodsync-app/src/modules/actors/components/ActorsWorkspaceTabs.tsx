@@ -360,14 +360,6 @@ export function ActorsCallSheetsTab({
                 <span>Shift Shoot Dates</span>
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={onCreateCallSheet}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3.5 text-[13px] font-medium text-brand-fg transition-colors hover:bg-brand-400"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-              Create Call Sheet
-            </button>
           </div>
         ) : null}
       </div>
