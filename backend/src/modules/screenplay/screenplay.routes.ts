@@ -5,8 +5,10 @@ import { projectAccessMiddleware } from '../../middleware/projectAccess.middlewa
 import { createRateLimiter } from '../../middleware/rateLimit.middleware'
 import { asyncHandler } from '../../utils/asyncHandler'
 import {
+  canManageAiBudgetProposals,
   canManageDirectorNotes,
   canManageScripts,
+  canTriggerAiBudget,
   canUpdateWorkingScene,
 } from '../../utils/departmentRoleAccess'
 import { HttpError } from '../../utils/httpError'
@@ -15,18 +17,36 @@ import { gateUpload } from '../../utils/uploadGate'
 import { detectRequestedScriptFormat, MAX_SCRIPT_FILE_BYTES } from './screenplay.parser'
 import {
   advanceTimelineSchema,
+  aiBudgetJobParamSchema,
+  aiBudgetProposalParamSchema,
   createDirectorNoteSchema,
+  createManualProposalSchema,
   createSceneSchema,
   lockScriptSchema,
   noteIdParamSchema,
+  proposalIdsActionSchema,
+  rateCardUpsertSchema,
   sceneIdParamSchema,
   screenplayProjectParamSchema,
   scriptIdParamSchema,
   updateDirectorNoteSchema,
+  updateProposalSchema,
   updateSceneSchema,
   updateSceneStatusSchema,
   uploadScriptSchema,
 } from './screenplay.schemas'
+import {
+  approveBudgetProposals,
+  createManualBudgetProposal,
+  ensureProjectRateCard,
+  getAiBudgetJobStatus,
+  listAiBudgetProposals,
+  rejectBudgetProposals,
+  retrySingleSceneAiBudget,
+  startAiBudgetRun,
+  updateAiBudgetProposal,
+  upsertProjectRateCard,
+} from './screenplayAiBudget.service'
 import {
   advanceWorkingScene,
   createManualScene,
@@ -108,11 +128,37 @@ function requireCanManageDirectorNotes(req: Request, _res: Response, next: NextF
   return next()
 }
 
+function requireCanTriggerAiBudget(req: Request, _res: Response, next: NextFunction) {
+  if (!canTriggerAiBudget(req)) {
+    return next(
+      new HttpError(
+        403,
+        'Only the Project Owner, Executive Producer, Line Producer, or Director can run AI script budget breakdowns.',
+      ),
+    )
+  }
+  return next()
+}
+
+function requireCanManageBudgetProposals(req: Request, _res: Response, next: NextFunction) {
+  if (!canManageAiBudgetProposals(req)) {
+    return next(
+      new HttpError(
+        403,
+        'Only the Project Owner, Executive Producer, or Line Producer can edit rate cards or approve budget proposals.',
+      ),
+    )
+  }
+  return next()
+}
+
 function getPermissions(req: Request) {
   return {
     canManageScripts: canManageScripts(req),
     canUpdateWorkingScene: canUpdateWorkingScene(req),
     canManageDirectorNotes: canManageDirectorNotes(req),
+    canTriggerAiBudget: canTriggerAiBudget(req),
+    canManageBudgetProposals: canManageAiBudgetProposals(req),
   }
 }
 
@@ -351,6 +397,150 @@ screenplayRouter.delete(
     const { projectId, sceneId, noteId } = noteIdParamSchema.parse(req.params)
     await deleteSceneDirectorNote({ projectId, sceneId, noteId })
     res.json({ ok: true })
+  }),
+)
+
+// Phase 2: Gemini AI Script-to-Budget & Rate Card Endpoints
+screenplayRouter.post(
+  '/ai-budget/run',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanTriggerAiBudget,
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const result = await startAiBudgetRun({ projectId, userId })
+    res.status(result.alreadyUpToDate ? 200 : 202).json(result)
+  }),
+)
+
+screenplayRouter.post(
+  '/ai-budget/scene/:sceneId/retry',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanTriggerAiBudget,
+  asyncHandler(async (req, res) => {
+    const { projectId, sceneId } = sceneIdParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const result = await retrySingleSceneAiBudget({ projectId, sceneId, userId })
+    res.status(202).json(result)
+  }),
+)
+
+screenplayRouter.get(
+  '/ai-budget/jobs/:jobId',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId, jobId } = aiBudgetJobParamSchema.parse(req.params)
+    const job = await getAiBudgetJobStatus(projectId, jobId)
+    res.json({ job })
+  }),
+)
+
+screenplayRouter.get(
+  '/ai-budget/proposals',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const summary = await listAiBudgetProposals(projectId)
+    res.json({ ...summary, permissions: getPermissions(req) })
+  }),
+)
+
+screenplayRouter.post(
+  '/ai-budget/proposals',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageBudgetProposals,
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const input = createManualProposalSchema.parse(req.body)
+    const proposal = await createManualBudgetProposal({ projectId, userId, input })
+    res.status(201).json({ proposal })
+  }),
+)
+
+screenplayRouter.patch(
+  '/ai-budget/proposals/:proposalId',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageBudgetProposals,
+  asyncHandler(async (req, res) => {
+    const { projectId, proposalId } = aiBudgetProposalParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const input = updateProposalSchema.parse(req.body)
+    const proposal = await updateAiBudgetProposal({ projectId, proposalId, userId, input })
+    res.json({ proposal })
+  }),
+)
+
+screenplayRouter.post(
+  '/ai-budget/proposals/approve',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageBudgetProposals,
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const { proposalIds } = proposalIdsActionSchema.parse(req.body)
+    const result = await approveBudgetProposals({ projectId, userId, proposalIds })
+    res.json(result)
+  }),
+)
+
+screenplayRouter.post(
+  '/ai-budget/proposals/reject',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageBudgetProposals,
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const { proposalIds } = proposalIdsActionSchema.parse(req.body)
+    const result = await rejectBudgetProposals({ projectId, userId, proposalIds })
+    res.json(result)
+  }),
+)
+
+screenplayRouter.get(
+  '/rate-card',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const items = await ensureProjectRateCard(projectId, req.authUser?.id ?? null)
+    res.json({ items, permissions: getPermissions(req) })
+  }),
+)
+
+screenplayRouter.put(
+  '/rate-card',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageBudgetProposals,
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const { items } = rateCardUpsertSchema.parse(req.body)
+    const updated = await upsertProjectRateCard({ projectId, userId, items })
+    res.json({ items: updated })
   }),
 )
 

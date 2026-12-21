@@ -91,7 +91,7 @@ export function BudgetSheet<L extends SheetLine>({
       open: flat || needle !== '' || Boolean(sceneFilterId) || !collapsed.includes(section.id),
       lines: section.lines
         .map((line, index) => ({ line, acct: flat ? accountCode(series, index + 1) : accountCode(series, sectionIndex + 1, index + 1) }))
-        .filter(({ line }) => (!sceneFilterId || line.sceneId === sceneFilterId)
+        .filter(({ line }) => (!sceneFilterId || line.sceneId === sceneFilterId || (Array.isArray(line.sceneIds) && line.sceneIds.includes(sceneFilterId)))
           && (!hideEmpty || lineTotal(line) !== 0)
           && (!needle || nameMatches || columns.some(column => (column.kind === 'text' || column.kind === 'scene') && String(line[column.key] ?? '').toLowerCase().includes(needle)))),
     }

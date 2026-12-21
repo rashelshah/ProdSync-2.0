@@ -98,6 +98,7 @@ export const createLocationSchema = z.object({
   status: z.enum(statusValues).default('draft'),
   notes: optionalText(2_000),
   sceneId: z.string().uuid().nullable().optional(),
+  sceneIds: z.array(z.string().uuid()).max(100).optional(),
   sceneLabel: nullableText(160).optional(),
 }).refine(input => {
   if (!input.shootStartDate || !input.shootEndDate) return true
@@ -120,6 +121,7 @@ export const updateLocationSchema = z.object({
   status: z.enum(statusValues).optional(),
   notes: optionalText(2_000),
   sceneId: z.string().uuid().nullable().optional(),
+  sceneIds: z.array(z.string().uuid()).max(100).optional(),
   sceneLabel: nullableText(160).optional(),
   coverMediaId: z.preprocess(
     value => typeof value === 'string' ? value.trim() || null : value === null ? null : undefined,

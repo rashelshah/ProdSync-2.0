@@ -54,6 +54,7 @@ export interface LocationRecord {
   status: LocationStatus
   notes: string | null
   sceneId?: string | null
+  sceneIds?: string[]
   sceneLabel?: string | null
   coverMediaId?: string | null
   coverPhotoUrl?: string | null

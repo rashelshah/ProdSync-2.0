@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useTheme } from '@/components/theme/ThemeProvider'
 import { cn } from '@/utils'
 
 export interface TablePaginationProps {
@@ -52,10 +53,11 @@ export function TablePagination({
   totalItems,
   onPageChange,
   onPageSizeChange,
-  pageSizeOptions = [5, 10, 25],
+  pageSizeOptions = [5, 10, 15],
   itemLabel = 'results',
   className,
 }: TablePaginationProps) {
+  const { reducedMotion } = useTheme()
   if (totalItems <= 0) {
     return null
   }
@@ -69,7 +71,7 @@ export function TablePagination({
   return (
     <div
       className={cn(
-        'flex flex-col gap-3 border-t border-[color:var(--app-hairline)] pt-3 text-[12px] text-[color:var(--app-muted)] sm:flex-row sm:items-center sm:justify-between',
+        'flex flex-col gap-3 border-t border-[color:var(--app-hairline)] pt-3.5 text-[12px] text-[color:var(--app-muted)] sm:flex-row sm:items-center sm:justify-between',
         className,
       )}
     >
@@ -77,7 +79,7 @@ export function TablePagination({
         <span className="tabular-nums">
           Showing{' '}
           <span className="font-medium text-[color:var(--app-text)]">
-            {rangeStart}–{rangeEnd}
+            {rangeStart} to {rangeEnd}
           </span>{' '}
           of <span className="font-medium text-[color:var(--app-text)]">{totalItems}</span>{' '}
           {itemLabel}
@@ -102,10 +104,11 @@ export function TablePagination({
                   aria-label={`Show ${option} rows per page`}
                   aria-pressed={active}
                   className={cn(
-                    'inline-flex h-6 min-w-[26px] items-center justify-center rounded-md border px-1.5 text-[11px] font-medium tabular-nums transition-colors',
+                    'inline-flex h-6 min-w-[26px] cursor-pointer items-center justify-center rounded-md border px-1.5 text-[11px] font-medium tabular-nums transition-all duration-150 ease-out',
+                    !reducedMotion && 'active:scale-[0.98]',
                     active
                       ? 'border-[color:var(--app-accent-border)] bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
-                      : 'border-transparent text-[color:var(--app-muted)] hover:border-[color:var(--app-border)] hover:text-[color:var(--app-text)]',
+                      : 'border-transparent text-[color:var(--app-muted)] hover:border-[color:var(--app-border)] hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)]',
                   )}
                 >
                   {option}
@@ -125,7 +128,10 @@ export function TablePagination({
           onClick={() => onPageChange(safePage - 1)}
           disabled={safePage <= 1}
           aria-label="Previous page"
-          className="inline-flex h-7 items-center gap-1 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)] disabled:pointer-events-none disabled:opacity-40"
+          className={cn(
+            'inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-all duration-150 ease-out hover:border-[color:var(--app-border-strong)] hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)] disabled:cursor-not-allowed disabled:opacity-40',
+            !reducedMotion && 'active:scale-[0.98]',
+          )}
         >
           <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           <span className="hidden xs:inline sm:inline">Previous</span>
@@ -140,7 +146,7 @@ export function TablePagination({
                   className="inline-flex h-7 w-6 items-center justify-center text-[color:var(--app-muted)]"
                   aria-hidden="true"
                 >
-                  …
+                  ...
                 </span>
               )
             }
@@ -154,7 +160,8 @@ export function TablePagination({
                 aria-label={`Page ${token}`}
                 aria-current={isCurrent ? 'page' : undefined}
                 className={cn(
-                  'inline-flex h-7 min-w-[28px] items-center justify-center rounded-lg border px-2 text-[12px] font-medium tabular-nums transition-colors',
+                  'inline-flex h-7 min-w-[28px] cursor-pointer items-center justify-center rounded-lg border px-2 text-[12px] font-medium tabular-nums transition-all duration-150 ease-out',
+                  !reducedMotion && 'active:scale-[0.98]',
                   isCurrent
                     ? 'border-[color:var(--app-accent-border)] bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
                     : 'border-transparent text-[color:var(--app-muted)] hover:border-[color:var(--app-border)] hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)]',
@@ -171,7 +178,10 @@ export function TablePagination({
           onClick={() => onPageChange(safePage + 1)}
           disabled={safePage >= totalPages}
           aria-label="Next page"
-          className="inline-flex h-7 items-center gap-1 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)] disabled:pointer-events-none disabled:opacity-40"
+          className={cn(
+            'inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-all duration-150 ease-out hover:border-[color:var(--app-border-strong)] hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)] disabled:cursor-not-allowed disabled:opacity-40',
+            !reducedMotion && 'active:scale-[0.98]',
+          )}
         >
           <span className="hidden xs:inline sm:inline">Next</span>
           <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />

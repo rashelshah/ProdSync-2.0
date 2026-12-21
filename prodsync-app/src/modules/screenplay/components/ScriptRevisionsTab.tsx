@@ -12,8 +12,10 @@ import {
 } from 'lucide-react'
 import { ConfirmAppModal } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
+import { AppTooltip } from '@/components/shared/AppTooltip'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
+import { useTheme } from '@/components/theme/ThemeProvider'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
 import {
   REVISION_COLOR_META,
@@ -59,6 +61,7 @@ export function ScriptRevisionsTab({
   onOpenScriptReader,
   onRefresh,
 }: ScriptRevisionsTabProps) {
+  const { reducedMotion } = useTheme()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
@@ -410,7 +413,11 @@ export function ScriptRevisionsTab({
                       <button
                         type="button"
                         onClick={() => onOpenScriptReader(script.id)}
-                        className={cn(FORM_BTN_PRIMARY, 'h-8 px-3 text-[12px]')}
+                        className={cn(
+                          FORM_BTN_PRIMARY,
+                          'h-8 cursor-pointer px-3 text-[12px] transition-all duration-150 ease-out',
+                          !reducedMotion && 'active:scale-[0.98]',
+                        )}
                       >
                         <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Read Script</span>
@@ -419,7 +426,11 @@ export function ScriptRevisionsTab({
                         type="button"
                         onClick={() => void handleDownload(script)}
                         disabled={downloadingId === script.id}
-                        className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-[12px]')}
+                        className={cn(
+                          FORM_BTN_SECONDARY,
+                          'h-8 cursor-pointer px-2.5 text-[12px] transition-all duration-150 ease-out disabled:cursor-not-allowed',
+                          !reducedMotion && 'active:scale-[0.98]',
+                        )}
                       >
                         {downloadingId === script.id ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -430,26 +441,37 @@ export function ScriptRevisionsTab({
                       </button>
                       {permissions.canManageScripts ? (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => setLockTarget(script)}
-                            className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-[12px]')}
-                          >
-                            {script.isLocked ? (
-                              <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
-                            ) : (
-                              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            <span>{script.isLocked ? 'Unlock' : 'Lock'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(script)}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[color:var(--app-muted)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-red-500"
-                            aria-label={`Delete ${script.draftLabel}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
+                          <AppTooltip content="Locks this draft against edits. Future uploads will be saved as a new revision.">
+                            <button
+                              type="button"
+                              onClick={() => setLockTarget(script)}
+                              className={cn(
+                                FORM_BTN_SECONDARY,
+                                'h-8 cursor-pointer px-2.5 text-[12px] transition-all duration-150 ease-out',
+                                !reducedMotion && 'active:scale-[0.98]',
+                              )}
+                            >
+                              {script.isLocked ? (
+                                <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : (
+                                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                              <span>{script.isLocked ? 'Unlock' : 'Lock'}</span>
+                            </button>
+                          </AppTooltip>
+                          <AppTooltip content="Remove this revision from history.">
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(script)}
+                              className={cn(
+                                'inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-[color:var(--app-muted)] transition-all duration-150 ease-out hover:bg-[color:var(--app-surface-muted)] hover:text-red-500',
+                                !reducedMotion && 'active:scale-[0.98]',
+                              )}
+                              aria-label={`Delete ${script.draftLabel}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </AppTooltip>
                         </>
                       ) : null}
                     </div>

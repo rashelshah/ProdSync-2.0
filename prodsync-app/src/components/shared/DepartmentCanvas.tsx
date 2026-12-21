@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { AlertTriangle, ArrowRight } from 'lucide-react'
+import { AppTooltip } from '@/components/shared/AppTooltip'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { cn } from '@/utils'
 
@@ -8,6 +9,7 @@ export interface OpenKpiItem {
   label: string
   value: string
   subtext: string
+  tooltip?: string
   tone?: 'default' | 'warning' | 'critical' | 'success'
   progress?: {
     percent: number
@@ -79,12 +81,23 @@ export function OpenKpiStrip({
               ) : null}
 
               <div className="min-w-0">
-                <p
-                  title={item.label}
-                  className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]"
-                >
-                  {item.label}
-                </p>
+                {item.tooltip ? (
+                  <AppTooltip content={item.tooltip}>
+                    <p
+                      title={item.label}
+                      className="inline-block max-w-full cursor-help truncate text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)] underline decoration-dotted underline-offset-4"
+                    >
+                      {item.label}
+                    </p>
+                  </AppTooltip>
+                ) : (
+                  <p
+                    title={item.label}
+                    className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]"
+                  >
+                    {item.label}
+                  </p>
+                )}
                 <p
                   title={item.value}
                   className={cn(

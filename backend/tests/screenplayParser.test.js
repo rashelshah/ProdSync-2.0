@@ -7,6 +7,8 @@ const AdmZip = require('adm-zip')
 require('ts-node').register({ transpileOnly: true, project: path.join(__dirname, '..', 'tsconfig.json') })
 
 const { parseUploadedScriptFile } = require('../src/modules/screenplay/screenplay.parser.ts')
+const { computeSceneContentHash } = require('../src/modules/screenplay/screenplayAiBudget.service.ts')
+const { acquireCacheLock, deleteCacheKey, incrementCacheCounter } = require('../src/services/cache.service.ts')
 const { createFieldCipher } = require('../src/utils/fieldEncryption.ts')
 
 function buildMinimalPdfBuffer(textOperators) {
@@ -251,4 +253,47 @@ test('encrypts script_scenes.encrypted_body and scene_director_notes.encrypted_n
   assert.match(encryptedNote.encrypted_note, /^enc:v1:/)
   assert.ok(!JSON.stringify(encryptedNote).includes('50mm anamorphic'))
   assert.deepEqual(cipher.decryptDeep(encryptedNote), rawNote)
+})
+
+test('computes deterministic SHA-256 scene content hashes for AI delta detection', () => {
+  const baseScene = {
+    slugline: 'INT. HARBOR DOCK - NIGHT',
+    intExt: 'INT',
+    locationName: 'HARBOR DOCK',
+    timeOfDay: 'NIGHT',
+    pageEighths: 12,
+    characters: ['MAYA', 'ARJUN'],
+    body: 'Rain pours down while Arjun checks the shipping manifest.',
+  }
+  const hashA = computeSceneContentHash(baseScene)
+  const hashSameDifferentOrderChars = computeSceneContentHash({
+    ...baseScene,
+    characters: ['ARJUN', 'MAYA'],
+  })
+  const hashModifiedBody = computeSceneContentHash({
+    ...baseScene,
+    body: 'Rain pours down while Arjun loads a silent generator onto the pier.',
+  })
+
+  assert.equal(hashA.length, 64)
+  assert.equal(hashA, hashSameDifferentOrderChars)
+  assert.notEqual(hashA, hashModifiedBody)
+})
+
+test('enforces single-flight Redis/in-memory lock and daily counter limits', async () => {
+  const testLockKey = `ai:budget:lock:test-${Date.now()}`
+  const first = await acquireCacheLock(testLockKey, 'job-1', 60)
+  const second = await acquireCacheLock(testLockKey, 'job-2', 60)
+  assert.equal(first, true)
+  assert.equal(second, false)
+  await deleteCacheKey(testLockKey)
+  const third = await acquireCacheLock(testLockKey, 'job-3', 60)
+  assert.equal(third, true)
+  await deleteCacheKey(testLockKey)
+
+  const testCounterKey = `ai:budget:daily:test-${Date.now()}`
+  assert.equal(await incrementCacheCounter(testCounterKey, 60), 1)
+  assert.equal(await incrementCacheCounter(testCounterKey, 60), 2)
+  assert.equal(await incrementCacheCounter(testCounterKey, 60), 3)
+  await deleteCacheKey(testCounterKey)
 })

@@ -3,7 +3,7 @@ import { Camera, Link2, Loader2, LocateFixed, MapPin, Search, Upload } from 'luc
 import { AppModal, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
-import { SceneSelect } from '@/components/shared/SceneSelect'
+import { MultiSceneSelect } from '@/components/shared/SceneSelect'
 import {
   FORM_BTN_PRIMARY,
   FORM_BTN_SECONDARY,
@@ -72,6 +72,7 @@ function buildInitialDraft(projectId: string, editingLocation: LocationRecord | 
     status: editingLocation.status,
     notes: editingLocation.notes ?? '',
     sceneId: editingLocation.sceneId ?? null,
+    sceneIds: editingLocation.sceneIds ?? (editingLocation.sceneId ? [editingLocation.sceneId] : []),
     sceneLabel: editingLocation.sceneLabel ?? null,
   }
 }
@@ -346,6 +347,7 @@ export function CreateLocationModal({
           status: draft.status,
           notes: draft.notes?.trim() || undefined,
           sceneId: draft.sceneId ?? null,
+          sceneIds: draft.sceneIds ?? (draft.sceneId ? [draft.sceneId] : []),
           sceneLabel: draft.sceneLabel?.trim() || null,
         },
       })
@@ -362,6 +364,7 @@ export function CreateLocationModal({
         shootEndDate: draft.shootEndDate || undefined,
         notes: draft.notes?.trim() || undefined,
         sceneId: draft.sceneId ?? null,
+        sceneIds: draft.sceneIds ?? (draft.sceneId ? [draft.sceneId] : []),
         sceneLabel: draft.sceneLabel?.trim() || null,
       },
       imageFile: recceFile,
@@ -725,18 +728,19 @@ export function CreateLocationModal({
               </FormField>
             </div>
 
-            <FormField label="Linked Scene" hint="Optional screenplay link">
-              <SceneSelect
+            <FormField label="Linked Scenes" hint="Optional multi-scene link">
+              <MultiSceneSelect
                 projectId={projectId}
-                value={draft.sceneId ?? null}
+                values={draft.sceneIds ?? (draft.sceneId ? [draft.sceneId] : [])}
                 sceneLabel={draft.sceneLabel ?? ''}
                 disabled={isSubmitting}
-                placeholder="Select or type a scene..."
+                placeholder="Select or add linked scenes..."
                 onChange={(selection) =>
                   setDraft((prev) => ({
                     ...prev,
+                    sceneIds: selection.sceneIds,
                     sceneId: selection.sceneId,
-                    sceneLabel: selection.sceneLabel || selection.sceneNumber || null,
+                    sceneLabel: selection.sceneLabel || null,
                   }))
                 }
               />

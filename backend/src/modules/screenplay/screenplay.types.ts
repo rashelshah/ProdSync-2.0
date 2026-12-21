@@ -99,10 +99,104 @@ export interface DirectorNoteRecord {
   createdAt: string
 }
 
+export type AiBudgetDepartment =
+  | 'Locations'
+  | 'Wardrobe'
+  | 'Transport'
+  | 'Cast & Extras'
+  | 'Props & Art'
+  | 'Equipment & Grip'
+  | 'VFX & Stunts'
+
+export type AiBudgetProposalStatus = 'pending_review' | 'approved' | 'rejected'
+
+export interface BudgetRateCardItem {
+  id: string
+  projectId: string
+  department: AiBudgetDepartment
+  itemKey: string
+  label: string
+  unitLabel: string
+  currency: 'INR' | 'USD'
+  unitPrice: number
+  updatedBy: string | null
+  updatedAt: string
+}
+
+export interface AiBudgetProposalSceneRef {
+  id: string
+  sceneNumber: string
+  slugline: string
+}
+
+export interface AiBudgetProposalRecord {
+  id: string
+  projectId: string
+  scriptId: string | null
+  sceneIds: string[]
+  scenes: AiBudgetProposalSceneRef[]
+  department: AiBudgetDepartment
+  itemName: string
+  quantity: number
+  unitLabel: string
+  unitPrice: number
+  estimatedTotal: number
+  currency: 'INR' | 'USD' | 'EUR'
+  aiReasoning: string | null
+  sourceHash: string | null
+  status: AiBudgetProposalStatus
+  approvedBudgetItemId: string | null
+  reviewedBy: string | null
+  reviewedAt: string | null
+  createdAt: string
+}
+
+export interface AiBudgetJobProgress {
+  jobId: string
+  projectId: string
+  status: 'running' | 'completed' | 'failed'
+  mode: 'delta' | 'single_scene'
+  processedScenes: number
+  totalScenes: number
+  newProposalsCount: number
+  skippedUnchangedCount: number
+  error: string | null
+  startedAt: string
+  finishedAt: string | null
+}
+
+export interface AiBudgetQuotaStatus {
+  fullRunsUsed: number
+  fullRunsLimit: number
+  fullRunsRemaining: number
+  cooldownRemainingSeconds: number
+  singleRetriesUsed: number
+  singleRetriesLimit: number
+  singleRetriesRemaining: number
+  activeJobId: string | null
+}
+
+export interface AiBudgetSummaryResponse {
+  proposals: AiBudgetProposalRecord[]
+  budgetSummary: {
+    budgetCap: number
+    currency: 'INR' | 'USD' | 'EUR'
+    currentLiveBudget: number
+    pendingAdditionsTotal: number
+    projectedTotal: number
+    overBudgetBy: number
+    deltaScenesPendingCount: number
+    totalActiveScenesCount: number
+  }
+  quota: AiBudgetQuotaStatus
+}
+
 export interface ScreenplayPermissions {
   canManageScripts: boolean
   canUpdateWorkingScene: boolean
   canManageDirectorNotes: boolean
+  canTriggerAiBudget: boolean
+  canManageBudgetProposals: boolean
 }
 
 export interface ScreenplayScenesResponse {

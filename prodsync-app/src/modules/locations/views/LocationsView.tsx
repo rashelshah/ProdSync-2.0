@@ -1,14 +1,18 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
+  AlertTriangle,
   ArrowLeft,
+  CheckCircle2,
+  Clapperboard,
   FileCheck2,
   FolderOpen,
   History,
   Images,
   LayoutDashboard,
   MapPin,
+  MoveRight,
   Pencil,
   Plus,
   Trash2,
@@ -27,7 +31,9 @@ import { isProducerUser } from '@/features/auth/role-capabilities'
 import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
+import { formatPageEighths, formatSceneShortCode } from '@/modules/screenplay/types'
 import { locationsService } from '@/services/locations.service'
+import { screenplayService } from '@/services/screenplay.service'
 import type {
   CreateLocationCommentInput,
   CreateLocationInput,
@@ -430,6 +436,121 @@ export function LocationsView() {
     [activePermissionsCount, documentCount, mediaCount],
   )
 
+  const locations = useMemo(() => locationsQuery.data?.data ?? [], [locationsQuery.data?.data])
+  const filteredLocations = useMemo(
+    () =>
+      urlSceneId
+        ? locations.filter(
+            loc => loc.sceneId === urlSceneId || (loc.sceneIds?.includes(urlSceneId) ?? false),
+          )
+        : locations,
+    [locations, urlSceneId],
+  )
+
+  const screenplayScenesQuery = useQuery({
+    queryKey: ['screenplay-scenes', activeProjectId ?? 'none'],
+    queryFn: () => screenplayService.listScenes(activeProjectId!),
+    enabled: Boolean(activeProjectId),
+    staleTime: 60_000,
+    retry: 1,
+  })
+
+  const screenplayScenes = useMemo(
+    () => (screenplayScenesQuery.data?.scenes ?? []).filter(s => s.status !== 'omitted'),
+    [screenplayScenesQuery.data?.scenes],
+  )
+
+  const { scriptLocationsSummary, companyMoveNotice, reshootHoldLocations } = useMemo(() => {
+    const ordered = [...screenplayScenes].sort((a, b) => a.sortOrder - b.sortOrder)
+    const currentWorking = ordered.find(s => s.status === 'in_progress') ?? null
+    const upNextCandidates = ordered.filter(
+      s => s.id !== currentWorking?.id && s.status !== 'wrapped',
+    )
+    const upNext = currentWorking
+      ? upNextCandidates.find(s => s.sortOrder > currentWorking.sortOrder) ?? upNextCandidates[0] ?? null
+      : upNextCandidates[0] ?? null
+
+    let companyMove: string | null = null
+    if (currentWorking && upNext) {
+      const locA = (currentWorking.locationName ?? currentWorking.slugline).trim().toUpperCase()
+      const locB = (upNext.locationName ?? upNext.slugline).trim().toUpperCase()
+      if (locA && locB && locA !== locB) {
+        companyMove = `Upcoming company move: ${formatSceneShortCode(upNext.sceneNumber)} moves to ${upNext.slugline}`
+      }
+    }
+
+    const reshootSceneIds = new Set(ordered.filter(s => s.status === 'reshoot').map(s => s.id))
+    const reshootVenues = locations.filter(
+      loc =>
+        (loc.sceneId && reshootSceneIds.has(loc.sceneId))
+        || (loc.sceneIds?.some(sid => reshootSceneIds.has(sid)) ?? false),
+    )
+
+    const groups = new Map<
+      string,
+      {
+        key: string
+        label: string
+        intExt: Set<string>
+        sceneIds: string[]
+        sceneCodes: string[]
+        totalEighths: number
+        dayCount: number
+        nightCount: number
+        hasReshoot: boolean
+      }
+    >()
+
+    for (const scene of ordered) {
+      const rawLoc = (scene.locationName ?? scene.slugline).trim()
+      const normKey = rawLoc.toUpperCase()
+      if (!normKey) continue
+      const existing = groups.get(normKey) ?? {
+        key: normKey,
+        label: rawLoc,
+        intExt: new Set<string>(),
+        sceneIds: [],
+        sceneCodes: [],
+        totalEighths: 0,
+        dayCount: 0,
+        nightCount: 0,
+        hasReshoot: false,
+      }
+      if (scene.intExt && scene.intExt !== 'UNKNOWN') existing.intExt.add(scene.intExt)
+      existing.sceneIds.push(scene.id)
+      existing.sceneCodes.push(formatSceneShortCode(scene.sceneNumber))
+      existing.totalEighths += Math.max(1, scene.pageEighths)
+      const tod = (scene.timeOfDay ?? '').toUpperCase()
+      if (tod.includes('NIGHT') || tod.includes('DUSK') || tod.includes('EVENING')) {
+        existing.nightCount += 1
+      } else {
+        existing.dayCount += 1
+      }
+      if (scene.status === 'reshoot') existing.hasReshoot = true
+      groups.set(normKey, existing)
+    }
+
+    const summary = Array.from(groups.values()).map(group => {
+      const matchedVenue = locations.find(
+        loc =>
+          (loc.sceneId && group.sceneIds.includes(loc.sceneId))
+          || (loc.sceneIds?.some(sid => group.sceneIds.includes(sid)) ?? false)
+          || loc.name.trim().toUpperCase() === group.key,
+      )
+      return {
+        ...group,
+        intExtLabel: Array.from(group.intExt).join('/') || 'LOC',
+        matchedVenue: matchedVenue ?? null,
+      }
+    })
+
+    return {
+      scriptLocationsSummary: summary,
+      companyMoveNotice: companyMove,
+      reshootHoldLocations: reshootVenues,
+    }
+  }, [locations, screenplayScenes])
+
   if (isLoadingProjectContext || !activeProjectId) {
     return <PageLoader open message="Loading locations workspace..." />
   }
@@ -437,12 +558,6 @@ export function LocationsView() {
   if (isErrorProjectContext) {
     return <ErrorState message="Unable to load the current project." />
   }
-
-  const locations = locationsQuery.data?.data ?? []
-  const filteredLocations = useMemo(
-    () => (urlSceneId ? locations.filter(loc => loc.sceneId === urlSceneId) : locations),
-    [locations, urlSceneId],
-  )
 
   const openCreateModal = (mode: LocationCreateMode = 'capture') => {
     setEditingLocation(null)
@@ -508,6 +623,102 @@ export function LocationsView() {
               setSearchParams(next, { replace: true })
             }}
           />
+
+          {(companyMoveNotice || reshootHoldLocations.length > 0) ? (
+            <div className="space-y-2 py-2">
+              {companyMoveNotice ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-amber-500 bg-amber-500/[0.06] px-3.5 py-2 text-[12.5px] text-[color:var(--app-text)]">
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <MoveRight className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+                    <span>{companyMoveNotice}</span>
+                  </span>
+                  <Link
+                    to={`/projects/${activeProjectId}/screenplay?tab=timeline`}
+                    className="text-[11.5px] font-medium text-[color:var(--app-accent)] hover:underline"
+                  >
+                    View Timeline
+                  </Link>
+                </div>
+              ) : null}
+              {reshootHoldLocations.length > 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-orange-500 bg-orange-500/[0.06] px-3.5 py-2 text-[12.5px] text-[color:var(--app-text)]">
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-orange-500" aria-hidden="true" />
+                    <span>
+                      Reshoot flagged · Hold venue:{' '}
+                      {reshootHoldLocations.map(loc => loc.name).join(', ')}
+                    </span>
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!urlSceneId && scriptLocationsSummary.length > 0 ? (
+            <section className="space-y-2.5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-[color:var(--app-muted)]">
+                  <Clapperboard className="h-3.5 w-3.5 text-[color:var(--app-accent)]" aria-hidden="true" />
+                  <span>Script Locations Summary ({scriptLocationsSummary.length})</span>
+                </span>
+                <span className="text-[11.5px] text-[color:var(--app-muted)]">
+                  {scriptLocationsSummary.filter(item => item.matchedVenue).length} of {scriptLocationsSummary.length} scouted
+                </span>
+              </div>
+              <div className="divide-y divide-[color:var(--app-hairline)]">
+                {scriptLocationsSummary.slice(0, 6).map(item => (
+                  <div
+                    key={item.key}
+                    className="flex flex-wrap items-center justify-between gap-2 px-1 py-2 text-[12px] transition-colors hover:bg-[color:var(--app-surface-hover)]"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="rounded bg-[color:var(--app-surface-muted)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[color:var(--app-text-secondary)]">
+                        {item.intExtLabel}
+                      </span>
+                      <span className="truncate font-medium text-[color:var(--app-text)]">
+                        {item.label}
+                      </span>
+                      <span className="text-[11px] text-[color:var(--app-muted)]">
+                        {item.sceneIds.length} {item.sceneIds.length === 1 ? 'scene' : 'scenes'} · {formatPageEighths(item.totalEighths)} · {item.dayCount} Day / {item.nightCount} Night
+                      </span>
+                      {item.hasReshoot ? (
+                        <span className="rounded bg-orange-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-orange-600 dark:text-orange-400">
+                          Reshoot · Hold
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="shrink-0">
+                      {item.matchedVenue ? (
+                        <button
+                          type="button"
+                          onClick={() => navigateToLocation(item.matchedVenue!.id, 'overview')}
+                          className="inline-flex cursor-pointer items-center gap-1 text-[11.5px] font-medium text-emerald-600 transition-colors hover:underline dark:text-emerald-400"
+                        >
+                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                          <span>{item.matchedVenue.name}</span>
+                        </button>
+                      ) : canManage ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingLocation(null)
+                            setCreateInitialMode('capture')
+                            setCreateModalOpen(true)
+                          }}
+                          className="cursor-pointer text-[11.5px] font-medium text-[color:var(--app-accent)] hover:underline"
+                        >
+                          Scout Venue
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-[color:var(--app-muted)]">Unassigned</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <TaperedDivider />
+            </section>
+          ) : null}
 
           {locationsQuery.isLoading ? (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

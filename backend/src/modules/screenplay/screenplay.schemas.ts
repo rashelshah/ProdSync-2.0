@@ -125,6 +125,63 @@ export const updateDirectorNoteSchema = z.object({
   isCompleted: z.boolean().optional(),
 })
 
+export const aiBudgetDepartmentValues = [
+  'Locations',
+  'Wardrobe',
+  'Transport',
+  'Cast & Extras',
+  'Props & Art',
+  'Equipment & Grip',
+  'VFX & Stunts',
+] as const
+
+export const aiBudgetJobParamSchema = z.object({
+  projectId: uuidSchema,
+  jobId: z.string().trim().min(1).max(100),
+})
+
+export const aiBudgetProposalParamSchema = z.object({
+  projectId: uuidSchema,
+  proposalId: uuidSchema,
+})
+
+export const createManualProposalSchema = z.object({
+  department: z.enum(aiBudgetDepartmentValues),
+  itemName: z.string().trim().min(1, 'Item name is required.').max(180),
+  quantity: z.coerce.number().min(0.01).max(1_000_000).default(1),
+  unitLabel: z.string().trim().min(1, 'Unit is required.').max(40).default('per unit'),
+  unitPrice: z.coerce.number().min(0).max(1_000_000_000),
+  sceneIds: z.array(uuidSchema).max(100).default([]),
+  aiReasoning: nullableText(320).optional(),
+})
+
+export const updateProposalSchema = z.object({
+  department: z.enum(aiBudgetDepartmentValues).optional(),
+  itemName: z.string().trim().min(1).max(180).optional(),
+  quantity: z.coerce.number().min(0.01).max(1_000_000).optional(),
+  unitLabel: z.string().trim().min(1).max(40).optional(),
+  unitPrice: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  sceneIds: z.array(uuidSchema).max(100).optional(),
+})
+
+export const proposalIdsActionSchema = z.object({
+  proposalIds: z.array(uuidSchema).min(1, 'Select at least one proposal.').max(200),
+})
+
+export const rateCardUpsertSchema = z.object({
+  items: z.array(
+    z.object({
+      id: uuidSchema.optional(),
+      department: z.enum(aiBudgetDepartmentValues),
+      itemKey: z.string().trim().min(2).max(80).regex(/^[a-z0-9_]+$/),
+      label: z.string().trim().min(1).max(140),
+      unitLabel: z.string().trim().min(1).max(40),
+      currency: z.enum(['INR', 'USD']).default('INR'),
+      unitPrice: z.coerce.number().min(0).max(1_000_000_000),
+    }),
+  ).min(1).max(100),
+})
+
 export type UploadScriptInput = z.infer<typeof uploadScriptSchema>
 export type CreateSceneInput = z.infer<typeof createSceneSchema>
 export type UpdateSceneInput = z.infer<typeof updateSceneSchema>
