@@ -7,6 +7,7 @@ import { HttpError } from './httpError'
 
 export type ModuleId =
   | 'dashboard'
+  | 'screenplay'
   | 'transport'
   | 'camera'
   | 'crew'
@@ -31,13 +32,13 @@ interface ProjectRoleDefinition {
 }
 
 const ALL_MODULES: readonly ModuleId[] = [
-  'dashboard', 'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe',
+  'dashboard', 'screenplay', 'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe',
   'accommodation', 'food-beverages', 'locations', 'approvals', 'reports', 'settings',
 ]
 
 // Every department screen: no dashboard, approvals, reports or settings.
 const DEPARTMENT_MODULES: readonly ModuleId[] = [
-  'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe', 'accommodation', 'food-beverages', 'locations',
+  'screenplay', 'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe', 'accommodation', 'food-beverages', 'locations',
 ]
 
 // Only these roles ever receive money at project level: the budget, spend against it, allocations, planning
@@ -53,23 +54,25 @@ export const PROJECT_ROLES: Record<string, ProjectRoleDefinition> = {
   executive_producer: define('Executive Producer', 'EP', 'production', ALL_MODULES),
   line_producer: define('Line Producer', 'LINE_PRODUCER', 'production', ALL_MODULES),
   production_manager: define('Production Manager', 'SUPERVISOR', 'production', ALL_MODULES.filter(module => module !== 'reports')),
-  production_coordinator: define('Production Coordinator', 'SUPERVISOR', 'production', ['transport', 'accommodation', 'food-beverages']),
+  production_coordinator: define('Production Coordinator', 'SUPERVISOR', 'production', ['screenplay', 'transport', 'accommodation', 'food-beverages']),
+  director: define('Director', 'HOD', 'production', ['dashboard', 'screenplay', 'locations', 'actors', 'wardrobe', 'camera', 'expenses', 'crew', 'food-beverages']),
+  writer: define('Writer', 'SUPERVISOR', 'production', ['screenplay', 'locations', 'actors', 'wardrobe', 'expenses']),
   first_ad: define('1st AD', 'SUPERVISOR', 'production', DEPARTMENT_MODULES),
-  dop: define('DOP', 'HOD', 'camera', ['camera', 'crew', 'food-beverages', 'locations']),
+  dop: define('DOP', 'HOD', 'camera', ['screenplay', 'camera', 'crew', 'food-beverages', 'locations']),
   first_ac: define('1st AC', 'SUPERVISOR', 'camera', DEPARTMENT_MODULES),
-  camera_operator: define('Camera Operator', 'CREW', 'camera', ['camera', 'crew']),
-  data_wrangler: define('Data Wrangler', 'DATA_WRANGLER', 'camera', ['camera', 'crew']),
-  art_director: define('Art Director', 'HOD', 'art', ['expenses', 'crew', 'food-beverages', 'locations']),
-  art_assistant: define('Art Assistant', 'CREW', 'art', ['expenses', 'crew']),
-  transport_captain: define('Transport Captain', 'HOD', 'transport', ['transport', 'food-beverages', 'locations']),
-  driver: define('Driver', 'DRIVER', 'transport', ['transport', 'crew']),
-  editor: define('Editor', 'HOD', 'post', ['camera', 'crew', 'food-beverages', 'locations']),
-  colorist: define('Colorist', 'SUPERVISOR', 'post', ['camera', 'crew']),
-  costume_supervisor: define('Costume Supervisor', 'HOD', 'wardrobe', ['wardrobe', 'crew', 'food-beverages', 'locations']),
-  wardrobe_stylist: define('Wardrobe Stylist', 'CREW', 'wardrobe', ['wardrobe', 'crew']),
-  actor_coordinator: define('Actor Coordinator', 'HOD', 'actors', ['actors', 'accommodation', 'crew', 'food-beverages', 'locations']),
-  junior_artist_coordinator: define('Junior Artist Coordinator', 'CREW', 'actors', ['actors', 'accommodation', 'crew']),
-  crew_member: define('Crew Member', 'CREW', 'production', ['crew']),
+  camera_operator: define('Camera Operator', 'CREW', 'camera', ['screenplay', 'camera', 'crew']),
+  data_wrangler: define('Data Wrangler', 'DATA_WRANGLER', 'camera', ['screenplay', 'camera', 'crew']),
+  art_director: define('Art Director', 'HOD', 'art', ['screenplay', 'expenses', 'crew', 'food-beverages', 'locations']),
+  art_assistant: define('Art Assistant', 'CREW', 'art', ['screenplay', 'expenses', 'crew']),
+  transport_captain: define('Transport Captain', 'HOD', 'transport', ['screenplay', 'transport', 'food-beverages', 'locations']),
+  driver: define('Driver', 'DRIVER', 'transport', ['screenplay', 'transport', 'crew']),
+  editor: define('Editor', 'HOD', 'post', ['screenplay', 'camera', 'crew', 'food-beverages', 'locations']),
+  colorist: define('Colorist', 'SUPERVISOR', 'post', ['screenplay', 'camera', 'crew']),
+  costume_supervisor: define('Costume Supervisor', 'HOD', 'wardrobe', ['screenplay', 'wardrobe', 'crew', 'food-beverages', 'locations']),
+  wardrobe_stylist: define('Wardrobe Stylist', 'CREW', 'wardrobe', ['screenplay', 'wardrobe', 'crew']),
+  actor_coordinator: define('Actor Coordinator', 'HOD', 'actors', ['screenplay', 'actors', 'accommodation', 'crew', 'food-beverages', 'locations']),
+  junior_artist_coordinator: define('Junior Artist Coordinator', 'CREW', 'actors', ['screenplay', 'actors', 'accommodation', 'crew']),
+  crew_member: define('Crew Member', 'CREW', 'production', ['screenplay', 'crew']),
 }
 
 export function getRoleDefinition(projectRole?: string | null): ProjectRoleDefinition | null {

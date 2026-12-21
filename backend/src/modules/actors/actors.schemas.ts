@@ -60,6 +60,8 @@ export const callSheetCreateSchema = z.object({
   })).max(200).optional(),
   actorName: z.string().trim().max(160).optional(),
   characterName: z.string().trim().max(160).optional(),
+  sceneId: uuidSchema.nullable().optional(),
+  sceneLabel: z.string().trim().max(160).nullable().optional(),
   notes: z.string().trim().max(2_000).optional(),
 })
 
@@ -76,6 +78,8 @@ export const actorLookCreateSchema = z.object({
   projectId: uuidSchema,
   actorName: z.string().trim().min(1).max(160),
   characterName: z.string().trim().max(160).optional(),
+  sceneId: uuidSchema.nullable().optional(),
+  sceneLabel: z.string().trim().max(160).nullable().optional(),
   notes: z.string().trim().max(2_000).optional(),
 })
 

@@ -7,6 +7,7 @@ import { OpenKpiStrip, OperationalAlertBanner } from '@/components/shared/Depart
 import { EmptyState, ErrorState } from '@/components/system/SystemStates'
 import { ModuleTabs, type ModuleTabItem } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { ScreenplayFilterBanner } from '@/components/shared/ScreenplayFilterBanner'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY } from '@/components/shared/formClasses'
 import type { MapProviderMode } from '@/config/map.config'
@@ -66,7 +67,13 @@ function hasCoords(loc: LocationPoint | null | undefined): loc is LocationPoint 
 export function TransportView() {
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
-  const activeTab = parseTransportTab(searchParams.get('tab'))
+  const urlSceneId = searchParams.get('scene')
+  const fromScreenplay = searchParams.get('from') === 'screenplay'
+  const activeTab = searchParams.get('tab')
+    ? parseTransportTab(searchParams.get('tab'))
+    : urlSceneId
+      ? 'trips'
+      : 'live'
   const user = useProjectUser()
   const { activeProjectId, activeProject, isLoadingProjectContext } = useResolvedProjectContext()
 
@@ -137,6 +144,10 @@ export function TransportView() {
   const isDriverCockpitOnly = isDriver && !canManageTransport
 
   const activeTrips = useMemo(() => trips.filter((t) => t.status === 'active'), [trips])
+  const filteredTrips = useMemo(
+    () => (urlSceneId ? trips.filter((t) => t.sceneId === urlSceneId) : trips),
+    [trips, urlSceneId],
+  )
   const assignedDriverVehicle = useMemo(
     () => vehicles.find((v) => v.assignedDriverUserId === user?.id) ?? vehicles[0] ?? null,
     [user?.id, vehicles],
@@ -172,6 +183,7 @@ export function TransportView() {
       queryClient.invalidateQueries({ queryKey: ['transport-alerts', activeProjectId] }),
       queryClient.invalidateQueries({ queryKey: ['transport-drivers', activeProjectId] }),
       queryClient.invalidateQueries({ queryKey: ['tracking-live', activeProjectId] }),
+      queryClient.invalidateQueries({ queryKey: ['screenplay-scenes', activeProjectId] }),
     ])
   }
 
@@ -442,6 +454,20 @@ export function TransportView() {
         <>
           <OpenKpiStrip items={kpiItems} />
 
+          <ScreenplayFilterBanner
+            projectId={activeProjectId}
+            sceneId={urlSceneId}
+            fromScreenplay={fromScreenplay}
+            matchCount={filteredTrips.length}
+            entityLabel="trips"
+            onClearSceneFilter={() => {
+              const next = new URLSearchParams(searchParams)
+              next.delete('scene')
+              next.delete('from')
+              setSearchParams(next, { replace: true })
+            }}
+          />
+
           <OperationalAlertBanner
             count={alerts.length}
             summary={`${alerts.length} transport ${alerts.length === 1 ? 'alert' : 'alerts'}${criticalAlertsCount > 0 ? ` · ${criticalAlertsCount} critical` : ''}`}
@@ -512,7 +538,7 @@ export function TransportView() {
 
             {activeTab === 'trips' ? (
               <TripHistoryTab
-                trips={trips}
+                trips={filteredTrips}
                 fuelLogs={fuelLogs}
                 filters={tripFilters}
                 onChangeFilters={setTripFilters}

@@ -69,11 +69,11 @@ test('the list shows who each person is and what the viewer may do to them', asy
 })
 
 test('changing a role changes access straight away', async () => {
-  assert.deepEqual((await modules('driver', A)).sort(), ['crew', 'transport'])
+  assert.deepEqual((await modules('driver', A)).sort(), ['crew', 'screenplay', 'transport'])
   assert.equal((await setRole('ep', 'driver', 'DOP')).status, 200)
   const row = rowOf(A, 'driver')
   assert.deepEqual([row.role, row.access_role, row.department], ['dop', 'HOD', 'camera'])
-  assert.deepEqual((await modules('driver', A)).sort(), ['camera', 'crew', 'food-beverages', 'locations'])
+  assert.deepEqual((await modules('driver', A)).sort(), ['camera', 'crew', 'food-beverages', 'locations', 'screenplay'])
   assert.equal((await call('driver', 'GET', `/api/vehicles?projectId=${A}`)).status, 403)
 })
 
@@ -131,5 +131,5 @@ test('a removed person can ask to join again and is approved as usual', async ()
   const request = db.project_join_requests.find(item => item.user_id === 'tc')
   assert.equal((await call('tc', 'PATCH', `/api/projects/join-requests/${request.id}`, { status: 'approved' })).status, 403)
   assert.equal((await call('owner', 'PATCH', `/api/projects/join-requests/${request.id}`, { status: 'approved' })).status, 200)
-  assert.deepEqual((await modules('tc', A)).sort(), ['food-beverages', 'locations', 'transport'])
+  assert.deepEqual((await modules('tc', A)).sort(), ['food-beverages', 'locations', 'screenplay', 'transport'])
 })

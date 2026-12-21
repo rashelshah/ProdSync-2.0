@@ -38,6 +38,8 @@ const roleIcons: Partial<Record<ProjectRequestedRole, LucideIcon>> = {
   'Executive Producer': Building2,
   'Line Producer': Briefcase,
   'Production Manager': Users,
+  Director: Clapperboard,
+  Writer: Clapperboard,
   '1st AD': Clapperboard,
   DOP: Camera,
   '1st AC': Camera,

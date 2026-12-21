@@ -37,6 +37,8 @@ export const artService = {
     formData.append('category', input.category)
     formData.append('quantity', String(input.quantity))
     formData.append('manualAmount', String(input.manualAmount))
+    if (input.sceneId) formData.append('sceneId', input.sceneId)
+    if (input.sceneLabel) formData.append('sceneLabel', input.sceneLabel)
     if (input.receipt) {
       formData.append('receipt', input.receipt)
     }

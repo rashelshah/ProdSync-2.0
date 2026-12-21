@@ -81,6 +81,8 @@ export interface Trip {
   origin?: string | null
   destination?: string | null
   purpose?: string | null
+  sceneId?: string | null
+  sceneLabel?: string | null
   metadata?: Record<string, unknown>
 }
 
@@ -231,6 +233,8 @@ export interface StartTripInput {
   destination?: string
   purpose?: string
   callSheetReference?: string
+  sceneId?: string | null
+  sceneLabel?: string | null
   odometerKm?: number
 }
 

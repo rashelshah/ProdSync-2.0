@@ -3,32 +3,34 @@ const assert = require('node:assert/strict')
 const { after, before, test } = require('node:test')
 const { loadApp } = require('./fakeSupabase')
 
-const ALL = ['dashboard', 'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe', 'accommodation', 'food-beverages', 'locations', 'approvals', 'reports', 'settings']
+const ALL = ['dashboard', 'screenplay', 'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe', 'accommodation', 'food-beverages', 'locations', 'approvals', 'reports', 'settings']
 
-const DEPARTMENTS = ['transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe', 'accommodation', 'food-beverages', 'locations']
+const DEPARTMENTS = ['screenplay', 'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe', 'accommodation', 'food-beverages', 'locations']
 
 // Written out on purpose, not imported: changing what a role can open must also change this.
 const EXPECTED = {
   executive_producer: ALL,
   line_producer: ALL,
   production_manager: ALL.filter(module => module !== 'reports'),
-  production_coordinator: ['transport', 'accommodation', 'food-beverages'],
+  production_coordinator: ['screenplay', 'transport', 'accommodation', 'food-beverages'],
+  director: ['dashboard', 'screenplay', 'locations', 'actors', 'wardrobe', 'camera', 'expenses', 'crew', 'food-beverages'],
+  writer: ['screenplay', 'locations', 'actors', 'wardrobe', 'expenses'],
   first_ad: DEPARTMENTS,
-  dop: ['camera', 'crew', 'food-beverages', 'locations'],
+  dop: ['screenplay', 'camera', 'crew', 'food-beverages', 'locations'],
   first_ac: DEPARTMENTS,
-  camera_operator: ['camera', 'crew'],
-  data_wrangler: ['camera', 'crew'],
-  art_director: ['expenses', 'crew', 'food-beverages', 'locations'],
-  art_assistant: ['expenses', 'crew'],
-  transport_captain: ['transport', 'food-beverages', 'locations'],
-  driver: ['transport', 'crew'],
-  editor: ['camera', 'crew', 'food-beverages', 'locations'],
-  colorist: ['camera', 'crew'],
-  costume_supervisor: ['wardrobe', 'crew', 'food-beverages', 'locations'],
-  wardrobe_stylist: ['wardrobe', 'crew'],
-  actor_coordinator: ['actors', 'accommodation', 'crew', 'food-beverages', 'locations'],
-  junior_artist_coordinator: ['actors', 'accommodation', 'crew'],
-  crew_member: ['crew'],
+  camera_operator: ['screenplay', 'camera', 'crew'],
+  data_wrangler: ['screenplay', 'camera', 'crew'],
+  art_director: ['screenplay', 'expenses', 'crew', 'food-beverages', 'locations'],
+  art_assistant: ['screenplay', 'expenses', 'crew'],
+  transport_captain: ['screenplay', 'transport', 'food-beverages', 'locations'],
+  driver: ['screenplay', 'transport', 'crew'],
+  editor: ['screenplay', 'camera', 'crew', 'food-beverages', 'locations'],
+  colorist: ['screenplay', 'camera', 'crew'],
+  costume_supervisor: ['screenplay', 'wardrobe', 'crew', 'food-beverages', 'locations'],
+  wardrobe_stylist: ['screenplay', 'wardrobe', 'crew'],
+  actor_coordinator: ['screenplay', 'actors', 'accommodation', 'crew', 'food-beverages', 'locations'],
+  junior_artist_coordinator: ['screenplay', 'actors', 'accommodation', 'crew'],
+  crew_member: ['screenplay', 'crew'],
 }
 
 const A = '11111111-1111-4111-8111-111111111111'
@@ -37,6 +39,7 @@ const B = '22222222-2222-4222-8222-222222222222'
 // What each module's screen loads first.
 const SCREENS = {
   dashboard: p => [`/api/activity?projectId=${p}`],
+  screenplay: p => [`/api/projects/${p}/screenplay/scenes`, `/api/projects/${p}/screenplay/scripts`],
   transport: p => ['vehicles', 'trips', 'fuel'].map(name => `/api/${name}?projectId=${p}`),
   camera: p => ['wishlist', 'requests', 'logs', 'damage', 'alerts'].map(name => `/api/camera/${name}?projectId=${p}`),
   crew: p => ['dashboard', 'my-attendance', 'location'].map(name => `/api/crew/${name}?projectId=${p}`),

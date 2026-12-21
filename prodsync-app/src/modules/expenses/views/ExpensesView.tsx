@@ -11,6 +11,8 @@ import {
 } from '@/components/shared/DepartmentCanvas'
 import { ModuleTabs } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { SceneSelect } from '@/components/shared/SceneSelect'
+import { ScreenplayFilterBanner } from '@/components/shared/ScreenplayFilterBanner'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
@@ -53,6 +55,8 @@ const emptyExpenseForm = {
   category: 'construction' as ArtExpenseCategory,
   quantity: '1',
   amount: '',
+  sceneId: null as string | null,
+  sceneLabel: '',
   receipt: null as File | null,
 }
 
@@ -71,6 +75,8 @@ const emptySetForm = {
   actualCost: '',
   status: 'planned' as ArtSetStatus,
   progressPercentage: '0',
+  sceneId: null as string | null,
+  sceneLabel: '',
 }
 
 function parseNonNegativeNumber(value: string, fieldLabel: string) {
@@ -205,20 +211,24 @@ function ModalTextInput({
 
 function ExpenseModal({
   open,
+  projectId,
   form,
   isSubmitting,
   onClose,
   onSubmit,
   onTextChange,
+  onSceneChange,
   onReceiptChange,
   onPreviewReceipt,
 }: {
   open: boolean
+  projectId: string | null
   form: typeof emptyExpenseForm
   isSubmitting: boolean
   onClose: () => void
   onSubmit: () => void
   onTextChange: (field: 'description' | 'category' | 'quantity' | 'amount', value: string) => void
+  onSceneChange: (selection: { sceneId: string | null; sceneLabel: string }) => void
   onReceiptChange: (file: File | null) => void
   onPreviewReceipt: () => void
 }) {
@@ -275,6 +285,22 @@ function ExpenseModal({
             placeholder="1"
             disabled={isSubmitting}
             inputMode="numeric"
+          />
+        </ModalField>
+
+        <ModalField label="Linked Scene" className="sm:col-span-2">
+          <SceneSelect
+            projectId={projectId}
+            value={form.sceneId}
+            sceneLabel={form.sceneLabel}
+            disabled={isSubmitting}
+            placeholder="Select or type a scene..."
+            onChange={(selection) =>
+              onSceneChange({
+                sceneId: selection.sceneId,
+                sceneLabel: selection.sceneLabel || selection.sceneNumber,
+              })
+            }
           />
         </ModalField>
 
@@ -510,6 +536,7 @@ function PropModal({
 
 function SetModal({
   open,
+  projectId,
   mode,
   form,
   selectedSet,
@@ -517,8 +544,10 @@ function SetModal({
   onClose,
   onSubmit,
   onChange,
+  onSceneChange,
 }: {
   open: boolean
+  projectId: string | null
   mode: 'create' | 'edit'
   form: typeof emptySetForm
   selectedSet: ArtSet | null
@@ -526,6 +555,7 @@ function SetModal({
   onClose: () => void
   onSubmit: () => void
   onChange: (field: keyof typeof emptySetForm, value: string) => void
+  onSceneChange: (selection: { sceneId: string | null; sceneLabel: string }) => void
 }) {
   return (
     <ModalShell
@@ -600,6 +630,22 @@ function SetModal({
             inputMode="numeric"
           />
         </ModalField>
+
+        <ModalField label="Linked Scene" className="sm:col-span-2">
+          <SceneSelect
+            projectId={projectId}
+            value={form.sceneId}
+            sceneLabel={form.sceneLabel}
+            disabled={isSubmitting}
+            placeholder="Select or type a scene..."
+            onChange={(selection) =>
+              onSceneChange({
+                sceneId: selection.sceneId,
+                sceneLabel: selection.sceneLabel || selection.sceneNumber,
+              })
+            }
+          />
+        </ModalField>
       </div>
     </ModalShell>
   )
@@ -607,6 +653,8 @@ function SetModal({
 
 export function ExpensesView() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const urlSceneId = searchParams.get('scene')
+  const fromScreenplay = searchParams.get('from') === 'screenplay'
   const rawTab = searchParams.get('tab')
   const activeTab: ArtTabId =
     rawTab === 'expenses' || rawTab === 'props' || rawTab === 'sets' || rawTab === 'alerts'
@@ -673,6 +721,14 @@ export function ExpensesView() {
   })
 
   const activeSets = sets.filter(set => set.status === 'in_progress').length
+  const filteredExpenses = useMemo(
+    () => (urlSceneId ? expenses.filter(item => item.sceneId === urlSceneId) : expenses),
+    [expenses, urlSceneId],
+  )
+  const filteredSets = useMemo(
+    () => (urlSceneId ? sets.filter(item => item.sceneId === urlSceneId) : sets),
+    [sets, urlSceneId],
+  )
   const missingReceipts = expenses.filter(expense => !expense.hasReceipt).length
   const overdueProps = props.filter(prop => prop.isOverdue || prop.status === 'missing').length
 
@@ -876,6 +932,8 @@ export function ExpensesView() {
         category: expenseForm.category,
         quantity,
         manualAmount,
+        sceneId: expenseForm.sceneId ?? null,
+        sceneLabel: expenseForm.sceneLabel.trim() || null,
         receipt: expenseForm.receipt,
       })
 
@@ -1125,6 +1183,8 @@ export function ExpensesView() {
       actualCost: String(set.actualCost),
       status: set.status,
       progressPercentage: String(set.progressPercentage),
+      sceneId: set.sceneId ?? null,
+      sceneLabel: set.sceneLabel ?? '',
     })
     setSetModalOpen(true)
   }
@@ -1167,6 +1227,8 @@ export function ExpensesView() {
               actualCost,
               status: setForm.status,
               progressPercentage,
+              sceneId: setForm.sceneId ?? null,
+              sceneLabel: setForm.sceneLabel.trim() || null,
             }),
           'Set construction entry created.',
         )
@@ -1192,6 +1254,8 @@ export function ExpensesView() {
               actualCost,
               status: setForm.status,
               progressPercentage,
+              sceneId: setForm.sceneId ?? null,
+              sceneLabel: setForm.sceneLabel.trim() || null,
             },
           }),
         'Set construction updated.',
@@ -1235,11 +1299,15 @@ export function ExpensesView() {
 
       <ExpenseModal
         open={expenseModalOpen}
+        projectId={activeProjectId}
         form={expenseForm}
         isSubmitting={createExpenseMutation.isPending}
         onClose={resetExpenseModal}
         onSubmit={handleCreateExpense}
         onTextChange={updateExpenseForm}
+        onSceneChange={sel =>
+          setExpenseForm(current => ({ ...current, sceneId: sel.sceneId, sceneLabel: sel.sceneLabel }))
+        }
         onReceiptChange={file => setExpenseForm(current => ({ ...current, receipt: file }))}
         onPreviewReceipt={openDraftReceiptPreview}
       />
@@ -1257,6 +1325,7 @@ export function ExpensesView() {
 
       <SetModal
         open={setModalOpen}
+        projectId={activeProjectId}
         mode={setModalMode}
         form={setForm}
         selectedSet={selectedSet}
@@ -1264,6 +1333,9 @@ export function ExpensesView() {
         onClose={resetSetModal}
         onSubmit={handleSaveSet}
         onChange={updateSetForm}
+        onSceneChange={sel =>
+          setSetForm(current => ({ ...current, sceneId: sel.sceneId, sceneLabel: sel.sceneLabel }))
+        }
       />
 
       <ConfirmDialog
@@ -1323,6 +1395,20 @@ export function ExpensesView() {
 
         <OpenKpiStrip items={kpiItems} />
 
+        <ScreenplayFilterBanner
+          projectId={activeProjectId}
+          sceneId={urlSceneId}
+          fromScreenplay={fromScreenplay}
+          matchCount={filteredExpenses.length + filteredSets.length}
+          entityLabel="art items"
+          onClearSceneFilter={() => {
+            const next = new URLSearchParams(searchParams)
+            next.delete('scene')
+            next.delete('from')
+            setSearchParams(next, { replace: true })
+          }}
+        />
+
         <OperationalAlertBanner
           count={alerts.length}
           summary={alertBannerSummary}
@@ -1345,7 +1431,7 @@ export function ExpensesView() {
         >
           {activeTab === 'expenses' ? (
             <ArtExpensesTab
-              expenses={expenses}
+              expenses={filteredExpenses}
               currency={currency}
               canCreateExpenses={canCreateExpenses}
               canRemoveExpenses={canRemoveExpenses}
@@ -1375,7 +1461,7 @@ export function ExpensesView() {
 
           {activeTab === 'sets' ? (
             <ArtSetsTab
-              sets={sets}
+              sets={filteredSets}
               currency={currency}
               canManageSetsAccess={canManageSetsAccess}
               onOpenCreateSetModal={openCreateSetModal}

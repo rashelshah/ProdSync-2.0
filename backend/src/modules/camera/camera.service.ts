@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
+import { invalidateProjectScenesCache } from '../screenplay/screenplay.service'
 import { HttpError } from '../../utils/httpError'
 import type {
   CameraDamageCreateInput,
@@ -125,6 +126,8 @@ function toWishlistRecord(row: DbRow, userNames: Map<string, string>): CameraWis
     vendorName: asString(item.vendorName),
     estimatedRate: asNumber(item.estimatedRate),
     quantity: Number(item.quantity ?? 1),
+    sceneId: asString(item.sceneId),
+    sceneLabel: asString(item.sceneLabel),
     createdById,
     createdByName: createdById ? userNames.get(createdById) ?? 'ProdSync User' : null,
     createdAt: String(row.created_at),
@@ -146,6 +149,8 @@ function toRequestRecord(row: DbRow, userNames: Map<string, string>): CameraRequ
     department: asString(row.department) ?? 'camera',
     status: requestWorkflowStatus(row),
     notes: asString(metadata.notes) ?? asString(row.request_description),
+    sceneId: asString(metadata.sceneId),
+    sceneLabel: asString(metadata.sceneLabel),
     createdAt: asString(row.submitted_at) ?? String(row.created_at),
     updatedAt: asString(row.updated_at),
   }
@@ -428,6 +433,8 @@ export async function createCameraWishlistItem(input: CameraWishlistCreateInput,
         vendorName: input.vendorName?.trim() || null,
         estimatedRate: input.estimatedRate ?? null,
         quantity: input.quantity,
+        sceneId: input.sceneId ?? null,
+        sceneLabel: input.sceneLabel ?? null,
         updatedAt,
       },
     })
@@ -438,6 +445,7 @@ export async function createCameraWishlistItem(input: CameraWishlistCreateInput,
     throw error
   }
 
+  await invalidateProjectScenesCache(input.projectId)
   const userNames = await loadUserNames([createdBy])
   return toWishlistRecord(data as DbRow, userNames)
 }
@@ -453,6 +461,8 @@ export async function updateCameraWishlistItem(id: string, input: CameraWishlist
     vendorName: input.vendorName !== undefined ? input.vendorName?.trim() || null : asString(current.vendorName),
     estimatedRate: input.estimatedRate !== undefined ? input.estimatedRate ?? null : asNumber(current.estimatedRate),
     quantity: input.quantity ?? Number(current.quantity ?? 1),
+    sceneId: input.sceneId !== undefined ? input.sceneId ?? null : asString(current.sceneId),
+    sceneLabel: input.sceneLabel !== undefined ? input.sceneLabel ?? null : asString(current.sceneLabel),
     updatedAt: new Date().toISOString(),
   }
 
@@ -471,6 +481,7 @@ export async function updateCameraWishlistItem(id: string, input: CameraWishlist
     throw error
   }
 
+  await invalidateProjectScenesCache(input.projectId)
   const userNames = await loadUserNames([asString((data as DbRow).generated_by)])
   return toWishlistRecord(data as DbRow, userNames)
 }
@@ -487,6 +498,8 @@ export async function deleteCameraWishlistItem(id: string, projectId: string): P
   if (error) {
     throw error
   }
+
+  await invalidateProjectScenesCache(projectId)
 }
 
 export async function listCameraRequests(projectId: string): Promise<CameraRequestRecord[]> {
@@ -528,6 +541,8 @@ export async function createCameraRequest(input: CameraRequestCreateInput, reque
         workflowStatus: 'pending_dop',
         quantity: input.quantity,
         notes: input.notes?.trim() || null,
+        sceneId: input.sceneId ?? null,
+        sceneLabel: input.sceneLabel ?? null,
         createdAt: now,
       },
     })
@@ -538,6 +553,7 @@ export async function createCameraRequest(input: CameraRequestCreateInput, reque
     throw error
   }
 
+  await invalidateProjectScenesCache(input.projectId)
   const userNames = await loadUserNames([requestedBy])
   return toRequestRecord(data as DbRow, userNames)
 }

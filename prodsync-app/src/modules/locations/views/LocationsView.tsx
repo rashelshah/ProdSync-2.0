@@ -16,6 +16,7 @@ import {
 import { ConfirmAppModal } from '@/components/shared/AppModal'
 import { ModuleTabs } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { ScreenplayFilterBanner } from '@/components/shared/ScreenplayFilterBanner'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import {
   FORM_BTN_PRIMARY,
@@ -77,6 +78,8 @@ export function LocationsView() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const selectedLocationId = searchParams.get('locationId')
+  const urlSceneId = searchParams.get('scene')
+  const fromScreenplay = searchParams.get('from') === 'screenplay'
   const rawTab = searchParams.get('tab')
   const activeTab = parseLocationTab(rawTab)
 
@@ -168,6 +171,7 @@ export function LocationsView() {
       queryClient.invalidateQueries({ queryKey: ['locations-reports', activeProjectId] }),
       queryClient.invalidateQueries({ queryKey: ['activity', activeProjectId] }),
       queryClient.invalidateQueries({ queryKey: ['alerts', activeProjectId] }),
+      queryClient.invalidateQueries({ queryKey: ['screenplay-scenes', activeProjectId] }),
     ])
   }
 
@@ -435,6 +439,10 @@ export function LocationsView() {
   }
 
   const locations = locationsQuery.data?.data ?? []
+  const filteredLocations = useMemo(
+    () => (urlSceneId ? locations.filter(loc => loc.sceneId === urlSceneId) : locations),
+    [locations, urlSceneId],
+  )
 
   const openCreateModal = (mode: LocationCreateMode = 'capture') => {
     setEditingLocation(null)
@@ -487,6 +495,20 @@ export function LocationsView() {
 
           <TaperedDivider />
 
+          <ScreenplayFilterBanner
+            projectId={activeProjectId}
+            sceneId={urlSceneId}
+            fromScreenplay={fromScreenplay}
+            matchCount={filteredLocations.length}
+            entityLabel="locations"
+            onClearSceneFilter={() => {
+              const next = new URLSearchParams(searchParams)
+              next.delete('scene')
+              next.delete('from')
+              setSearchParams(next, { replace: true })
+            }}
+          />
+
           {locationsQuery.isLoading ? (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {Array.from({ length: 4 }).map((_, idx) => (
@@ -500,7 +522,7 @@ export function LocationsView() {
             <ErrorState message="Failed to load project locations." />
           ) : (
             <LocationsPlayCardGrid
-              locations={locations}
+              locations={filteredLocations}
               canManage={canManage}
               onSelectLocation={(id) => navigateToLocation(id, 'overview')}
               onCreateLocation={() => openCreateModal('capture')}

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
+import { invalidateProjectScenesCache } from '../screenplay/screenplay.service'
 import { PaginatedResult } from '../../models/transport.types'
 import { bridgeApproval } from '../../services/approvalBridge.service'
 import { reverseGeocode } from '../../services/locationService'
@@ -349,6 +350,8 @@ function mapLocationRow(
     riskLevel: (asString(row.risk_level) ?? 'medium') as LocationRecord['riskLevel'],
     status: (asString(row.status) ?? 'draft') as LocationStatus,
     notes: asString(row.notes),
+    sceneId: asString(row.scene_id) ?? asString(meta.sceneId),
+    sceneLabel: asString(row.scene_label) ?? asString(meta.sceneLabel),
     coverMediaId,
     coverPhotoUrl,
     createdBy: asString(row.created_by),
@@ -999,39 +1002,58 @@ export async function createLocation(input: CreateLocationInput, actorUserId: st
     address = await getCachedReverseAddress(input.projectId, input.latitude, input.longitude)
   }
 
-  const { data, error } = await adminClient
-    .from('locations')
-    .insert({
-      project_id: input.projectId,
-      name: input.name,
-      address,
-      latitude: input.latitude ?? null,
-      longitude: input.longitude ?? null,
-      location_type: input.locationType,
-      shoot_start_date: input.shootStartDate ?? null,
-      shoot_end_date: input.shootEndDate ?? null,
-      risk_level: input.riskLevel,
-      status: input.status,
-      notes: input.notes ?? null,
-      created_by: actorUserId,
-      updated_by: actorUserId,
-      metadata: {
-        integrationPrep: {
-          transport: {
-            routeSupport: Boolean(input.latitude != null && input.longitude != null),
-            distanceKm: null,
-            travelTimeMinutes: null,
-          },
-          accommodation: {
-            linkedAccommodationIds: [],
-          },
+  const baseInsert: DbRow = {
+    project_id: input.projectId,
+    name: input.name,
+    address,
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null,
+    location_type: input.locationType,
+    shoot_start_date: input.shootStartDate ?? null,
+    shoot_end_date: input.shootEndDate ?? null,
+    risk_level: input.riskLevel,
+    status: input.status,
+    notes: input.notes ?? null,
+    scene_id: input.sceneId ?? null,
+    scene_label: input.sceneLabel ?? null,
+    created_by: actorUserId,
+    updated_by: actorUserId,
+    metadata: {
+      ...(input.sceneId !== undefined ? { sceneId: input.sceneId ?? null } : {}),
+      ...(input.sceneLabel !== undefined ? { sceneLabel: input.sceneLabel ?? null } : {}),
+      integrationPrep: {
+        transport: {
+          routeSupport: Boolean(input.latitude != null && input.longitude != null),
+          distanceKm: null,
+          travelTimeMinutes: null,
+        },
+        accommodation: {
+          linkedAccommodationIds: [],
         },
       },
-    })
+    },
+  }
+
+  let { data, error } = await adminClient
+    .from('locations')
+    .insert(baseInsert)
     .select('*')
     .single()
 
+  if (error && isMissingColumnError(error)) {
+    delete baseInsert.scene_id
+    delete baseInsert.scene_label
+    const retry = await adminClient
+      .from('locations')
+      .insert(baseInsert)
+      .select('*')
+      .single()
+    data = retry.data
+    error = retry.error
+  }
+
   if (error) throw error
+  await invalidateProjectScenesCache(input.projectId)
 
   const locationRow = data as DbRow
   await createTimelineEntry({
@@ -1083,11 +1105,20 @@ export async function updateLocation(locationId: string, input: UpdateLocationIn
   if (input.riskLevel !== undefined) updatePayload.risk_level = input.riskLevel
   if (input.status !== undefined) updatePayload.status = input.status
   if (input.notes !== undefined) updatePayload.notes = input.notes ?? null
-  if (input.coverMediaId !== undefined || input.coverPhotoUrl !== undefined) {
+  if (input.sceneId !== undefined) updatePayload.scene_id = input.sceneId ?? null
+  if (input.sceneLabel !== undefined) updatePayload.scene_label = input.sceneLabel ?? null
+  if (
+    input.coverMediaId !== undefined ||
+    input.coverPhotoUrl !== undefined ||
+    input.sceneId !== undefined ||
+    input.sceneLabel !== undefined
+  ) {
     updatePayload.metadata = {
       ...currentMeta,
       ...(input.coverMediaId !== undefined ? { coverMediaId: input.coverMediaId ?? null } : {}),
       ...(input.coverPhotoUrl !== undefined ? { coverPhotoUrl: input.coverPhotoUrl ?? null } : {}),
+      ...(input.sceneId !== undefined ? { sceneId: input.sceneId ?? null } : {}),
+      ...(input.sceneLabel !== undefined ? { sceneLabel: input.sceneLabel ?? null } : {}),
     }
     if (input.coverMediaId !== undefined) updatePayload.cover_media_id = input.coverMediaId ?? null
     if (input.coverPhotoUrl !== undefined) updatePayload.cover_photo_url = input.coverPhotoUrl ?? null
@@ -1104,6 +1135,8 @@ export async function updateLocation(locationId: string, input: UpdateLocationIn
   if (error && isMissingColumnError(error)) {
     delete updatePayload.cover_media_id
     delete updatePayload.cover_photo_url
+    delete updatePayload.scene_id
+    delete updatePayload.scene_label
     const retry = await adminClient
       .from('locations')
       .update(updatePayload)
@@ -1116,6 +1149,7 @@ export async function updateLocation(locationId: string, input: UpdateLocationIn
   }
 
   if (error) throw error
+  await invalidateProjectScenesCache(input.projectId)
 
   const updated = data as DbRow
   if (input.status && input.status !== asString(current.status)) {
@@ -1184,6 +1218,7 @@ export async function deleteLocation(projectId: string, locationId: string, acto
     .eq('id', locationId)
 
   if (error) throw error
+  await invalidateProjectScenesCache(projectId)
 }
 
 export async function listLocationMedia(projectId: string, locationId: string, page: number, pageSize: number, scope: LocationVisibilityScope = { viewerUserId: null, canViewAll: true }) {

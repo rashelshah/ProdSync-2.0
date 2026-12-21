@@ -3,6 +3,7 @@ import type { ProjectMember, ProjectUser, User, UserRole } from '@/types'
 
 export type AppRouteId =
   | 'dashboard'
+  | 'screenplay'
   | 'projects'
   | 'budget'
   | 'transport'
@@ -21,6 +22,7 @@ export type AppRouteId =
 export const APP_NAV_ITEMS: { path: string; label: string; icon: string; routeId: AppRouteId; exact?: boolean }[] = [
   { path: '/dashboard', label: 'Dashboard', icon: 'dashboard', routeId: 'dashboard', exact: true },
   { path: '/projects', label: 'Projects', icon: 'workspaces', routeId: 'projects' },
+  { path: '/screenplay', label: 'Direction & Screenplay', icon: 'movie', routeId: 'screenplay' },
   { path: '/budget', label: 'Budget', icon: 'account_balance_wallet', routeId: 'budget', exact: true },
   { path: '/transport', label: 'Transport & Logistics', icon: 'local_shipping', routeId: 'transport' },
   { path: '/camera', label: 'Camera & Assets', icon: 'photo_camera', routeId: 'camera' },

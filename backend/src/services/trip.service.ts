@@ -1,4 +1,5 @@
 import { adminClient } from '../config/supabaseClient'
+import { invalidateProjectScenesCache } from '../modules/screenplay/screenplay.service'
 import type { TripEndInput, TripListQuery, TripStartInput } from '../models/transport.schemas'
 import type { LocationPoint, PaginatedResult, TripRecord } from '../models/transport.types'
 import { emitTransportEvent } from '../realtime/socket'
@@ -74,6 +75,9 @@ function toTripRecord(row: Record<string, unknown>): TripRecord {
     origin: row.origin ? String(row.origin) : null,
     destination: row.destination ? String(row.destination) : null,
     purpose: row.purpose ? String(row.purpose) : null,
+    callSheetReference: row.call_sheet_reference ? String(row.call_sheet_reference) : null,
+    sceneId: row.scene_id ? String(row.scene_id) : (typeof (row.metadata as Record<string, unknown> | null)?.sceneId === 'string' ? String((row.metadata as Record<string, unknown>).sceneId) : null),
+    sceneLabel: row.scene_label ? String(row.scene_label) : (typeof (row.metadata as Record<string, unknown> | null)?.sceneLabel === 'string' ? String((row.metadata as Record<string, unknown>).sceneLabel) : null),
     status: String(row.status) as TripRecord['status'],
     outstationFlag: Boolean(row.outstation),
     abnormalityScore: Number(row.abnormality_score ?? 0),
@@ -312,31 +316,51 @@ export async function startTrip(input: TripStartInput, actorUserId: string, isDr
     throw new HttpError(403, 'Drivers can only start trips for vehicles assigned to them.')
   }
 
-  const { data, error } = await adminClient
+  const baseTripInsert: Record<string, unknown> = {
+    project_id: input.projectId,
+    vehicle_id: input.vehicleId,
+    driver_user_id: driverId,
+    origin: input.origin ?? input.startLocation.address ?? null,
+    destination: input.destination ?? null,
+    start_time: input.startTime ?? new Date().toISOString(),
+    start_location: input.startLocation,
+    start_odometer_km: input.odometerKm ?? null,
+    purpose: input.purpose ?? null,
+    call_sheet_reference: input.callSheetReference ?? null,
+    scene_id: input.sceneId ?? null,
+    scene_label: input.sceneLabel ?? null,
+    status: 'active',
+    metadata: {
+      trackingPlan,
+      ...(input.sceneId !== undefined ? { sceneId: input.sceneId ?? null } : {}),
+      ...(input.sceneLabel !== undefined ? { sceneLabel: input.sceneLabel ?? null } : {}),
+    },
+    created_by: actorUserId,
+  }
+
+  let { data, error } = await adminClient
     .from('trips')
-    .insert({
-      project_id: input.projectId,
-      vehicle_id: input.vehicleId,
-      driver_user_id: driverId,
-      origin: input.origin ?? input.startLocation.address ?? null,
-      destination: input.destination ?? null,
-      start_time: input.startTime ?? new Date().toISOString(),
-      start_location: input.startLocation,
-      start_odometer_km: input.odometerKm ?? null,
-      purpose: input.purpose ?? null,
-      call_sheet_reference: input.callSheetReference ?? null,
-      status: 'active',
-      metadata: {
-        trackingPlan,
-      },
-      created_by: actorUserId,
-    })
+    .insert(baseTripInsert)
     .select(tripSelectClause)
     .single()
+
+  if (error && typeof (error as { message?: string }).message === 'string' && (error as { message: string }).message.toLowerCase().includes('scene_')) {
+    delete baseTripInsert.scene_id
+    delete baseTripInsert.scene_label
+    const retry = await adminClient
+      .from('trips')
+      .insert(baseTripInsert)
+      .select(tripSelectClause)
+      .single()
+    data = retry.data
+    error = retry.error
+  }
 
   if (error) {
     throw error
   }
+
+  await invalidateProjectScenesCache(input.projectId)
 
   const trip = toTripRecord(data as Record<string, unknown>)
   await adminClient

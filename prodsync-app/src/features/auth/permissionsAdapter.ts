@@ -28,6 +28,7 @@ export const MODULE_ACCESS_CATALOG: readonly ModuleAccessItem[] = [
   { id: 'dashboard', label: 'Dashboard Overview', group: 'Core' },
   { id: 'approvals', label: 'Approvals Queue', group: 'Core' },
   { id: 'settings', label: 'Project Settings & Access', group: 'Core' },
+  { id: 'screenplay', label: 'Direction & Screenplay', group: 'Production' },
   { id: 'locations', label: 'Locations & Permits', group: 'Operations' },
   { id: 'transport', label: 'Transport & Logistics', group: 'Operations' },
   { id: 'accommodation', label: 'Accommodation & Travel', group: 'Operations' },
@@ -54,6 +55,7 @@ function createEmptyModuleMap(): Record<ModuleAccessKey, AccessLevel> {
     dashboard: 'none',
     approvals: 'none',
     settings: 'none',
+    screenplay: 'none',
     locations: 'none',
     transport: 'none',
     accommodation: 'none',
@@ -78,6 +80,7 @@ const ALL_APPROVE = buildModuleMap({
   dashboard: 'approve',
   approvals: 'approve',
   settings: 'approve',
+  screenplay: 'approve',
   locations: 'approve',
   transport: 'approve',
   accommodation: 'approve',
@@ -91,6 +94,7 @@ const ALL_APPROVE = buildModuleMap({
 })
 
 const DEPARTMENT_LEAD_MODULES: ModuleAccessKey[] = [
+  'screenplay',
   'transport',
   'camera',
   'crew',
@@ -121,6 +125,34 @@ export function getRolePresetPermissions(role: ProjectRequestedRole): MemberPerm
     case 'Production Coordinator':
       return {
         modules: buildModuleMap({ transport: 'edit', accommodation: 'edit', 'food-beverages': 'edit' }),
+        guardrails: { budgetTotals: false, crewRates: false },
+        isCustom: false,
+      }
+    case 'Director':
+      return {
+        modules: buildModuleMap({
+          screenplay: 'approve',
+          dashboard: 'view',
+          locations: 'view',
+          actors: 'view',
+          wardrobe: 'view',
+          camera: 'view',
+          expenses: 'view',
+          crew: 'view',
+          'food-beverages': 'view',
+        }),
+        guardrails: { budgetTotals: false, crewRates: false },
+        isCustom: false,
+      }
+    case 'Writer':
+      return {
+        modules: buildModuleMap({
+          screenplay: 'approve',
+          locations: 'view',
+          actors: 'view',
+          wardrobe: 'view',
+          expenses: 'view',
+        }),
         guardrails: { budgetTotals: false, crewRates: false },
         isCustom: false,
       }
@@ -321,9 +353,11 @@ export function getRoleAccessRole(role: ProjectRequestedRole): 'EP' | 'LineProdu
     case 'Editor':
     case 'Costume Supervisor':
     case 'Actor Coordinator':
+    case 'Director':
       return 'HOD'
     case 'Production Manager':
     case 'Production Coordinator':
+    case 'Writer':
     case '1st AD':
     case '1st AC':
     case 'Colorist':

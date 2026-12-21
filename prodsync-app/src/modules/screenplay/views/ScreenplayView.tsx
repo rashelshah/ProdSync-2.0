@@ -1,0 +1,358 @@
+import { AnimatePresence, motion } from 'motion/react'
+import { useCallback, useEffect, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import {
+  BookOpen,
+  Clapperboard,
+  FileText,
+  ListChecks,
+  Lock,
+  NotebookPen,
+  Upload,
+} from 'lucide-react'
+import { ModuleTabs, type ModuleTabItem } from '@/components/shared/ModuleTabs'
+import { PageHeader } from '@/components/shared/PageHeader'
+import { Surface } from '@/components/shared/Surface'
+import { FORM_BTN_PRIMARY } from '@/components/shared/formClasses'
+import { ErrorState } from '@/components/system/SystemStates'
+import { useTheme } from '@/components/theme/ThemeProvider'
+import { tabContentVariants } from '@/lib/motion'
+import { resolveErrorMessage } from '@/lib/toast'
+import { DirectorNotesTab } from '@/modules/screenplay/components/DirectorNotesTab'
+import { ManualSceneModal } from '@/modules/screenplay/components/ManualSceneModal'
+import { SceneDetailDrawer } from '@/modules/screenplay/components/SceneDetailDrawer'
+import { ScenesBreakdownTab } from '@/modules/screenplay/components/ScenesBreakdownTab'
+import { ScriptRevisionsTab } from '@/modules/screenplay/components/ScriptRevisionsTab'
+import { WatermarkedScriptReaderModal } from '@/modules/screenplay/components/WatermarkedScriptReaderModal'
+import { WorkingTimelineTab } from '@/modules/screenplay/components/WorkingTimelineTab'
+import { useScreenplayData } from '@/modules/screenplay/hooks/useScreenplayData'
+import {
+  REVISION_COLOR_META,
+  type ScreenplayTabId,
+  type ScriptSceneRecord,
+} from '@/modules/screenplay/types'
+import { cn } from '@/utils'
+
+const VALID_TABS = new Set<ScreenplayTabId>(['timeline', 'scenes', 'scripts', 'notes'])
+
+function ScreenplaySkeleton() {
+  return (
+    <div className="page-shell space-y-6 animate-pulse">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-2">
+          <div className="h-3 w-36 rounded bg-[color:var(--app-surface-muted)]" />
+          <div className="h-7 w-64 rounded bg-[color:var(--app-surface-muted)]" />
+          <div className="h-4 w-80 max-w-full rounded bg-[color:var(--app-surface-muted)]" />
+        </div>
+        <div className="h-9 w-40 rounded-lg bg-[color:var(--app-surface-muted)]" />
+      </div>
+      <div className="flex gap-6 border-b border-[color:var(--app-border)] pb-3">
+        {[0, 1, 2, 3].map(idx => (
+          <div key={idx} className="h-4 w-32 rounded bg-[color:var(--app-surface-muted)]" />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        {[0, 1, 2].map(idx => (
+          <div key={idx} className="h-36 rounded-xl bg-[color:var(--app-surface-muted)]" />
+        ))}
+      </div>
+      <div className="space-y-2">
+        {[0, 1, 2, 3, 4].map(idx => (
+          <div key={idx} className="h-14 rounded-xl bg-[color:var(--app-surface-muted)]" />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function ScreenplayView() {
+  const { projectId: routeProjectId } = useParams<{ projectId?: string }>()
+  const navigate = useNavigate()
+  const { reducedMotion } = useTheme()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const rawTab = searchParams.get('tab') as ScreenplayTabId | null
+  const activeTab: ScreenplayTabId = rawTab && VALID_TABS.has(rawTab) ? rawTab : 'timeline'
+  const urlSceneId = searchParams.get('scene')
+
+  const {
+    projectId,
+    activeProject,
+    scenes,
+    activeScript,
+    scripts,
+    permissions,
+    isLoadingScenes,
+    scenesError,
+    refetchScenes,
+    invalidateScreenplay,
+    updateSceneStatusOptimistic,
+  } = useScreenplayData(routeProjectId ?? null)
+
+  const [readerScriptId, setReaderScriptId] = useState<string | null>(null)
+  const [manualSceneOpen, setManualSceneOpen] = useState(false)
+  const [editingScene, setEditingScene] = useState<ScriptSceneRecord | null>(null)
+  const [editingSceneBody, setEditingSceneBody] = useState<string | null>(null)
+
+  const setTab = useCallback(
+    (nextTab: ScreenplayTabId, extra?: { scene?: string | null }) => {
+      const next = new URLSearchParams(searchParams)
+      next.set('tab', nextTab)
+      if (extra && 'scene' in extra) {
+        if (extra.scene) {
+          next.set('scene', extra.scene)
+        } else {
+          next.delete('scene')
+        }
+      } else if (nextTab !== 'notes') {
+        next.delete('scene')
+      }
+      setSearchParams(next)
+    },
+    [searchParams, setSearchParams],
+  )
+
+  const openSceneDrawer = useCallback(
+    (sceneId: string) => {
+      const next = new URLSearchParams(searchParams)
+      if (!next.get('tab')) next.set('tab', activeTab)
+      next.set('scene', sceneId)
+      setSearchParams(next)
+    },
+    [activeTab, searchParams, setSearchParams],
+  )
+
+  const closeSceneDrawer = useCallback(() => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('scene')
+    setSearchParams(next)
+  }, [searchParams, setSearchParams])
+
+  const openNotesForScene = useCallback(
+    (sceneId: string) => {
+      setTab('notes', { scene: sceneId })
+    },
+    [setTab],
+  )
+
+  const navigateToDepartment = useCallback(
+    (deptPath: string, sceneId: string) => {
+      const qs = new URLSearchParams({
+        scene: sceneId,
+        from: 'screenplay',
+        ...(projectId ? { projectId } : {}),
+      })
+      navigate(`${deptPath}?${qs.toString()}`)
+    },
+    [navigate, projectId],
+  )
+
+  useEffect(() => {
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && readerScriptId) {
+        setReaderScriptId(null)
+      }
+    }
+    window.addEventListener('keydown', handleEsc)
+    return () => window.removeEventListener('keydown', handleEsc)
+  }, [readerScriptId])
+
+  if (!projectId) {
+    return (
+      <div className="page-shell">
+        <Surface variant="raised" padding="lg" className="text-center">
+          <p className="py-6 text-[13.5px] text-[color:var(--app-muted)]">
+            Select or create a project first to open Direction &amp; Screenplay.
+          </p>
+        </Surface>
+      </div>
+    )
+  }
+
+  if (isLoadingScenes) {
+    return <ScreenplaySkeleton />
+  }
+
+  if (scenesError) {
+    return (
+      <div className="page-shell">
+        <ErrorState
+          message={resolveErrorMessage(scenesError, 'Could not load Direction & Screenplay data.')}
+          retry={() => void refetchScenes()}
+        />
+      </div>
+    )
+  }
+
+  const tabs: readonly ModuleTabItem<ScreenplayTabId>[] = [
+    { id: 'timeline', label: 'Working Timeline', icon: Clapperboard },
+    { id: 'scenes', label: 'Scenes & Breakdown', icon: ListChecks, badge: scenes.length || undefined },
+    { id: 'scripts', label: 'Script & Revisions', icon: FileText, badge: scripts.length || undefined },
+    { id: 'notes', label: "Director's Notes & Shot List", icon: NotebookPen },
+  ]
+
+  const activeColorMeta = activeScript ? REVISION_COLOR_META[activeScript.revisionColor] : null
+  const isDrawerOpen = Boolean(urlSceneId && (activeTab === 'timeline' || activeTab === 'scenes'))
+
+  return (
+    <div className="page-shell space-y-6">
+      <PageHeader
+        eyebrow={activeProject ? `${activeProject.name} · Direction & Screenplay` : 'Direction & Screenplay'}
+        title="Direction & Screenplay"
+        subtitle="Encrypted script revisions, canonical synced scenes, live working timeline, and director shot lists."
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            {activeScript && activeColorMeta ? (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold ring-1 ring-inset',
+                  activeColorMeta.badgeClass,
+                )}
+              >
+                <span className={cn('h-2 w-2 rounded-full', activeColorMeta.dotClass)} />
+                <span>
+                  {activeScript.draftLabel} · {activeColorMeta.label} · {scenes.length} scenes
+                </span>
+                {activeScript.isLocked ? <Lock className="h-3 w-3" aria-hidden="true" /> : null}
+              </span>
+            ) : null}
+
+            {permissions.canManageScripts ? (
+              <button
+                type="button"
+                onClick={() => setTab('scripts')}
+                className={FORM_BTN_PRIMARY}
+              >
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                <span>Upload New Draft</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!activeScript}
+                onClick={() => activeScript && setReaderScriptId(activeScript.id)}
+                className={FORM_BTN_PRIMARY}
+              >
+                <BookOpen className="h-4 w-4" aria-hidden="true" />
+                <span>Read Active Script</span>
+              </button>
+            )}
+          </div>
+        }
+      />
+
+      <ModuleTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={nextTab => setTab(nextTab)}
+        idPrefix="screenplay-tabs"
+      />
+
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={activeTab}
+          variants={reducedMotion ? undefined : tabContentVariants}
+          initial={reducedMotion ? false : 'hidden'}
+          animate="visible"
+          exit={reducedMotion ? undefined : { opacity: 0, transition: { duration: 0.1 } }}
+          role="tabpanel"
+          id={`screenplay-tabs-panel-${activeTab}`}
+          aria-labelledby={`screenplay-tabs-${activeTab}`}
+        >
+          {activeTab === 'timeline' ? (
+            <WorkingTimelineTab
+              projectId={projectId}
+              scenes={scenes}
+              permissions={permissions}
+              onUpdateSceneStatus={updateSceneStatusOptimistic}
+              onOpenSceneReader={openSceneDrawer}
+              onOpenNotesTab={openNotesForScene}
+              onNavigateDepartment={navigateToDepartment}
+              onGoToUpload={() => setTab('scripts')}
+              onOpenAddScene={() => {
+                setEditingScene(null)
+                setEditingSceneBody(null)
+                setManualSceneOpen(true)
+              }}
+            />
+          ) : null}
+
+          {activeTab === 'scenes' ? (
+            <ScenesBreakdownTab
+              scenes={scenes}
+              permissions={permissions}
+              onOpenSceneReader={openSceneDrawer}
+              onOpenNotesTab={openNotesForScene}
+              onNavigateDepartment={navigateToDepartment}
+              onUpdateSceneStatus={updateSceneStatusOptimistic}
+              onGoToUpload={() => setTab('scripts')}
+              onOpenAddScene={() => {
+                setEditingScene(null)
+                setEditingSceneBody(null)
+                setManualSceneOpen(true)
+              }}
+            />
+          ) : null}
+
+          {activeTab === 'scripts' ? (
+            <ScriptRevisionsTab
+              projectId={projectId}
+              scripts={scripts}
+              permissions={permissions}
+              onOpenScriptReader={scriptId => setReaderScriptId(scriptId)}
+              onRefresh={invalidateScreenplay}
+            />
+          ) : null}
+
+          {activeTab === 'notes' ? (
+            <DirectorNotesTab
+              projectId={projectId}
+              scenes={scenes}
+              selectedSceneId={urlSceneId}
+              permissions={permissions}
+              onSelectScene={sceneId => setTab('notes', { scene: sceneId })}
+              onRefreshScenes={invalidateScreenplay}
+            />
+          ) : null}
+        </motion.div>
+      </AnimatePresence>
+
+      <SceneDetailDrawer
+        open={isDrawerOpen}
+        projectId={projectId}
+        sceneId={isDrawerOpen ? urlSceneId : null}
+        scenes={scenes}
+        canManageScripts={permissions.canManageScripts}
+        onClose={closeSceneDrawer}
+        onSelectScene={openSceneDrawer}
+        onOpenNotesTab={openNotesForScene}
+        onEditScene={(scene, body) => {
+          setEditingScene(scene)
+          setEditingSceneBody(body)
+          setManualSceneOpen(true)
+        }}
+        onNavigateDepartment={navigateToDepartment}
+      />
+
+      <WatermarkedScriptReaderModal
+        open={Boolean(readerScriptId)}
+        projectId={projectId}
+        scriptId={readerScriptId}
+        onClose={() => setReaderScriptId(null)}
+      />
+
+      <ManualSceneModal
+        open={manualSceneOpen}
+        projectId={projectId}
+        sceneToEdit={editingScene}
+        initialBody={editingSceneBody}
+        onClose={() => {
+          setManualSceneOpen(false)
+          setEditingScene(null)
+          setEditingSceneBody(null)
+        }}
+        onSaved={() => void invalidateScreenplay()}
+      />
+    </div>
+  )
+}

@@ -13,6 +13,7 @@ export interface WardrobeContinuityImage {
 export interface WardrobeContinuityLog {
   id: string
   projectId: string
+  sceneId?: string | null
   sceneNumber: string
   characterName: string
   actorName: string | null
@@ -31,6 +32,7 @@ export interface WardrobeInventoryItem {
   actorName: string | null
   status: WardrobeInventoryStatus
   lastUsedScene: string | null
+  sceneId?: string | null
   assetCode: string | null
   createdAt: string
 }
@@ -68,6 +70,7 @@ export interface WardrobeAlert {
 export interface CreateWardrobeContinuityInput {
   projectId: string
   sceneNumber: string
+  sceneId?: string | null
   characterName: string
   actorName?: string
   notes?: string
@@ -82,12 +85,14 @@ export interface CreateWardrobeInventoryInput {
   actorName?: string
   status: WardrobeInventoryStatus
   lastUsedScene?: string
+  sceneId?: string | null
 }
 
 export interface UpdateWardrobeInventoryInput {
   projectId: string
   status: WardrobeInventoryStatus
   lastUsedScene?: string
+  sceneId?: string | null
 }
 
 export interface CreateWardrobeLaundryInput {

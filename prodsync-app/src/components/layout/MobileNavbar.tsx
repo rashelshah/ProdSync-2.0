@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/features/auth/auth.store'
+import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { useProjectWorkflow } from '@/features/workflow/projectWorkflow'
 import { useProjectAlerts } from '@/features/alerts/useProjectAlerts'
 import { cn } from '@/utils'
@@ -10,13 +11,23 @@ export function MobileNavbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const location = useLocation()
   const navigate = useNavigate()
   const { alerts } = useProjectAlerts()
+  const { activeProjectId } = useResolvedProjectContext()
   const { visibleNavItems } = useProjectWorkflow()
   const criticalAlerts = alerts.filter(a => a.severity === 'critical' && !a.acknowledged)
 
   const rawNavItems = user ? visibleNavItems : []
-  
-  const hasMore = rawNavItems.length > 4
-  const visibleItems = hasMore ? rawNavItems.slice(0, 4) : rawNavItems
+  const resolvedNavItems = useMemo(
+    () =>
+      rawNavItems.map(item =>
+        item.routeId === 'screenplay' && activeProjectId
+          ? { ...item, path: `/projects/${activeProjectId}/screenplay` }
+          : item,
+      ),
+    [activeProjectId, rawNavItems],
+  )
+
+  const hasMore = resolvedNavItems.length > 4
+  const visibleItems = hasMore ? resolvedNavItems.slice(0, 4) : resolvedNavItems
 
   if (hasMore) {
     visibleItems.push({

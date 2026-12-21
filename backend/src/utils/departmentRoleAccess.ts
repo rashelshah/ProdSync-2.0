@@ -146,3 +146,38 @@ export function canManageWardrobeInventory(req: Request) {
 export function canManageWardrobeAccessories(req: Request) {
   return canAccessWardrobeModule(req)
 }
+
+export function canAccessScreenplayModule(req: Request) {
+  return hasModule(req, 'screenplay')
+}
+
+export function canManageScripts(req: Request) {
+  return Boolean(
+    req.projectAccess?.isOwner
+      || membershipRole(req) === 'EP'
+      || projectRole(req) === 'EXECUTIVE_PRODUCER'
+      || projectRole(req) === 'DIRECTOR'
+      || projectRole(req) === 'WRITER',
+  )
+}
+
+export function canUpdateWorkingScene(req: Request) {
+  return Boolean(
+    req.projectAccess?.isOwner
+      || membershipRole(req) === 'EP'
+      || projectRole(req) === 'EXECUTIVE_PRODUCER'
+      || projectRole(req) === 'DIRECTOR'
+      || projectRole(req) === 'FIRST_AD',
+  )
+}
+
+export function canManageDirectorNotes(req: Request) {
+  return Boolean(
+    req.projectAccess?.isOwner
+      || membershipRole(req) === 'EP'
+      || projectRole(req) === 'EXECUTIVE_PRODUCER'
+      || projectRole(req) === 'DIRECTOR'
+      || projectRole(req) === 'FIRST_AD'
+      || projectRole(req) === 'DOP',
+  )
+}

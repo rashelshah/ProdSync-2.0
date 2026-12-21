@@ -97,6 +97,8 @@ export const createLocationSchema = z.object({
   riskLevel: z.enum(riskLevelValues).default('medium'),
   status: z.enum(statusValues).default('draft'),
   notes: optionalText(2_000),
+  sceneId: z.string().uuid().nullable().optional(),
+  sceneLabel: nullableText(160).optional(),
 }).refine(input => {
   if (!input.shootStartDate || !input.shootEndDate) return true
   return input.shootEndDate >= input.shootStartDate
@@ -117,6 +119,8 @@ export const updateLocationSchema = z.object({
   riskLevel: z.enum(riskLevelValues).optional(),
   status: z.enum(statusValues).optional(),
   notes: optionalText(2_000),
+  sceneId: z.string().uuid().nullable().optional(),
+  sceneLabel: nullableText(160).optional(),
   coverMediaId: z.preprocess(
     value => typeof value === 'string' ? value.trim() || null : value === null ? null : undefined,
     z.string().uuid().nullable().optional(),

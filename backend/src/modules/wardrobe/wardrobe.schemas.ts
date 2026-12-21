@@ -38,12 +38,14 @@ export const wardrobeProjectQuerySchema = z.object({
 export const wardrobeContinuityQuerySchema = z.object({
   projectId: uuidSchema,
   scene: z.string().trim().max(80).optional(),
+  sceneId: uuidSchema.optional(),
   character: z.string().trim().max(120).optional(),
 })
 
 export const wardrobeContinuityCreateSchema = z.object({
   projectId: uuidSchema,
   sceneNumber: z.string().trim().min(1).max(80),
+  sceneId: uuidSchema.nullable().optional(),
   characterName: z.string().trim().min(1).max(120),
   actorName: z.string().trim().max(120).optional(),
   notes: z.string().trim().max(2000).optional(),
@@ -76,12 +78,14 @@ export const wardrobeInventoryCreateSchema = z.object({
   actorName: z.string().trim().max(120).optional(),
   status: z.enum(['on_set', 'in_storage', 'in_laundry', 'missing']).default('in_storage'),
   lastUsedScene: z.string().trim().max(80).optional(),
+  sceneId: uuidSchema.nullable().optional(),
 })
 
 export const wardrobeInventoryUpdateSchema = z.object({
   projectId: uuidSchema,
   status: z.enum(['on_set', 'in_storage', 'in_laundry', 'missing']),
   lastUsedScene: z.string().trim().max(80).optional(),
+  sceneId: uuidSchema.nullable().optional(),
 })
 
 export const wardrobeAccessoryCreateSchema = z.object({

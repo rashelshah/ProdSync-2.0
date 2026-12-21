@@ -113,14 +113,14 @@ export function AppLayout({ children }: { children?: ReactNode }) {
             </div>
           )}
           {/* Switching project remounts the page, so forms, filters and open records never carry over to the other project.
-              The /projects pages are left alone: they are not tied to the active project. */}
+              The /projects hub pages are left alone: they are not tied to the active project. */}
           <motion.div
-            key={`${location.pathname}:${location.pathname.startsWith('/projects') ? 'projects' : activeProjectId}`}
+            key={`${location.pathname}:${(location.pathname === '/projects' || location.pathname.startsWith('/projects/new/')) ? 'projects' : activeProjectId}`}
             variants={pageSettleVariants}
             initial="hidden"
             animate="visible"
           >
-            {children ?? <Outlet key={location.pathname.startsWith('/projects') ? 'projects' : activeProjectId} />}
+            {children ?? <Outlet key={(location.pathname === '/projects' || location.pathname.startsWith('/projects/new/')) ? 'projects' : activeProjectId} />}
           </motion.div>
         </main>
       </div>

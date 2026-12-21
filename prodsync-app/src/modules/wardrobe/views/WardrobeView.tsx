@@ -12,6 +12,7 @@ import {
 } from '@/components/shared/DepartmentCanvas'
 import { ModuleTabs } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { ScreenplayFilterBanner } from '@/components/shared/ScreenplayFilterBanner'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import {
@@ -66,6 +67,7 @@ const todayDate = new Date().toISOString().slice(0, 10)
 
 const emptyContinuityForm: ContinuityFormState = {
   sceneNumber: '',
+  sceneId: null,
   characterName: '',
   actorName: '',
   notes: '',
@@ -79,6 +81,7 @@ const emptyInventoryForm: InventoryFormState = {
   actorName: '',
   status: 'in_storage',
   lastUsedScene: '',
+  sceneId: null,
 }
 
 const emptyLaundryForm: LaundryFormState = {
@@ -123,6 +126,8 @@ export function WardrobeView() {
   const canManage = canManageWardrobeOperations(user)
   const canDeleteLogs = canDeleteWardrobeContinuity(user)
 
+  const urlSceneId = searchParams.get('scene')
+  const fromScreenplay = searchParams.get('from') === 'screenplay'
   const [feedback, setFeedback] = useState<ActionFeedbackState | null>(null)
   const [sceneFilter, setSceneFilter] = useState('')
   const [characterFilter, setCharacterFilter] = useState('')
@@ -162,8 +167,14 @@ export function WardrobeView() {
   const { continuityLogs, inventory, laundry, accessories, alerts, isLoading, isError, refetch } =
     useWardrobeData(activeProjectId, {
       scene: sceneFilter.trim() || undefined,
+      sceneId: urlSceneId || undefined,
       character: characterFilter.trim() || undefined,
     })
+
+  const filteredInventory = useMemo(
+    () => (urlSceneId ? inventory.filter(item => item.sceneId === urlSceneId) : inventory),
+    [inventory, urlSceneId],
+  )
 
   const departmentBudget = useDepartmentBudget(activeProjectId, 'wardrobe')
   const currency = activeProject?.currency ?? 'INR'
@@ -176,6 +187,7 @@ export function WardrobeView() {
       queryClient.invalidateQueries({ queryKey: ['wardrobe-accessories'] }),
       queryClient.invalidateQueries({ queryKey: ['wardrobe-alerts'] }),
       queryClient.invalidateQueries({ queryKey: ['reports-departments', activeProjectId] }),
+      queryClient.invalidateQueries({ queryKey: ['screenplay-scenes', activeProjectId] }),
     ])
   }
 
@@ -465,6 +477,7 @@ export function WardrobeView() {
       await continuityMutation.mutateAsync({
         projectId: activeProjectId,
         sceneNumber: continuityForm.sceneNumber.trim(),
+        sceneId: continuityForm.sceneId ?? null,
         characterName: continuityForm.characterName.trim(),
         actorName: continuityForm.actorName.trim() || undefined,
         notes: continuityForm.notes.trim() || undefined,
@@ -491,6 +504,7 @@ export function WardrobeView() {
         actorName: inventoryForm.actorName.trim() || undefined,
         status: inventoryForm.status,
         lastUsedScene: inventoryForm.lastUsedScene.trim() || undefined,
+        sceneId: inventoryForm.sceneId ?? null,
       })
     } catch {
       // handled in onError
@@ -724,6 +738,7 @@ export function WardrobeView() {
 
       <UploadContinuityModal
         open={continuityModalOpen}
+        projectId={activeProjectId}
         form={continuityForm}
         onChange={setContinuityForm}
         onSubmit={() => void submitContinuity()}
@@ -743,6 +758,7 @@ export function WardrobeView() {
 
       <AddCostumeModal
         open={inventoryModalOpen}
+        projectId={activeProjectId}
         form={inventoryForm}
         onChange={setInventoryForm}
         onSubmit={() => void submitInventory()}
@@ -762,6 +778,7 @@ export function WardrobeView() {
 
       <EditCostumeModal
         target={inventoryEditTarget}
+        projectId={activeProjectId}
         onChange={setInventoryEditTarget}
         onSubmit={() => {
           if (!inventoryEditTarget) return
@@ -771,6 +788,7 @@ export function WardrobeView() {
               projectId: activeProjectId,
               status: inventoryEditTarget.status,
               lastUsedScene: inventoryEditTarget.lastUsedScene ?? undefined,
+              sceneId: inventoryEditTarget.sceneId ?? null,
             },
           })
         }}
@@ -910,6 +928,20 @@ export function WardrobeView() {
 
       <OpenKpiStrip items={kpiItems} />
 
+      <ScreenplayFilterBanner
+        projectId={activeProjectId}
+        sceneId={urlSceneId}
+        fromScreenplay={fromScreenplay}
+        matchCount={continuityLogs.length + filteredInventory.length}
+        entityLabel="wardrobe records"
+        onClearSceneFilter={() => {
+          const next = new URLSearchParams(searchParams)
+          next.delete('scene')
+          next.delete('from')
+          setSearchParams(next, { replace: true })
+        }}
+      />
+
       <OperationalAlertBanner
         count={alerts.length}
         summary={`${alerts.length} urgent wardrobe ${alerts.length === 1 ? 'alert' : 'alerts'} · ${alerts[0]?.message ?? 'Review required'}`}
@@ -947,7 +979,7 @@ export function WardrobeView() {
 
         {activeTab === 'inventory' ? (
           <WardrobeInventoryTab
-            inventory={inventory}
+            inventory={filteredInventory}
             canManage={canManage}
             onAddCostume={openInventoryModal}
             onEditItem={(item) => {

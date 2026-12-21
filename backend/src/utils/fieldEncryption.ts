@@ -24,6 +24,8 @@ export const ENCRYPTED_COLUMNS: Record<string, Record<string, 'text' | 'json'>> 
   art_expenses: { ocr_text: 'text' },
   user_profiles: { emergency_contact_name: 'text', emergency_contact_phone: 'text' },
   assistant_conversations: { contents: 'json', display: 'json', pending: 'json' },
+  script_scenes: { encrypted_body: 'text' },
+  scene_director_notes: { encrypted_note: 'text' },
   // Audit snapshots and cached responses carry copies of the rows above.
   activity_logs: { old_data: 'json', new_data: 'json' },
   food_beverage_activity_logs: { before_state: 'json', after_state: 'json' },

@@ -18,6 +18,7 @@ import {
 } from '@/components/shared/DepartmentCanvas'
 import { ModuleTabs } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { ScreenplayFilterBanner } from '@/components/shared/ScreenplayFilterBanner'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
@@ -125,6 +126,8 @@ function resolveActorsLoadError(error: unknown) {
 
 export function ActorsView() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const urlSceneId = searchParams.get('scene')
+  const fromScreenplay = searchParams.get('from') === 'screenplay'
   const rawTab = searchParams.get('tab')
   const activeTab: ActorsTabId =
     rawTab === 'call-sheets' ||
@@ -191,6 +194,8 @@ export function ActorsView() {
     callTime: '09:00',
     assignmentType: 'actor',
     assignments: [],
+    sceneId: null,
+    sceneLabel: null,
     notes: '',
   })
   const [callSheetPresetIndex, setCallSheetPresetIndex] = useState(0)
@@ -212,6 +217,8 @@ export function ActorsView() {
   const [lookForm, setLookForm] = useState<LookTestFormState>({
     actorName: '',
     characterName: '',
+    sceneId: null,
+    sceneLabel: '',
     notes: '',
     image: null,
   })
@@ -233,6 +240,21 @@ export function ActorsView() {
     actor: lookActorFilter.trim() || undefined,
     character: lookCharacterFilter.trim() || undefined,
   })
+
+  const filteredCallSheetGroups = useMemo(() => {
+    if (!urlSceneId) return callSheetGroups
+    return callSheetGroups
+      .map(group => ({
+        ...group,
+        entries: group.entries.filter(entry => entry.sceneId === urlSceneId),
+      }))
+      .filter(group => group.entries.length > 0)
+  }, [callSheetGroups, urlSceneId])
+
+  const filteredLooks = useMemo(
+    () => (urlSceneId ? looks.filter(look => look.sceneId === urlSceneId) : looks),
+    [looks, urlSceneId],
+  )
 
   const estimatedCast = Number(
     planningQ.data?.sections.find((section) => section.sectionType === 'cast_planning')?.payload
@@ -463,6 +485,8 @@ export function ActorsView() {
         callTime: '09:00',
         assignmentType: 'actor',
         assignments: [],
+        sceneId: null,
+        sceneLabel: null,
         notes: '',
       }))
       setCallSheetPresetIndex(0)
@@ -540,6 +564,8 @@ export function ActorsView() {
         projectId: activeProjectId!,
         actorName: lookForm.actorName.trim(),
         characterName: lookForm.characterName.trim() || undefined,
+        sceneId: lookForm.sceneId ?? null,
+        sceneLabel: lookForm.sceneLabel?.trim() || null,
         notes: lookForm.notes.trim() || undefined,
         image: lookForm.image!,
       }),
@@ -547,7 +573,7 @@ export function ActorsView() {
       showSuccess('Look test uploaded.')
       setModalError(null)
       setLookModalOpen(false)
-      setLookForm({ actorName: '', characterName: '', notes: '', image: null })
+      setLookForm({ actorName: '', characterName: '', sceneId: null, sceneLabel: '', notes: '', image: null })
       await refreshProject()
     },
     onError: (error) => {
@@ -844,6 +870,7 @@ export function ActorsView() {
     <div className="page-shell">
       <CreateCallSheetDrawer
         open={callSheetDrawerOpen}
+        projectId={activeProjectId}
         form={callSheetForm}
         projectLocations={projectLocations}
         crewMembers={crewMembers}
@@ -911,6 +938,7 @@ export function ActorsView() {
 
       <UploadLookTestModal
         open={lookModalOpen}
+        projectId={activeProjectId}
         form={lookForm}
         actorSuggestions={actorSuggestions}
         characterSuggestions={characterSuggestions}
@@ -986,6 +1014,20 @@ export function ActorsView() {
 
       <OpenKpiStrip items={kpiItems} />
 
+      <ScreenplayFilterBanner
+        projectId={activeProjectId}
+        sceneId={urlSceneId}
+        fromScreenplay={fromScreenplay}
+        matchCount={filteredCallSheetGroups.reduce((s, g) => s + g.entries.length, 0) + filteredLooks.length}
+        entityLabel="cast records"
+        onClearSceneFilter={() => {
+          const next = new URLSearchParams(searchParams)
+          next.delete('scene')
+          next.delete('from')
+          setSearchParams(next, { replace: true })
+        }}
+      />
+
       <OperationalAlertBanner
         count={alerts.length}
         summary={alertBannerSummary}
@@ -1012,7 +1054,7 @@ export function ActorsView() {
           <ActorsCallSheetsTab
             projectId={activeProjectId ?? undefined}
             projectName={activeProject?.name ?? 'ProdSync Project'}
-            groups={callSheetGroups}
+            groups={filteredCallSheetGroups}
             projectStartDate={activeProject?.startDate}
             projectEndDate={activeProject?.endDate}
             canManageActors={canManageActors}
@@ -1054,7 +1096,7 @@ export function ActorsView() {
 
         {activeTab === 'looks' ? (
           <ActorsLookTestsTab
-            looks={looks}
+            looks={filteredLooks}
             actorFilter={lookActorFilter}
             characterFilter={lookCharacterFilter}
             onActorFilterChange={setLookActorFilter}

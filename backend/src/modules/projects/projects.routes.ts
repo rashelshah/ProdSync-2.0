@@ -2,6 +2,7 @@ import { Router, type Request } from 'express'
 import crypto from 'crypto'
 import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
+import { invalidateProjectScenesCache } from '../screenplay/screenplay.service'
 import { authMiddleware } from '../../middleware/auth.middleware'
 import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
 import { inviteRateLimiter } from '../../middleware/rateLimit.middleware'
@@ -30,6 +31,8 @@ const frontendProjectRoleSchema = z.enum([
   'Line Producer',
   'Production Manager',
   'Production Coordinator',
+  'Director',
+  'Writer',
   '1st AD',
   'DOP',
   '1st AC',
@@ -157,6 +160,8 @@ const frontendRoleToDbRole = {
   'Line Producer': 'line_producer',
   'Production Manager': 'production_manager',
   'Production Coordinator': 'production_coordinator',
+  Director: 'director',
+  Writer: 'writer',
   '1st AD': 'first_ad',
   DOP: 'dop',
   '1st AC': 'first_ac',
@@ -180,6 +185,8 @@ const frontendRoleToAccessRole = {
   'Line Producer': 'LINE_PRODUCER',
   'Production Manager': 'SUPERVISOR',
   'Production Coordinator': 'SUPERVISOR',
+  Director: 'HOD',
+  Writer: 'SUPERVISOR',
   '1st AD': 'SUPERVISOR',
   DOP: 'HOD',
   '1st AC': 'SUPERVISOR',
@@ -203,6 +210,8 @@ const frontendRoleToDepartment = {
   'Line Producer': 'production',
   'Production Manager': 'production',
   'Production Coordinator': 'production',
+  Director: 'production',
+  Writer: 'production',
   '1st AD': 'production',
   DOP: 'camera',
   '1st AC': 'camera',
@@ -1612,6 +1621,7 @@ projectsRouter.put(
       projectEventPayload = { type: 'project_phase_auto_advanced', projectPhase: 'pre_production' }
     }
 
+    await invalidateProjectScenesCache(projectId)
     emitProjectEvent('project_updated', { projectId, data: projectEventPayload })
     res.json({ planning: { ...planning, project } })
   }),

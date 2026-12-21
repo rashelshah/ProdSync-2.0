@@ -3,6 +3,7 @@ import { ActorAutocomplete, type AutocompleteSuggestion } from '@/components/sha
 import { AppDrawer, AppModal, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
+import { SceneSelect } from '@/components/shared/SceneSelect'
 import {
   FORM_BTN_PRIMARY,
   FORM_BTN_SECONDARY,
@@ -26,6 +27,8 @@ import { formatCurrency } from '@/utils'
 export interface LookTestFormState {
   actorName: string
   characterName: string
+  sceneId?: string | null
+  sceneLabel?: string
   notes: string
   image: File | null
 }
@@ -50,6 +53,7 @@ function describeAssignment(assignment: ActorCallSheetAssignment) {
 
 export function CreateCallSheetDrawer({
   open,
+  projectId,
   form,
   projectLocations,
   crewMembers,
@@ -76,6 +80,7 @@ export function CreateCallSheetDrawer({
   onSubmit,
 }: {
   open: boolean
+  projectId: string | null
   form: CreateActorCallSheetInput
   projectLocations: ActorProjectLocation[]
   crewMembers: ActorCrewMemberOption[]
@@ -374,6 +379,23 @@ export function CreateCallSheetDrawer({
           ) : null}
         </div>
 
+        <FormField label="Linked Scene" hint="Optional screenplay link">
+          <SceneSelect
+            projectId={projectId}
+            value={form.sceneId ?? null}
+            sceneLabel={form.sceneLabel ?? ''}
+            disabled={isSubmitting}
+            placeholder="Select or type a scene..."
+            onChange={(selection) =>
+              onFormChange((prev) => ({
+                ...prev,
+                sceneId: selection.sceneId,
+                sceneLabel: selection.sceneLabel || selection.sceneNumber || null,
+              }))
+            }
+          />
+        </FormField>
+
         <FormField label="Notes" hint="Optional call notes">
           <textarea
             value={form.notes ?? ''}
@@ -657,6 +679,7 @@ export function AddActorPaymentModal({
 
 export function UploadLookTestModal({
   open,
+  projectId,
   form,
   actorSuggestions,
   characterSuggestions,
@@ -669,6 +692,7 @@ export function UploadLookTestModal({
   onSubmit,
 }: {
   open: boolean
+  projectId: string | null
   form: LookTestFormState
   actorSuggestions: AutocompleteSuggestion[]
   characterSuggestions: AutocompleteSuggestion[]
@@ -754,6 +778,23 @@ export function UploadLookTestModal({
               onClearFieldError('image')
               onChange((prev) => ({ ...prev, image: file }))
             }}
+          />
+        </FormField>
+
+        <FormField label="Linked Scene" hint="Optional screenplay link">
+          <SceneSelect
+            projectId={projectId}
+            value={form.sceneId ?? null}
+            sceneLabel={form.sceneLabel ?? ''}
+            disabled={isSubmitting}
+            placeholder="Select or type a scene..."
+            onChange={(selection) =>
+              onChange((prev) => ({
+                ...prev,
+                sceneId: selection.sceneId,
+                sceneLabel: selection.sceneLabel || selection.sceneNumber,
+              }))
+            }
           />
         </FormField>
 

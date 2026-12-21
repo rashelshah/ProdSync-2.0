@@ -17,6 +17,8 @@ import {
 } from '@/components/shared/DepartmentCanvas'
 import { ModuleTabs } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { SceneSelect } from '@/components/shared/SceneSelect'
+import { ScreenplayFilterBanner } from '@/components/shared/ScreenplayFilterBanner'
 import { Surface } from '@/components/shared/Surface'
 import { EmptyState, ErrorState, PageLoader } from '@/components/system/SystemStates'
 import { useProjectUser } from '@/features/projects/useProjectUser'
@@ -53,12 +55,16 @@ const emptyWishlistForm = {
   vendorName: '',
   quantity: '1',
   estimatedRate: '',
+  sceneId: null as string | null,
+  sceneLabel: '',
 }
 
 const emptyRequestForm = {
   itemName: '',
   quantity: '1',
   notes: '',
+  sceneId: null as string | null,
+  sceneLabel: '',
 }
 
 const emptyScanForm = {
@@ -238,20 +244,24 @@ function ModalTextarea({
 
 function WishlistItemModal({
   open,
+  projectId,
   mode,
   form,
   isSubmitting,
   onClose,
   onSubmit,
   onChange,
+  onSceneChange,
 }: {
   open: boolean
+  projectId: string | null
   mode: 'create' | 'edit'
   form: typeof emptyWishlistForm
   isSubmitting: boolean
   onClose: () => void
   onSubmit: () => void
   onChange: (field: keyof typeof emptyWishlistForm, value: string) => void
+  onSceneChange: (selection: { sceneId: string | null; sceneLabel: string }) => void
 }) {
   return (
     <ModalShell
@@ -316,6 +326,22 @@ function WishlistItemModal({
             inputMode="decimal"
           />
         </ModalField>
+
+        <ModalField label="Linked Scene" className="sm:col-span-2">
+          <SceneSelect
+            projectId={projectId}
+            value={form.sceneId}
+            sceneLabel={form.sceneLabel}
+            disabled={isSubmitting}
+            placeholder="Select or type a scene..."
+            onChange={(selection) =>
+              onSceneChange({
+                sceneId: selection.sceneId,
+                sceneLabel: selection.sceneLabel || selection.sceneNumber,
+              })
+            }
+          />
+        </ModalField>
       </div>
     </ModalShell>
   )
@@ -323,18 +349,22 @@ function WishlistItemModal({
 
 function RequestGearModal({
   open,
+  projectId,
   form,
   isSubmitting,
   onClose,
   onSubmit,
   onChange,
+  onSceneChange,
 }: {
   open: boolean
+  projectId: string | null
   form: typeof emptyRequestForm
   isSubmitting: boolean
   onClose: () => void
   onSubmit: () => void
   onChange: (field: keyof typeof emptyRequestForm, value: string) => void
+  onSceneChange: (selection: { sceneId: string | null; sceneLabel: string }) => void
 }) {
   return (
     <ModalShell
@@ -368,6 +398,22 @@ function RequestGearModal({
             />
           </ModalField>
         </div>
+
+        <ModalField label="Linked Scene">
+          <SceneSelect
+            projectId={projectId}
+            value={form.sceneId}
+            sceneLabel={form.sceneLabel}
+            disabled={isSubmitting}
+            placeholder="Select or type a scene..."
+            onChange={(selection) =>
+              onSceneChange({
+                sceneId: selection.sceneId,
+                sceneLabel: selection.sceneLabel || selection.sceneNumber,
+              })
+            }
+          />
+        </ModalField>
 
         <ModalField label="Notes">
           <ModalTextarea
@@ -607,6 +653,8 @@ function RequestApprovalModal({
 
 export function CameraView() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const urlSceneId = searchParams.get('scene')
+  const fromScreenplay = searchParams.get('from') === 'screenplay'
   const rawTab = searchParams.get('tab')
   const activeTab: CameraTabId =
     rawTab === 'wishlist' ||
@@ -764,6 +812,7 @@ export function CameraView() {
       queryClient.invalidateQueries({ queryKey: ['camera-damage', activeProjectId] }),
       queryClient.invalidateQueries({ queryKey: ['camera-alerts', activeProjectId] }),
       queryClient.invalidateQueries({ queryKey: ['reports-departments', activeProjectId] }),
+      queryClient.invalidateQueries({ queryKey: ['screenplay-scenes', activeProjectId] }),
     ])
   }
 
@@ -819,6 +868,8 @@ export function CameraView() {
       vendorName: item.vendorName ?? '',
       quantity: String(item.quantity),
       estimatedRate: item.estimatedRate != null ? String(item.estimatedRate) : '',
+      sceneId: item.sceneId ?? null,
+      sceneLabel: item.sceneLabel ?? '',
     })
     setWishlistModalOpen(true)
   }
@@ -862,6 +913,8 @@ export function CameraView() {
                 vendorName: wishlistForm.vendorName.trim() || undefined,
                 estimatedRate,
                 quantity,
+                sceneId: wishlistForm.sceneId ?? null,
+                sceneLabel: wishlistForm.sceneLabel.trim() || null,
               },
             })
         : () =>
@@ -872,6 +925,8 @@ export function CameraView() {
               vendorName: wishlistForm.vendorName.trim() || undefined,
               estimatedRate,
               quantity,
+              sceneId: wishlistForm.sceneId ?? null,
+              sceneLabel: wishlistForm.sceneLabel.trim() || null,
             })
 
       const created = await runCameraAction(
@@ -972,6 +1027,8 @@ export function CameraView() {
             itemName,
             quantity,
             notes: requestForm.notes.trim() || undefined,
+            sceneId: requestForm.sceneId ?? null,
+            sceneLabel: requestForm.sceneLabel.trim() || null,
           }),
         'On-set request created.',
       )
@@ -1185,20 +1242,28 @@ export function CameraView() {
 
       <WishlistItemModal
         open={wishlistModalOpen}
+        projectId={activeProjectId}
         mode={wishlistModalMode}
         form={wishlistForm}
         isSubmitting={createWishlistMutation.isPending || updateWishlistMutation.isPending}
         onClose={resetWishlistModal}
         onSubmit={handleCreateWishlistFromModal}
         onChange={updateWishlistForm}
+        onSceneChange={sel =>
+          setWishlistForm(current => ({ ...current, sceneId: sel.sceneId, sceneLabel: sel.sceneLabel }))
+        }
       />
       <RequestGearModal
         open={requestModalOpen}
+        projectId={activeProjectId}
         form={requestForm}
         isSubmitting={createRequestMutation.isPending}
         onClose={resetRequestModal}
         onSubmit={handleCreateRequest}
         onChange={updateRequestForm}
+        onSceneChange={sel =>
+          setRequestForm(current => ({ ...current, sceneId: sel.sceneId, sceneLabel: sel.sceneLabel }))
+        }
       />
       <ScanAssetModal
         open={scanModalOpen}
@@ -1282,6 +1347,23 @@ export function CameraView() {
 
         <OpenKpiStrip items={kpiItems} />
 
+        <ScreenplayFilterBanner
+          projectId={activeProjectId}
+          sceneId={urlSceneId}
+          fromScreenplay={fromScreenplay}
+          matchCount={
+            (urlSceneId ? wishlist.filter(i => i.sceneId === urlSceneId).length : wishlist.length)
+            + (urlSceneId ? requests.filter(r => r.sceneId === urlSceneId).length : requests.length)
+          }
+          entityLabel="camera items"
+          onClearSceneFilter={() => {
+            const next = new URLSearchParams(searchParams)
+            next.delete('scene')
+            next.delete('from')
+            setSearchParams(next, { replace: true })
+          }}
+        />
+
         <OperationalAlertBanner
           count={alerts.length}
           summary={alertBannerSummary}
@@ -1304,7 +1386,7 @@ export function CameraView() {
         >
           {activeTab === 'wishlist' ? (
             <CameraWishlistTab
-              wishlist={wishlist}
+              wishlist={urlSceneId ? wishlist.filter(i => i.sceneId === urlSceneId) : wishlist}
               currency={currency}
               canManageWishlist={canManageWishlist}
               onAddItem={openWishlistModal}
@@ -1315,7 +1397,7 @@ export function CameraView() {
 
           {activeTab === 'requests' ? (
             <CameraRequestsTab
-              requests={requests}
+              requests={urlSceneId ? requests.filter(r => r.sceneId === urlSceneId) : requests}
               canCreateCameraRequests={canCreateCameraRequests}
               canApproveRequest={canApproveRequest}
               nextApprovalStatus={nextApprovalStatus}

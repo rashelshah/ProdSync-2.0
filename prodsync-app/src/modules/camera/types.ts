@@ -11,6 +11,8 @@ export interface CameraWishlistItem {
   vendorName: string | null
   estimatedRate: number | null
   quantity: number
+  sceneId?: string | null
+  sceneLabel?: string | null
   createdById: string | null
   createdByName: string | null
   createdAt: string
@@ -27,6 +29,8 @@ export interface CameraRequest {
   department: string
   status: CameraRequestStatus
   notes: string | null
+  sceneId?: string | null
+  sceneLabel?: string | null
   createdAt: string
   updatedAt: string | null
 }
@@ -71,6 +75,8 @@ export interface CreateCameraWishlistInput {
   vendorName?: string
   estimatedRate?: number
   quantity: number
+  sceneId?: string | null
+  sceneLabel?: string | null
 }
 
 export interface UpdateCameraWishlistInput extends Partial<Omit<CreateCameraWishlistInput, 'projectId'>> {
@@ -82,6 +88,8 @@ export interface CreateCameraRequestInput {
   itemName: string
   quantity: number
   notes?: string
+  sceneId?: string | null
+  sceneLabel?: string | null
 }
 
 export interface UpdateCameraRequestInput {

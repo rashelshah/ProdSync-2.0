@@ -111,6 +111,8 @@ export const actorsService = {
     formData.append('projectId', input.projectId)
     formData.append('actorName', input.actorName)
     if (input.characterName) formData.append('characterName', input.characterName)
+    if (input.sceneId) formData.append('sceneId', input.sceneId)
+    if (input.sceneLabel) formData.append('sceneLabel', input.sceneLabel)
     if (input.notes) formData.append('notes', input.notes)
     formData.append('image', input.image)
 

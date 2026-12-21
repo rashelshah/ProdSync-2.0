@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
+import { invalidateProjectScenesCache } from '../screenplay/screenplay.service'
 import { getProjectCurrencyCode } from '../../services/projectFinance.service'
 import { recordBudgetHistory } from '../../services/budgetHistory.service'
 import { HttpError } from '../../utils/httpError'
@@ -600,6 +601,8 @@ function toArtExpenseRecord(
     createdById,
     createdByName: createdById ? userNames.get(createdById) ?? 'ProdSync User' : null,
     createdAt: String(row.created_at),
+    sceneId: asString(row.scene_id) ?? asString(metadata.sceneId),
+    sceneLabel: asString(row.scene_label) ?? asString(metadata.sceneLabel),
     hasReceipt: Boolean(receiptPath),
     mismatchFlag,
     approvalId: asString(row.approval_id) ?? asString(metadata.approvalId),
@@ -651,6 +654,8 @@ function toArtSetRecord(row: DbRow): ArtSetRecord {
     actualCost,
     status: (asString(row.status) ?? 'planned') as ArtSetStatus,
     progressPercentage: Number(row.progress_percentage ?? 0),
+    sceneId: asString(row.scene_id),
+    sceneLabel: asString(row.scene_label),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at ?? row.created_at),
     isOverBudget: actualCost > estimatedCost && estimatedCost > 0,
@@ -670,6 +675,8 @@ function toArtSetRecordFromSnapshot(row: DbRow): ArtSetRecord {
     actualCost,
     status: (asString(item.status) ?? 'planned') as ArtSetStatus,
     progressPercentage: Number(item.progressPercentage ?? 0),
+    sceneId: asString(item.sceneId),
+    sceneLabel: asString(item.sceneLabel),
     createdAt: String(row.created_at),
     updatedAt: asString(item.updatedAt) ?? String(row.created_at),
     isOverBudget: actualCost > estimatedCost && estimatedCost > 0,
@@ -677,13 +684,23 @@ function toArtSetRecordFromSnapshot(row: DbRow): ArtSetRecord {
 }
 
 async function findArtExpense(projectId: string, expenseId: string) {
-  const { data, error } = await adminClient
+  let { data, error } = await adminClient
     .from('expenses')
-    .select('id, project_id, department, category, title, amount, requested_by, status, approval_id, metadata, created_at')
+    .select('id, project_id, department, category, title, amount, requested_by, status, approval_id, scene_id, scene_label, metadata, created_at')
     .eq('id', expenseId)
     .eq('project_id', projectId)
     .eq('department', 'art')
     .maybeSingle()
+
+  if (error && String((error as { message?: string }).message ?? '').toLowerCase().includes('scene_')) {
+    ;({ data, error } = await adminClient
+      .from('expenses')
+      .select('id, project_id, department, category, title, amount, requested_by, status, approval_id, metadata, created_at')
+      .eq('id', expenseId)
+      .eq('project_id', projectId)
+      .eq('department', 'art')
+      .maybeSingle())
+  }
 
   if (error) {
     throw error
@@ -934,12 +951,21 @@ async function sumCompletedSetCosts(projectId: string) {
 }
 
 export async function listArtExpenses(projectId: string): Promise<ArtExpenseRecord[]> {
-  const { data, error } = await adminClient
+  let { data, error } = await adminClient
     .from('expenses')
-    .select('id, project_id, category, title, amount, requested_by, status, approval_id, metadata, created_at')
+    .select('id, project_id, category, title, amount, requested_by, status, approval_id, scene_id, scene_label, metadata, created_at')
     .eq('project_id', projectId)
     .eq('department', 'art')
     .order('created_at', { ascending: false })
+
+  if (error && String((error as { message?: string }).message ?? '').toLowerCase().includes('scene_')) {
+    ;({ data, error } = await adminClient
+      .from('expenses')
+      .select('id, project_id, category, title, amount, requested_by, status, approval_id, metadata, created_at')
+      .eq('project_id', projectId)
+      .eq('department', 'art')
+      .order('created_at', { ascending: false }))
+  }
 
   if (error) {
     throw error
@@ -994,48 +1020,66 @@ export async function createArtExpense(
   receiptFile?: Express.Multer.File,
 ): Promise<ArtExpenseRecord> {
   const currencyCode = await getProjectCurrencyCode(input.projectId)
-  const { data: insertedExpense, error } = await adminClient
+  const insertPayload: DbRow = {
+    project_id: input.projectId,
+    department: 'art',
+    category: input.category,
+    title: input.description,
+    description: input.description,
+    vendor_name: input.description,
+    incurred_on: todayIsoDate(),
+    amount: input.manualAmount,
+    currency_code: currencyCode,
+    requested_by: createdBy,
+    status: 'submitted',
+    receipt_required: true,
+    scene_id: input.sceneId ?? null,
+    scene_label: input.sceneLabel ?? null,
+    metadata: {
+      artModuleType: 'expense',
+      quantity: input.quantity,
+      manualAmount: input.manualAmount,
+      extractedAmount: 0,
+      extractedQuantity: null,
+      amountMismatch: false,
+      quantityMismatch: false,
+      mismatchLabel: null,
+      anomaly: false,
+      validationStatus: buildValidationStatus(Boolean(receiptFile), false),
+      ocrText: null,
+      receiptPath: null,
+      approvalId: null,
+      approvalStatus: 'pending_art_director',
+      approvalPendingWith: 'art_director',
+      approvalReviewedBy: null,
+      approvalReviewedAt: null,
+      approvalNote: null,
+      sceneId: input.sceneId ?? null,
+      sceneLabel: input.sceneLabel ?? null,
+    },
+  }
+
+  let { data: insertedExpense, error } = await adminClient
     .from('expenses')
-    .insert({
-      project_id: input.projectId,
-      department: 'art',
-      category: input.category,
-      title: input.description,
-      description: input.description,
-      vendor_name: input.description,
-      incurred_on: todayIsoDate(),
-      amount: input.manualAmount,
-      currency_code: currencyCode,
-      requested_by: createdBy,
-      status: 'submitted',
-      receipt_required: true,
-      metadata: {
-        artModuleType: 'expense',
-        quantity: input.quantity,
-        manualAmount: input.manualAmount,
-        extractedAmount: 0,
-        extractedQuantity: null,
-        amountMismatch: false,
-        quantityMismatch: false,
-        mismatchLabel: null,
-        anomaly: false,
-        validationStatus: buildValidationStatus(Boolean(receiptFile), false),
-        ocrText: null,
-        receiptPath: null,
-        approvalId: null,
-        approvalStatus: 'pending_art_director',
-        approvalPendingWith: 'art_director',
-        approvalReviewedBy: null,
-        approvalReviewedAt: null,
-        approvalNote: null,
-      },
-    })
-    .select('id, project_id, category, title, amount, requested_by, status, approval_id, metadata, created_at')
+    .insert(insertPayload)
+    .select('id, project_id, category, title, amount, requested_by, status, approval_id, scene_id, scene_label, metadata, created_at')
     .single()
+
+  if (error && String((error as { message?: string }).message ?? '').toLowerCase().includes('scene_')) {
+    delete insertPayload.scene_id
+    delete insertPayload.scene_label
+    ;({ data: insertedExpense, error } = await adminClient
+      .from('expenses')
+      .insert(insertPayload)
+      .select('id, project_id, category, title, amount, requested_by, status, approval_id, metadata, created_at')
+      .single())
+  }
 
   if (error) {
     throw error
   }
+
+  await invalidateProjectScenesCache(input.projectId)
 
   const expense = insertedExpense as DbRow
   let receiptRow: DbRow | undefined
@@ -1356,6 +1400,7 @@ export async function deleteArtExpense(projectId: string, expenseId: string): Pr
   await deleteArtExpenseMirror(projectId, expenseId)
 
   const removedAmount = Number(expense.amount ?? 0)
+  await invalidateProjectScenesCache(projectId)
   await recordBudgetHistory({
     projectId,
     eventType: 'expense_removed',
@@ -1491,24 +1536,39 @@ export async function listArtSets(projectId: string): Promise<ArtSetRecord[]> {
 }
 
 export async function createArtSet(input: ArtSetCreateInput): Promise<ArtSetRecord> {
-  const { data, error } = await adminClient
+  const setInsert: DbRow = {
+    project_id: input.projectId,
+    set_name: input.setName,
+    estimated_cost: input.estimatedCost,
+    actual_cost: input.actualCost,
+    status: input.status,
+    progress_percentage: input.progressPercentage,
+    scene_id: input.sceneId ?? null,
+    scene_label: input.sceneLabel ?? null,
+  }
+
+  let { data, error } = await adminClient
     .from('set_construction')
-    .insert({
-      project_id: input.projectId,
-      set_name: input.setName,
-      estimated_cost: input.estimatedCost,
-      actual_cost: input.actualCost,
-      status: input.status,
-      progress_percentage: input.progressPercentage,
-    })
+    .insert(setInsert)
     .select('*')
     .single()
+
+  if (error && !isMissingTableError(error) && String((error as { message?: string }).message ?? '').toLowerCase().includes('scene_')) {
+    delete setInsert.scene_id
+    delete setInsert.scene_label
+    ;({ data, error } = await adminClient
+      .from('set_construction')
+      .insert(setInsert)
+      .select('*')
+      .single())
+  }
 
   if (error && !isMissingTableError(error)) {
     throw error
   }
 
   if (!error) {
+    await invalidateProjectScenesCache(input.projectId)
     return toArtSetRecord(data as DbRow)
   }
 
@@ -1526,6 +1586,8 @@ export async function createArtSet(input: ArtSetCreateInput): Promise<ArtSetReco
         actualCost: input.actualCost,
         status: input.status,
         progressPercentage: input.progressPercentage,
+        sceneId: input.sceneId ?? null,
+        sceneLabel: input.sceneLabel ?? null,
         updatedAt,
       },
     })
@@ -1536,6 +1598,7 @@ export async function createArtSet(input: ArtSetCreateInput): Promise<ArtSetReco
     throw snapshotInsert.error
   }
 
+  await invalidateProjectScenesCache(input.projectId)
   return toArtSetRecordFromSnapshot(snapshotInsert.data as DbRow)
 }
 
@@ -1557,24 +1620,41 @@ export async function updateArtSet(id: string, input: ArtSetUpdateInput): Promis
       throw new HttpError(404, 'Set construction entry not found.')
     }
 
-    const { data, error } = await adminClient
-    .from('set_construction')
-    .update({
+    const updateFields: DbRow = {
       estimated_cost: input.estimatedCost ?? Number(existing.estimated_cost ?? 0),
       actual_cost: input.actualCost ?? Number(existing.actual_cost ?? 0),
       status: input.status ?? asString(existing.status) ?? 'planned',
       progress_percentage: input.progressPercentage ?? Number(existing.progress_percentage ?? 0),
       updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
-    .eq('project_id', input.projectId)
-    .select('*')
-    .single()
+    }
+    if (input.sceneId !== undefined) updateFields.scene_id = input.sceneId ?? null
+    if (input.sceneLabel !== undefined) updateFields.scene_label = input.sceneLabel ?? null
+
+    let { data, error } = await adminClient
+      .from('set_construction')
+      .update(updateFields)
+      .eq('id', id)
+      .eq('project_id', input.projectId)
+      .select('*')
+      .single()
+
+    if (error && String((error as { message?: string }).message ?? '').toLowerCase().includes('scene_')) {
+      delete updateFields.scene_id
+      delete updateFields.scene_label
+      ;({ data, error } = await adminClient
+        .from('set_construction')
+        .update(updateFields)
+        .eq('id', id)
+        .eq('project_id', input.projectId)
+        .select('*')
+        .single())
+    }
 
     if (error) {
       throw error
     }
 
+    await invalidateProjectScenesCache(input.projectId)
     return toArtSetRecord(data as DbRow)
   }
 
@@ -1588,6 +1668,8 @@ export async function updateArtSet(id: string, input: ArtSetUpdateInput): Promis
     actualCost: input.actualCost ?? Number(current.actualCost ?? 0),
     status: input.status ?? asString(current.status) ?? 'planned',
     progressPercentage: input.progressPercentage ?? Number(current.progressPercentage ?? 0),
+    sceneId: input.sceneId !== undefined ? input.sceneId ?? null : asString(current.sceneId),
+    sceneLabel: input.sceneLabel !== undefined ? input.sceneLabel ?? null : asString(current.sceneLabel),
     updatedAt: new Date().toISOString(),
   }
 
@@ -1606,6 +1688,7 @@ export async function updateArtSet(id: string, input: ArtSetUpdateInput): Promis
     throw updatedSnapshot.error
   }
 
+  await invalidateProjectScenesCache(input.projectId)
   return toArtSetRecordFromSnapshot(updatedSnapshot.data as DbRow)
 }
 

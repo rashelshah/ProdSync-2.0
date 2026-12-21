@@ -3,6 +3,7 @@ import { ActorAutocomplete, type AutocompleteSuggestion } from '@/components/sha
 import { AppModal, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
+import { SceneSelect } from '@/components/shared/SceneSelect'
 import {
   FORM_BTN_PRIMARY,
   FORM_BTN_SECONDARY,
@@ -21,6 +22,7 @@ import type {
 
 export interface ContinuityFormState {
   sceneNumber: string
+  sceneId?: string | null
   characterName: string
   actorName: string
   notes: string
@@ -34,6 +36,7 @@ export interface InventoryFormState {
   actorName: string
   status: WardrobeInventoryStatus
   lastUsedScene: string
+  sceneId?: string | null
 }
 
 export interface LaundryFormState {
@@ -62,6 +65,7 @@ function ModalErrorBanner({ message }: { message: string | null }) {
 
 export function UploadContinuityModal({
   open,
+  projectId,
   form,
   onChange,
   onSubmit,
@@ -74,6 +78,7 @@ export function UploadContinuityModal({
   onClearFieldError,
 }: {
   open: boolean
+  projectId: string | null
   form: ContinuityFormState
   onChange: (updater: (prev: ContinuityFormState) => ContinuityFormState) => void
   onSubmit: () => void
@@ -118,17 +123,21 @@ export function UploadContinuityModal({
       <div className="space-y-4">
         <ModalErrorBanner message={errorMessage} />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField label="Scene Number" required error={fieldErrors.sceneNumber}>
-            <input
-              type="text"
-              value={form.sceneNumber}
+          <FormField label="Scene" required error={fieldErrors.sceneNumber}>
+            <SceneSelect
+              projectId={projectId}
+              value={form.sceneId ?? null}
+              sceneLabel={form.sceneNumber}
               disabled={isSubmitting}
-              placeholder="e.g. 42A"
-              onChange={(e) => {
+              placeholder="Select scene or type (e.g. SC 04)..."
+              onChange={(selection) => {
                 onClearFieldError('sceneNumber')
-                onChange((prev) => ({ ...prev, sceneNumber: e.target.value }))
+                onChange((prev) => ({
+                  ...prev,
+                  sceneId: selection.sceneId,
+                  sceneNumber: selection.sceneNumber || selection.sceneLabel,
+                }))
               }}
-              className={FORM_INPUT_CLASS}
             />
           </FormField>
 
@@ -206,6 +215,7 @@ export function UploadContinuityModal({
 
 export function AddCostumeModal({
   open,
+  projectId,
   form,
   onChange,
   onSubmit,
@@ -218,6 +228,7 @@ export function AddCostumeModal({
   onClearFieldError,
 }: {
   open: boolean
+  projectId: string | null
   form: InventoryFormState
   onChange: (updater: (prev: InventoryFormState) => InventoryFormState) => void
   onSubmit: () => void
@@ -324,13 +335,19 @@ export function AddCostumeModal({
         </div>
 
         <FormField label="Last Used Scene" hint="Tracks scene readiness">
-          <input
-            type="text"
-            value={form.lastUsedScene}
+          <SceneSelect
+            projectId={projectId}
+            value={form.sceneId ?? null}
+            sceneLabel={form.lastUsedScene}
             disabled={isSubmitting}
-            placeholder="e.g. Scene 12"
-            onChange={(e) => onChange((prev) => ({ ...prev, lastUsedScene: e.target.value }))}
-            className={FORM_INPUT_CLASS}
+            placeholder="Select or enter scene..."
+            onChange={(selection) =>
+              onChange((prev) => ({
+                ...prev,
+                sceneId: selection.sceneId,
+                lastUsedScene: selection.sceneNumber || selection.sceneLabel,
+              }))
+            }
           />
         </FormField>
       </div>
@@ -340,6 +357,7 @@ export function AddCostumeModal({
 
 export function EditCostumeModal({
   target,
+  projectId,
   onChange,
   onSubmit,
   onClose,
@@ -347,6 +365,7 @@ export function EditCostumeModal({
   errorMessage,
 }: {
   target: WardrobeInventoryItem | null
+  projectId: string | null
   onChange: (next: WardrobeInventoryItem | null) => void
   onSubmit: () => void
   onClose: () => void
@@ -404,13 +423,19 @@ export function EditCostumeModal({
           </FormField>
 
           <FormField label="Last Used Scene">
-            <input
-              type="text"
-              value={target.lastUsedScene ?? ''}
+            <SceneSelect
+              projectId={projectId}
+              value={target.sceneId ?? null}
+              sceneLabel={target.lastUsedScene ?? ''}
               disabled={isSubmitting}
-              placeholder="e.g. Scene 12"
-              onChange={(e) => onChange({ ...target, lastUsedScene: e.target.value || null })}
-              className={FORM_INPUT_CLASS}
+              placeholder="Select or enter scene..."
+              onChange={(selection) =>
+                onChange({
+                  ...target,
+                  sceneId: selection.sceneId,
+                  lastUsedScene: (selection.sceneNumber || selection.sceneLabel) || null,
+                })
+              }
             />
           </FormField>
         </div>

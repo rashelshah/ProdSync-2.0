@@ -12,6 +12,8 @@ export interface CameraWishlistRecord {
   vendorName: string | null
   estimatedRate: number | null
   quantity: number
+  sceneId?: string | null
+  sceneLabel?: string | null
   createdById: string | null
   createdByName: string | null
   createdAt: string
@@ -28,6 +30,8 @@ export interface CameraRequestRecord {
   department: string
   status: CameraRequestStatus
   notes: string | null
+  sceneId?: string | null
+  sceneLabel?: string | null
   createdAt: string
   updatedAt: string | null
 }

@@ -27,6 +27,8 @@ export type ProjectRequestedRole =
   | 'Line Producer'
   | 'Production Manager'
   | 'Production Coordinator'
+  | 'Director'
+  | 'Writer'
   | '1st AD'
   | 'DOP'
   | '1st AC'

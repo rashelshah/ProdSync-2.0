@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
+import { invalidateProjectScenesCache } from '../screenplay/screenplay.service'
 import { ensurePrivateBucket, invalidateSignedFileUrls, signedFileUrls, type FileUrls } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
 import type {
@@ -346,6 +347,7 @@ function mapContinuityRow(row: DbRow, urls: FileUrls) {
   return {
     id: String(row.id ?? ''),
     projectId: String(row.project_id ?? ''),
+    sceneId: asString(row.scene_id) ?? asString(metadata.sceneId),
     sceneNumber: asString(row.scene_number) ?? '',
     characterName: asString(row.character_name) ?? '',
     actorName: asString(row.actor_name) ?? asString(metadata.actorName),
@@ -369,6 +371,7 @@ function mapInventoryRow(row: DbRow) {
     actorName: asString(row.actor_name),
     status: normalizeCostumeStatus(canonicalStatus ?? row.status),
     lastUsedScene: asString(row.last_used_scene) ?? asString(metadata.lastUsedScene),
+    sceneId: asString(row.scene_id) ?? asString(metadata.sceneId),
     assetCode: asString(row.costume_code),
     createdAt: asIsoTimestamp(row.created_at),
   }
@@ -731,15 +734,17 @@ function groupLaundryRows(rows: DbRow[], costumeTitles: Map<string, string>) {
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
 }
 
-export async function listContinuityLogs(projectId: string, filters?: Pick<WardrobeContinuityQuery, 'scene' | 'character'>) {
-  const runSelect = (columns: string) => {
+export async function listContinuityLogs(projectId: string, filters?: Pick<WardrobeContinuityQuery, 'scene' | 'sceneId' | 'character'>) {
+  const runSelect = (columns: string, includeSceneIdFilter = true) => {
     let query = adminClient
       .from('continuity_logs')
       .select(columns)
       .eq('project_id', projectId)
       .order('created_at', { ascending: false })
 
-    if (filters?.scene) {
+    if (includeSceneIdFilter && filters?.sceneId) {
+      query = query.eq('scene_id', filters.sceneId)
+    } else if (filters?.scene) {
       query = query.eq('scene_number', filters.scene)
     }
 
@@ -751,18 +756,27 @@ export async function listContinuityLogs(projectId: string, filters?: Pick<Wardr
   }
 
   let { data, error } = await runSelect(
-    'id, project_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
+    'id, project_id, scene_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
   )
+
+  if (error && isMissingColumnError(error, 'scene_id')) {
+    ;({ data, error } = await runSelect(
+      'id, project_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
+      false,
+    ))
+  }
 
   if (error && isMissingColumnError(error, 'images')) {
     ;({ data, error } = await runSelect(
       'id, project_id, scene_number, character_name, actor_name, reference_image_path, notes, metadata, logged_by, created_at',
+      false,
     ))
   }
 
   if (error && isMissingColumnError(error, 'actor_name')) {
     ;({ data, error } = await runSelect(
       'id, project_id, scene_number, character_name, reference_image_path, notes, metadata, logged_by, created_at',
+      false,
     ))
   }
 
@@ -770,7 +784,12 @@ export async function listContinuityLogs(projectId: string, filters?: Pick<Wardr
     throw error
   }
 
-  return mapContinuityRows(((data ?? []) as unknown) as DbRow[])
+  const rows = mapContinuityRows(((data ?? []) as unknown) as DbRow[])
+  const mapped = await rows
+  if (filters?.sceneId) {
+    return mapped.filter(item => item.sceneId === filters.sceneId || (!item.sceneId && filters.scene && item.sceneNumber === filters.scene))
+  }
+  return mapped
 }
 
 export async function getContinuityLogById(projectId: string, id: string) {
@@ -783,8 +802,14 @@ export async function getContinuityLogById(projectId: string, id: string) {
       .maybeSingle()
 
   let { data, error } = await runSelect(
-    'id, project_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
+    'id, project_id, scene_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
   )
+
+  if (error && isMissingColumnError(error, 'scene_id')) {
+    ;({ data, error } = await runSelect(
+      'id, project_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
+    ))
+  }
 
   if (error && isMissingColumnError(error, 'images')) {
     ;({ data, error } = await runSelect(
@@ -866,6 +891,7 @@ export async function createContinuityLogs(
   const basePayload: DbRow = {
     project_id: input.projectId,
     costume_id: input.costumeId ?? null,
+    scene_id: input.sceneId ?? null,
     scene_number: input.sceneNumber,
     character_name: input.characterName,
     actor_name: input.actorName ?? null,
@@ -873,6 +899,7 @@ export async function createContinuityLogs(
     images: uploadedEntries,
     notes: input.notes ?? null,
     metadata: {
+      sceneId: input.sceneId ?? null,
       actorName: input.actorName ?? null,
       images: uploadedEntries,
     },
@@ -884,11 +911,21 @@ export async function createContinuityLogs(
 
   let { data, error } = await insertWithColumns(
     basePayload,
-    'id, project_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
+    'id, project_id, scene_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
   )
+
+  if (error && isMissingColumnError(error, 'scene_id')) {
+    const withoutSceneId = { ...basePayload }
+    delete withoutSceneId.scene_id
+    ;({ data, error } = await insertWithColumns(
+      withoutSceneId,
+      'id, project_id, scene_number, character_name, actor_name, reference_image_path, images, notes, metadata, logged_by, created_at',
+    ))
+  }
 
   if (error && isMissingColumnError(error, 'images')) {
     const withoutImagesCol = { ...basePayload }
+    delete withoutImagesCol.scene_id
     delete withoutImagesCol.images
     ;({ data, error } = await insertWithColumns(
       withoutImagesCol,
@@ -898,6 +935,7 @@ export async function createContinuityLogs(
 
   if (error && isMissingColumnError(error, 'actor_name')) {
     const withoutActorCol = { ...basePayload }
+    delete withoutActorCol.scene_id
     delete withoutActorCol.images
     delete withoutActorCol.actor_name
     ;({ data, error } = await insertWithColumns(
@@ -911,6 +949,7 @@ export async function createContinuityLogs(
     throw error ?? new HttpError(500, 'Could not save continuity log.')
   }
 
+  await invalidateProjectScenesCache(input.projectId)
   const mapped = await mapContinuityOne((data as unknown) as DbRow)
   return [mapped]
 }
@@ -962,12 +1001,14 @@ export async function deleteContinuityLog(projectId: string, id: string) {
   if (deleted.error) {
     throw deleted.error
   }
+
+  await invalidateProjectScenesCache(projectId)
 }
 
 export async function listWardrobeInventory(projectId: string) {
   const { data, error } = await adminClient
     .from('costumes')
-    .select('id, project_id, costume_code, title, character_name, actor_name, status, last_used_scene, metadata, created_at')
+    .select('id, project_id, costume_code, title, character_name, actor_name, status, last_used_scene, scene_id, metadata, created_at')
     .eq('project_id', projectId)
     .order('created_at', { ascending: false })
 
@@ -975,7 +1016,7 @@ export async function listWardrobeInventory(projectId: string) {
     return ((data ?? []) as DbRow[]).map(mapInventoryRow)
   }
 
-  if (!isMissingColumnError(error, 'last_used_scene')) {
+  if (!isMissingColumnError(error, 'last_used_scene') && !isMissingColumnError(error, 'scene_id')) {
     throw error
   }
 
@@ -1001,23 +1042,26 @@ export async function createWardrobeInventoryItem(input: WardrobeInventoryCreate
     actor_name: input.actorName ?? null,
     status: mapInventoryStatusToDb(input.status),
     last_used_scene: input.lastUsedScene ?? null,
+    scene_id: input.sceneId ?? null,
     metadata: {
       inventoryStatus: input.status,
       lastUsedScene: input.lastUsedScene ?? null,
+      sceneId: input.sceneId ?? null,
     },
   }
 
   const created = await adminClient
     .from('costumes')
     .insert(payload)
-    .select('id, project_id, costume_code, title, character_name, actor_name, status, last_used_scene, metadata, created_at')
+    .select('id, project_id, costume_code, title, character_name, actor_name, status, last_used_scene, scene_id, metadata, created_at')
     .single()
 
   if (!created.error) {
+    await invalidateProjectScenesCache(input.projectId)
     return mapInventoryRow(created.data as DbRow)
   }
 
-  if (!isMissingColumnError(created.error, 'last_used_scene') && !isInvalidEnumValueError(created.error)) {
+  if (!isMissingColumnError(created.error, 'last_used_scene') && !isMissingColumnError(created.error, 'scene_id') && !isInvalidEnumValueError(created.error)) {
     throw created.error
   }
 
@@ -1033,6 +1077,7 @@ export async function createWardrobeInventoryItem(input: WardrobeInventoryCreate
       metadata: {
         inventoryStatus: input.status,
         lastUsedScene: input.lastUsedScene ?? null,
+        sceneId: input.sceneId ?? null,
       },
     })
     .select('id, project_id, costume_code, title, character_name, actor_name, status, metadata, created_at')
@@ -1042,6 +1087,7 @@ export async function createWardrobeInventoryItem(input: WardrobeInventoryCreate
     throw fallback.error
   }
 
+  await invalidateProjectScenesCache(input.projectId)
   return mapInventoryRow(fallback.data as DbRow)
 }
 
@@ -1051,15 +1097,17 @@ export async function updateWardrobeInventoryItem(id: string, input: WardrobeInv
     .update({
       status: mapInventoryStatusToDb(input.status),
       last_used_scene: input.lastUsedScene ?? null,
+      ...(input.sceneId !== undefined ? { scene_id: input.sceneId ?? null } : {}),
       metadata: {
         inventoryStatus: input.status,
         lastUsedScene: input.lastUsedScene ?? null,
+        ...(input.sceneId !== undefined ? { sceneId: input.sceneId ?? null } : {}),
       },
       updated_at: new Date().toISOString(),
     })
     .eq('project_id', input.projectId)
     .eq('id', id)
-    .select('id, project_id, costume_code, title, character_name, actor_name, status, last_used_scene, metadata, created_at')
+    .select('id, project_id, costume_code, title, character_name, actor_name, status, last_used_scene, scene_id, metadata, created_at')
     .maybeSingle()
 
   if (!updated.error) {
@@ -1067,10 +1115,11 @@ export async function updateWardrobeInventoryItem(id: string, input: WardrobeInv
       throw new HttpError(404, 'Wardrobe inventory item not found.')
     }
 
+    await invalidateProjectScenesCache(input.projectId)
     return mapInventoryRow(updated.data as DbRow)
   }
 
-  if (!isMissingColumnError(updated.error, 'last_used_scene') && !isInvalidEnumValueError(updated.error)) {
+  if (!isMissingColumnError(updated.error, 'last_used_scene') && !isMissingColumnError(updated.error, 'scene_id') && !isInvalidEnumValueError(updated.error)) {
     throw updated.error
   }
 
@@ -1081,6 +1130,7 @@ export async function updateWardrobeInventoryItem(id: string, input: WardrobeInv
       metadata: {
         inventoryStatus: input.status,
         lastUsedScene: input.lastUsedScene ?? null,
+        ...(input.sceneId !== undefined ? { sceneId: input.sceneId ?? null } : {}),
       },
       updated_at: new Date().toISOString(),
     })
@@ -1097,6 +1147,7 @@ export async function updateWardrobeInventoryItem(id: string, input: WardrobeInv
     throw new HttpError(404, 'Wardrobe inventory item not found.')
   }
 
+  await invalidateProjectScenesCache(input.projectId)
   return mapInventoryRow(fallback.data as DbRow)
 }
 

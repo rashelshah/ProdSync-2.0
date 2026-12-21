@@ -19,7 +19,7 @@ import { BoundedScrollArea, SETTINGS_SHELL_BASE } from '../components/SettingsCo
 import { useTeamSearch } from '../hooks/useTeamSearch'
 
 const ROLES: ProjectRequestedRole[] = [
-  'Executive Producer', 'Line Producer', 'Production Manager', 'Production Coordinator', '1st AD', 'DOP', '1st AC',
+  'Executive Producer', 'Line Producer', 'Production Manager', 'Production Coordinator', 'Director', 'Writer', '1st AD', 'DOP', '1st AC',
   'Camera Operator', 'Data Wrangler', 'Art Director', 'Art Assistant', 'Transport Captain', 'Driver', 'Editor', 'Colorist',
   'Costume Supervisor', 'Wardrobe Stylist', 'Actor Coordinator', 'Junior Artist Coordinator', 'Crew Member',
 ]

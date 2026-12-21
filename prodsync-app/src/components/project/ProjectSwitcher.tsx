@@ -17,8 +17,8 @@ export function ProjectSwitcher() {
   const { projects, projectMembers, activeProjectId, isLoadingProjectContext } = useResolvedProjectContext()
   const memberOf = (projectId: string) => projectMembers.find(member => member.projectId === projectId)
 
-  // A planning link can open a project other than the active one; show the project on screen.
-  const planningId = pathname.match(/^\/projects\/([^/]+)\/planning/)?.[1]
+  // A planning or screenplay link can open a project other than the active one; show the project on screen.
+  const planningId = pathname.match(/^\/projects\/([^/]+)\/(?:planning|screenplay)/)?.[1]
   const currentId = projects.some(project => project.id === planningId) ? planningId! : activeProjectId ?? ''
 
   const currentProject = projects.find(project => project.id === currentId)
