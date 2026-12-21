@@ -146,7 +146,7 @@ export function BudgetSheet<L extends SheetLine>({
     const next = sections.map(section => {
       const lines = section.lines.map(line =>
         line.id === lineId
-          ? { ...line, sceneId: sel.sceneId, sceneLabel: sel.sceneLabel || null }
+          ? { ...line, sceneId: sel.sceneId, ...(Array.isArray(line.sceneIds) ? { sceneIds: sel.sceneId ? [sel.sceneId] : [] } : {}), sceneLabel: sel.sceneLabel || null }
           : line,
       )
       return lines.every((line, index) => line === section.lines[index]) ? section : { ...section, lines }

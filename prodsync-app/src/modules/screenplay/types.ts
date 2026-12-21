@@ -40,7 +40,7 @@ export interface BudgetRateCardItem {
   itemKey: string
   label: string
   unitLabel: string
-  currency: 'INR' | 'USD'
+  currency: 'INR' | 'USD' | 'EUR'
   unitPrice: number
   updatedBy: string | null
   updatedAt: string
@@ -57,6 +57,7 @@ export interface AiBudgetProposalRecord {
   projectId: string
   scriptId: string | null
   sceneIds: string[]
+  sceneQuantities: Record<string, number>
   scenes: AiBudgetProposalSceneRef[]
   department: AiBudgetDepartment
   itemName: string

@@ -115,6 +115,8 @@ export type AiBudgetDepartment =
 
 export type AiBudgetProposalStatus = 'pending_review' | 'approved' | 'rejected'
 
+export type ProjectCurrencyCode = 'INR' | 'USD' | 'EUR'
+
 export interface BudgetRateCardItem {
   id: string
   projectId: string
@@ -122,7 +124,7 @@ export interface BudgetRateCardItem {
   itemKey: string
   label: string
   unitLabel: string
-  currency: 'INR' | 'USD'
+  currency: ProjectCurrencyCode
   unitPrice: number
   updatedBy: string | null
   updatedAt: string
@@ -139,6 +141,8 @@ export interface AiBudgetProposalRecord {
   projectId: string
   scriptId: string | null
   sceneIds: string[]
+  /** How much each scene needs, when known. */
+  sceneQuantities: Record<string, number>
   scenes: AiBudgetProposalSceneRef[]
   department: AiBudgetDepartment
   itemName: string

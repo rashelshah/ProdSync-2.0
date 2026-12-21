@@ -25,7 +25,7 @@ import {
   mapScriptRow,
   normalizeSluglineKey,
 } from './screenplay.service'
-import { computeSceneContentHash } from './screenplayAiBudget.service'
+import { computeSceneContentHash, releaseOmittedScenes } from './screenplayAiBudget.service'
 import type {
   RevisionColor,
   SceneIntExt,
@@ -309,6 +309,8 @@ async function commitScript(params: {
     totalScenes,
   })
   emitProjectEvent('project_updated', { projectId, data: { type: 'screenplay_committed' } })
+
+  if (summary.omittedCount > 0) await releaseOmittedScenes(projectId)
 
   return { script: mapScriptRow(script, await loadUserNames([userId])), summary }
 }

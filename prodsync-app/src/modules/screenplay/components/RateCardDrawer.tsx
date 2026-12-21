@@ -38,7 +38,7 @@ type EditableRateRow = {
   itemKey: string
   label: string
   unitLabel: string
-  currency: 'INR' | 'USD'
+  currency: 'INR' | 'USD' | 'EUR'
   unitPrice: string
 }
 
@@ -117,6 +117,11 @@ export function RateCardDrawer({
 
   const handleSave = async () => {
     if (!projectId || !canEdit || saving) return
+    const unpriced = drafts.find(row => !row.unitPrice.trim() || !(Number(row.unitPrice) >= 0))
+    if (unpriced) {
+      showError(`Enter a price for "${unpriced.label || unpriced.itemKey}".`)
+      return
+    }
     setSaving(true)
     try {
       await screenplayService.updateRateCard(
