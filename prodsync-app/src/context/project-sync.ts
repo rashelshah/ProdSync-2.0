@@ -1,4 +1,14 @@
 import type { QueryClient } from '@tanstack/react-query'
+import type { ProjectPhase, ProjectRecord } from '@/types'
+
+/** Shows a saved phase everywhere at once, without waiting for a refetch. */
+export function setCachedProjectPhase(queryClient: QueryClient, projectId: string, projectPhase: ProjectPhase) {
+  queryClient.setQueryData<ProjectRecord | null>(['project', projectId], project => project && { ...project, projectPhase })
+  queryClient.setQueriesData<{ projects: ProjectRecord[] }>({ queryKey: ['accessible-projects'] }, current => current && {
+    ...current,
+    projects: current.projects.map(project => project.id === projectId ? { ...project, projectPhase } : project),
+  })
+}
 
 export async function invalidateProjectData(
   queryClient: QueryClient,
