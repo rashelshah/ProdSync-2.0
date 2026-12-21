@@ -18,6 +18,8 @@ import {
   formatPageEighths,
   formatSceneShortCode,
 } from '@/modules/screenplay/types'
+import { canAccessDepartmentPath } from '@/features/auth/access-rules'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { cn } from '@/utils'
 
 interface ScenesBreakdownTabProps {
@@ -47,6 +49,7 @@ export function ScenesBreakdownTab({
   onGoToUpload,
   onOpenAddScene,
 }: ScenesBreakdownTabProps) {
+  const projectUser = useProjectUser()
   const { reducedMotion } = useTheme()
   const [search, setSearch] = useState('')
   const [intExtFilter, setIntExtFilter] = useState('')
@@ -300,7 +303,7 @@ export function ScenesBreakdownTab({
               <tbody>
                 {paginatedScenes.map(scene => {
                   const statusMeta = SCENE_STATUS_META[scene.status]
-                  const chips = buildDeptChips(scene)
+                  const chips = buildDeptChips(scene).filter(chip => canAccessDepartmentPath(projectUser, chip.path))
                   const missingLocation =
                     (scene.status === 'scheduled' || scene.status === 'in_progress') &&
                     scene.linkedCounts.locations === 0
@@ -431,7 +434,7 @@ export function ScenesBreakdownTab({
           <div className="divide-y divide-[color:var(--app-hairline)] md:hidden">
             {paginatedScenes.map(scene => {
               const statusMeta = SCENE_STATUS_META[scene.status]
-              const chips = buildDeptChips(scene)
+              const chips = buildDeptChips(scene).filter(chip => canAccessDepartmentPath(projectUser, chip.path))
               return (
                 <div key={scene.id} className="space-y-2.5 py-4 transition-colors hover:bg-[color:var(--app-surface-hover)]">
                   <div className="flex items-start justify-between gap-2">

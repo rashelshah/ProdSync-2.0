@@ -1,3 +1,5 @@
+import { canAccessDepartmentPath } from '@/features/auth/access-rules'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import {
@@ -47,6 +49,7 @@ export function SceneDetailDrawer({
   onEditScene,
   onNavigateDepartment,
 }: SceneDetailDrawerProps) {
+  const projectUser = useProjectUser()
   const user = useAuthStore(state => state.user)
 
   const detailQuery = useQuery({
@@ -99,7 +102,7 @@ export function SceneDetailDrawer({
             status: null as string | null,
           })),
         },
-      ]
+      ].filter(section => canAccessDepartmentPath(projectUser, section.path))
     : []
 
   return (

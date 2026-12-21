@@ -732,8 +732,14 @@ export function ScriptRevisionsTab({
             <p className="text-[color:var(--app-text)]">
               Workspace impact: <span className="font-semibold">{countLabel(deleteImpact.sceneCount, 'scene', 'scenes')}</span>,{' '}
               <span className="font-semibold">{deleteImpact.wrappedCount} wrapped</span>,{' '}
-              <span className="font-semibold">{countLabel(deleteImpact.shotNotesCount, 'shot', 'shots')}</span>, and{' '}
-              <span className="font-semibold">{countLabel(deleteImpact.pendingProposalsCount, 'pending AI proposal', 'pending AI proposals')}</span>.
+              <span className="font-semibold">{countLabel(deleteImpact.shotNotesCount, 'shot', 'shots')}</span>
+              {deleteImpact.pendingProposalsCount !== null ? (
+                <>
+                  , and{' '}
+                  <span className="font-semibold">{countLabel(deleteImpact.pendingProposalsCount, 'pending AI proposal', 'pending AI proposals')}</span>
+                </>
+              ) : null}
+              .
               {deleteImpact.linkedDepartmentItemsCount > 0
                 ? ` ${countLabel(deleteImpact.linkedDepartmentItemsCount, 'department item is', 'department items are')} linked to these scenes.`
                 : ''}

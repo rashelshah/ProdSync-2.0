@@ -1,7 +1,7 @@
 import type { GoogleGenAI as GoogleGenAIClient } from '@google/genai' with { 'resolution-mode': 'import' }
 import crypto, { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
-import { emitProjectEvent } from '../../realtime/socket'
+import { emitFinanceEvent, emitProjectEvent } from '../../realtime/socket'
 import {
   acquireCacheLock,
   deleteCacheKey,
@@ -242,7 +242,7 @@ export function computeSceneContentHash(scene: {
 
 /** Refreshes the Budget page strip and the AI Budget tab for everyone in the project. */
 function emitBudgetProposalsChanged(projectId: string) {
-  emitProjectEvent('project_updated', { projectId, data: { type: 'ai_budget_proposals_updated' } })
+  emitFinanceEvent(projectId, 'project_updated', { type: 'ai_budget_proposals_updated' })
 }
 
 export async function countPendingBudgetProposals(projectId: string): Promise<number> {

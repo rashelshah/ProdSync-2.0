@@ -67,6 +67,11 @@ export function canAccessRoute(user: ProjectUser | null, routeId: AppRouteId) {
   return routeId === 'projects' || Boolean(user?.modules.includes(routeId))
 }
 
+/** For links between modules, such as '/wardrobe': only shown to roles that can open the page. */
+export function canAccessDepartmentPath(user: ProjectUser | null, path: string) {
+  return canAccessRoute(user, path.slice(1) as AppRouteId)
+}
+
 export function getDefaultAuthorizedPath() {
   return '/projects'
 }

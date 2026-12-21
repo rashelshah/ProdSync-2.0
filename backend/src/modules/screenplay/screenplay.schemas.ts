@@ -235,3 +235,11 @@ export type UpdateSceneInput = z.infer<typeof updateSceneSchema>
 export type UpdateSceneStatusInput = z.infer<typeof updateSceneStatusSchema>
 export type CreateDirectorNoteInput = z.infer<typeof createDirectorNoteSchema>
 export type UpdateDirectorNoteInput = z.infer<typeof updateDirectorNoteSchema>
+
+export const scriptOutlineQuerySchema = z.object({
+  projectId: uuidSchema.optional(),
+  search: optionalText(120),
+  status: z.enum(sceneStatusValues).optional(),
+  shots: z.enum(['true', 'false']).optional(),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+})

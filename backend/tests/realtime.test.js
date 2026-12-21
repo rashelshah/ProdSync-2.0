@@ -80,6 +80,11 @@ test('project updates still reach every member', async () => {
   assert.deepEqual(who('project_updated'), Object.keys(PEOPLE).sort())
 })
 
+test('AI budget changes are announced to the budget roles only', async () => {
+  reset(); realtime.emitFinanceEvent(A, 'project_updated', { type: 'ai_budget_proposals_updated' }); await settle()
+  assert.deepEqual(who('project_updated'), ['lp', 'owner'])
+})
+
 test('demoting a driver stops their transport events straight away', async () => {
   db.project_members.find(row => row.user_id === 'driver2').role = 'crew_member'
   await realtime.revokeProjectRealtime(A, 'driver2', false)

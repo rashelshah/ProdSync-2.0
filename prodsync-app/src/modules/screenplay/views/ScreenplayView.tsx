@@ -85,7 +85,6 @@ export function ScreenplayView() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const rawTab = searchParams.get('tab') as ScreenplayTabId | null
-  const activeTab: ScreenplayTabId = rawTab && VALID_TABS.has(rawTab) ? rawTab : 'timeline'
   const urlSceneId = searchParams.get('scene')
 
   const {
@@ -102,6 +101,9 @@ export function ScreenplayView() {
     updateSceneStatusOptimistic,
     dismissSceneRevisionOptimistic,
   } = useScreenplayData(routeProjectId ?? null)
+  const canSeeBudget = Boolean(permissions.canManageBudgetProposals)
+  const activeTab: ScreenplayTabId =
+    rawTab && VALID_TABS.has(rawTab) && (rawTab !== 'budget' || canSeeBudget) ? rawTab : 'timeline'
 
   const [readerScriptId, setReaderScriptId] = useState<string | null>(null)
   const [manualSceneOpen, setManualSceneOpen] = useState(false)
@@ -244,12 +246,15 @@ export function ScreenplayView() {
       icon: NotebookPen,
       tooltip: 'Plan camera shots, lens notes, and private direction notes per scene.',
     },
-    {
-      id: 'budget',
-      label: 'AI Budget Proposals',
-      icon: Sparkles,
-      tooltip: 'Review AI-estimated resources from the script before approving them into the live budget.',
-    },
+    // Budget figures are for the Executive Producer and Line Producer. The API refuses everyone else.
+    ...(canSeeBudget
+      ? [{
+          id: 'budget' as const,
+          label: 'AI Budget Proposals',
+          icon: Sparkles,
+          tooltip: 'Review AI-estimated resources from the script before approving them into the live budget.',
+        }]
+      : []),
   ]
 
   const activeColorMeta = activeScript ? REVISION_COLOR_META[activeScript.revisionColor] : null

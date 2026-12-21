@@ -45,6 +45,23 @@ test('destructive calls need explicit confirmation', () => {
   assert.equal(checkApiCall({ method: 'DELETE', path: '/api/art/props/x', confirmed_by_user: true }, producer), null)
 })
 
+test('the Direction module is open to it, script files and other people\'s budget are not', () => {
+  const base = `/api/projects/${P}/screenplay`
+  const director = { projectId: P, projectRole: 'director' }
+  for (const path of ['/outline', `/scenes/${OTHER}/read`, '/scripts']) assert.equal(checkApiCall({ method: 'GET', path: base + path }, driver), null)
+  assert.match(checkApiCall({ method: 'GET', path: `/api/projects/${OTHER}/screenplay/outline` }, producer), /currently has open/)
+  assert.match(checkApiCall({ method: 'GET', path: `${base}/outline` }, { projectId: P, projectRole: 'made_up' }), /does not include the screenplay module/)
+  for (const path of ['/upload', '/upload/commit', `/scripts/${OTHER}/download`, `/scripts/${OTHER}/read`]) {
+    assert.match(checkApiCall({ method: 'GET', path: base + path }, producer), /Script & Revisions/)
+  }
+  for (const path of ['/ai-budget/proposals', '/ai-budget/pending-count', '/rate-card']) {
+    assert.match(checkApiCall({ method: 'GET', path: base + path }, director), /Only the Executive Producer and Line Producer/)
+    assert.equal(checkApiCall({ method: 'GET', path: base + path }, producer), null)
+  }
+  for (const path of ['/ai-budget/run', '/ai-budget/proposals/approve']) assert.match(checkApiCall({ method: 'POST', path: base + path }, producer), /destructive/)
+  assert.match(checkApiCall({ method: 'DELETE', path: `${base}/scripts/${OTHER}` }, producer), /destructive/)
+})
+
 test('never reaches auth or itself', () => {
   assert.match(checkApiCall({ method: 'POST', path: '/api/assistant/chat' }, producer), /not available/)
   assert.match(checkApiCall({ method: 'GET', path: '/api/auth/session' }, producer), /not available/)
