@@ -10,7 +10,7 @@ import type { ProjectCurrency } from '@/types'
 
 /** Share of the estimate already spent: green while there is room, ink close to the limit, red past it. */
 function VarianceBar({ estimate, actual }: { estimate: number; actual: number | null }) {
-  if (actual === null || (estimate <= 0 && actual <= 0)) return <span className="opacity-40">—</span>
+  if (actual === null || (estimate <= 0 && actual <= 0)) return <span className="opacity-40">·</span>
   const percent = estimate > 0 ? Math.round((actual / estimate) * 100) : 100
   const over = actual > estimate
   return (
@@ -43,7 +43,7 @@ export function BudgetTopsheet({ projectId, crew, cast, expense, currency, onOpe
   const estimate = sections.reduce((sum, section) => sum + section.estimate, 0)
   const actual = spend ? sections.reduce((sum, section) => sum + (section.actual ?? 0), 0) : null
 
-  const money = (amount: number | null) => amount === null ? '—' : formatCurrency(amount, currency, 2)
+  const money = (amount: number | null) => amount === null ? '·' : formatCurrency(amount, currency, 2)
   const zero = (amount: number | null) => !amount && 'is-zero'
   const CurrencyIcon = { INR: IndianRupee, USD: DollarSign, EUR: Euro }[currency] ?? IndianRupee
 
@@ -85,7 +85,7 @@ export function BudgetTopsheet({ projectId, crew, cast, expense, currency, onOpe
                         <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100" aria-hidden="true" />
                       </button>
                     </td>
-                    <td className={cn('sheet-num', zero(row.lines))}>{row.lines || '—'}</td>
+                    <td className={cn('sheet-num', zero(row.lines))}>{row.lines || '·'}</td>
                     <td className={cn('sheet-num tone-estimate', zero(row.estimate))}>{money(row.estimate)}</td>
                     <td className={cn('sheet-num tone-actual', zero(row.actual))}>{money(row.actual)}</td>
                     <td><VarianceBar estimate={row.estimate} actual={row.actual} /></td>
@@ -109,7 +109,7 @@ export function BudgetTopsheet({ projectId, crew, cast, expense, currency, onOpe
               <td className="sheet-num">{sections.reduce((sum, section) => sum + section.rows.reduce((count, row) => count + row.lines, 0), 0)}</td>
               <td className="sheet-num tone-estimate">{money(estimate)}</td>
               <td className="sheet-num tone-actual">{money(actual)}</td>
-              <td className={actual !== null && actual > estimate ? 'text-red-600 dark:text-red-400' : undefined}>{actual === null ? '—' : money(estimate - actual)}</td>
+              <td className={actual !== null && actual > estimate ? 'text-red-600 dark:text-red-400' : undefined}>{actual === null ? '·' : money(estimate - actual)}</td>
             </tr>
           </tfoot>
         </table>

@@ -1,3 +1,5 @@
+// Keeps this test off any shared Redis; the cache falls back to memory.
+process.env.REDIS_URL = ''
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')

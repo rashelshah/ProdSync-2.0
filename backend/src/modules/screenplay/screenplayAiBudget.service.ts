@@ -24,6 +24,7 @@ import type {
   AiBudgetSummaryResponse,
   BudgetRateCardItem,
 } from './screenplay.types'
+import { normalizeSceneNumberKey } from './screenplay.parser'
 import { invalidateProjectScenesCache } from './screenplay.service'
 
 const { ApiError, GoogleGenAI } = require('@google/genai') as typeof import('@google/genai', {
@@ -251,6 +252,21 @@ export function computeSceneContentHash(scene: {
     scene.body,
   ].join('|')
   return crypto.createHash('sha256').update(payload).digest('hex')
+}
+
+/** Refreshes the Budget page strip and the AI Budget tab for everyone in the project. */
+function emitBudgetProposalsChanged(projectId: string) {
+  emitProjectEvent('project_updated', { projectId, data: { type: 'ai_budget_proposals_updated' } })
+}
+
+export async function countPendingBudgetProposals(projectId: string): Promise<number> {
+  const { count, error } = await adminClient
+    .from('ai_budget_proposals')
+    .select('id', { count: 'exact', head: true })
+    .eq('project_id', projectId)
+    .eq('status', 'pending_review')
+  if (error) throw error
+  return count ?? 0
 }
 
 function lockKey(projectId: string) {
@@ -718,7 +734,8 @@ Keep each aiReasoning concise (one clear sentence citing why the scene requires 
       })
 
       const rawText = (response.text ?? '').trim()
-      if (!rawText) return []
+      // An empty answer is a failure, not "nothing to budget": otherwise the scenes would count as analyzed.
+      if (!rawText) throw new Error(`Empty response from ${model}.`)
 
       const parsed = JSON.parse(rawText) as { items?: unknown[] }
       const rawItems = Array.isArray(parsed?.items) ? parsed.items : []
@@ -777,6 +794,18 @@ async function processScenesAiBudgetJob(params: {
     await setCacheJson(jobKey(jobId), { ...current, ...patch }, JOB_TTL_SECONDS)
   }
 
+  // Deleting or merging a script drops the lock. Stop then, so no proposals appear for scenes that are gone,
+  // and renew it otherwise: a long script takes longer than one lock lifetime.
+  const holdLock = async () => {
+    if ((await getCacheString(lockKey(projectId))) !== jobId) {
+      throw new HttpError(409, 'The script changed while the AI was reading it. Run the breakdown again to use the latest scenes.')
+    }
+    await Promise.all([
+      setCacheString(lockKey(projectId), jobId, LOCK_TTL_SECONDS),
+      setCacheString(activeJobKey(projectId), jobId, LOCK_TTL_SECONDS),
+    ])
+  }
+
   try {
     const [projectMeta, rateCard] = await Promise.all([
       getProjectFinanceMeta(projectId),
@@ -803,6 +832,7 @@ async function processScenesAiBudgetJob(params: {
 
     for (let offset = 0; offset < scenesToAnalyze.length; offset += BATCH_SIZE) {
       const batch = scenesToAnalyze.slice(offset, offset + BATCH_SIZE)
+      await holdLock()
       const extracted = await callGeminiBatchExtraction({
         currency: projectMeta.currency,
         rateCard,
@@ -810,9 +840,10 @@ async function processScenesAiBudgetJob(params: {
       })
 
       for (const item of extracted) {
+        // Models sometimes answer with the scene number instead of the id.
         const targetSceneId = validSceneIds.has(item.sceneId)
           ? item.sceneId
-          : batch[0]?.id ?? ''
+          : batch.find(s => normalizeSceneNumberKey(s.sceneNumber) === normalizeSceneNumberKey(item.sceneId))?.id
         if (!targetSceneId) continue
 
         const matchedRate = item.rateCardItemKey
@@ -854,6 +885,8 @@ async function processScenesAiBudgetJob(params: {
         processedScenes: Math.min(scenesToAnalyze.length, offset + batch.length),
       })
     }
+
+    await holdLock()
 
     // Load existing pending proposals to avoid creating duplicates across incremental delta runs
     const { data: existingPendingRows } = await adminClient
@@ -960,6 +993,7 @@ async function processScenesAiBudgetJob(params: {
       skippedUnchangedCount,
       finishedAt: nowIso,
     })
+    emitBudgetProposalsChanged(projectId)
   } catch (error) {
     const message =
       error instanceof Error && error.message
@@ -971,10 +1005,13 @@ async function processScenesAiBudgetJob(params: {
       finishedAt: new Date().toISOString(),
     })
   } finally {
-    await Promise.all([
-      deleteCacheKey(lockKey(projectId)),
-      deleteCacheKey(activeJobKey(projectId)),
-    ])
+    // Only release our own lock: another run may have started after this one was stopped.
+    if ((await getCacheString(lockKey(projectId))) === jobId) {
+      await Promise.all([
+        deleteCacheKey(lockKey(projectId)),
+        deleteCacheKey(activeJobKey(projectId)),
+      ])
+    }
   }
 }
 
@@ -1260,6 +1297,7 @@ export async function createManualBudgetProposal(params: {
     .single()
 
   if (error) throw error
+  emitBudgetProposalsChanged(params.projectId)
 
   const summary = await listAiBudgetProposals(params.projectId)
   return summary.proposals.find(p => p.id === String(inserted.id)) ?? summary.proposals[0]
@@ -1307,6 +1345,7 @@ export async function updateAiBudgetProposal(params: {
       .eq('id', params.proposalId)
 
     if (error) throw error
+    emitBudgetProposalsChanged(params.projectId)
   }
 
   const summary = await listAiBudgetProposals(params.projectId)
@@ -1508,6 +1547,7 @@ export async function rejectBudgetProposals(params: {
     action: 'ai_budget_proposals_rejected',
     metadata: { count: (updated ?? []).length, proposalIds: params.proposalIds },
   })
+  emitBudgetProposalsChanged(params.projectId)
 
   return {
     rejectedCount: (updated ?? []).length,

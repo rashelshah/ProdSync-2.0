@@ -23,7 +23,10 @@ const SCANNED_PDF_MESSAGE =
   'This PDF appears to be scanned images without selectable text. Please export a text-based PDF, .fdx, or .fountain file instead.'
 
 export interface ParsedSceneDraft {
+  /** Always unique within the document. */
   sceneNumber: string
+  /** The number printed in the script when another scene already uses it. */
+  duplicateOfNumber: string | null
   sortOrder: number
   slugline: string
   intExt: SceneIntExt
@@ -40,6 +43,44 @@ export interface ParsedScriptDocument {
   fileFormat: ScriptFileFormat
   totalPages: number
   scenes: ParsedSceneDraft[]
+}
+
+export function normalizeSceneNumberKey(value: string | null | undefined): string {
+  return (value ?? '').trim().toUpperCase().replace(/^(?:SCENE|SC)[\s.#-]*/, '').replace(/^0+(?=\d)/, '')
+}
+
+/** 4 -> 4B, 4C ... skipping every number already taken. */
+export function nextUniqueSceneNumber(baseNumber: string, usedKeys: ReadonlySet<string>): string {
+  const base = normalizeSceneNumberKey(baseNumber) || '1'
+  const root = base.match(/^(\d+)[A-Z]*$/)?.[1] ?? base
+  for (const suffix of 'BCDEFGHIJKLMNOPQRSTUVWXYZA') {
+    if (!usedKeys.has(root + suffix)) return root + suffix
+  }
+  let counter = 2
+  while (usedKeys.has(`${root}-${counter}`)) counter += 1
+  return `${root}-${counter}`
+}
+
+/** Keeps printed numbers, numbers the unnumbered scenes, and gives repeated numbers a suffix (flagged for review). */
+function assignSceneNumbers(printedNumbers: Array<string | null>) {
+  const printedKeys = new Set(printedNumbers.map(normalizeSceneNumberKey).filter(Boolean))
+  const used = new Set<string>()
+  let autoIndex = 1
+  return printedNumbers.map(printed => {
+    const key = normalizeSceneNumberKey(printed)
+    let sceneNumber = printed ?? ''
+    let duplicateOfNumber: string | null = null
+    if (!key) {
+      while (printedKeys.has(String(autoIndex))) autoIndex += 1
+      sceneNumber = String(autoIndex)
+      autoIndex += 1
+    } else if (used.has(key)) {
+      duplicateOfNumber = sceneNumber
+      sceneNumber = nextUniqueSceneNumber(sceneNumber, new Set([...used, ...printedKeys]))
+    }
+    used.add(normalizeSceneNumberKey(sceneNumber))
+    return { sceneNumber, duplicateOfNumber }
+  })
 }
 
 export function sanitizeScreenplayText(raw: string): string {
@@ -427,10 +468,8 @@ function parsePlainScreenplayLines(rawText: string, pdfNumPages?: number): Parse
   const rawLines = cleanText.split('\n')
 
   let currentAct: string | null = null
-  let autoSceneIndex = 1
-  const usedSceneNumbers = new Set<string>()
   const draftScenes: Array<{
-    sceneNumber: string
+    printedNumber: string | null
     slugline: string
     intExt: SceneIntExt
     locationName: string | null
@@ -470,19 +509,9 @@ function parsePlainScreenplayLines(rawText: string, pdfNumPages?: number): Parse
         draftScenes.push(current)
       }
 
-      let sceneNumber = headingMatch.sceneNumber
-      if (!sceneNumber || usedSceneNumbers.has(sceneNumber.toUpperCase())) {
-        while (usedSceneNumbers.has(String(autoSceneIndex))) {
-          autoSceneIndex += 1
-        }
-        sceneNumber = String(autoSceneIndex)
-        autoSceneIndex += 1
-      }
-      usedSceneNumbers.add(sceneNumber.toUpperCase())
-
       const parsedSlug = parseSluglineFields(headingMatch.heading)
       current = {
-        sceneNumber,
+        printedNumber: headingMatch.sceneNumber || null,
         slugline: parsedSlug.slugline,
         intExt: parsedSlug.intExt,
         locationName: parsedSlug.locationName,
@@ -553,10 +582,11 @@ function parsePlainScreenplayLines(rawText: string, pdfNumPages?: number): Parse
       ? Math.min(MAX_PDF_PAGES, pdfNumPages)
       : Math.max(1, Number((totalEighths / 8).toFixed(2)))
 
+  const numbers = assignSceneNumbers(draftScenes.map(scene => scene.printedNumber))
   const scenes: ParsedSceneDraft[] = draftScenes.map((scene, index) => {
     const body = sanitizeScreenplayText(scene.bodyLines.join('\n').replace(/\n{3,}/g, '\n\n'))
     return {
-      sceneNumber: scene.sceneNumber,
+      ...numbers[index],
       sortOrder: index + 1,
       slugline: scene.slugline,
       intExt: scene.intExt,
@@ -619,10 +649,8 @@ function parseFdxXml(xml: string): ParsedScriptDocument {
       : []
 
   let currentAct: string | null = null
-  let autoSceneIndex = 1
-  const usedNumbers = new Set<string>()
   const draftScenes: Array<{
-    sceneNumber: string
+    printedNumber: string | null
     slugline: string
     intExt: SceneIntExt
     locationName: string | null
@@ -652,17 +680,9 @@ function parseFdxXml(xml: string): ParsedScriptDocument {
     if (paraType === 'Scene Heading') {
       if (current) draftScenes.push(current)
 
-      let sceneNumber = rawNum
-      if (!sceneNumber || usedNumbers.has(sceneNumber.toUpperCase())) {
-        while (usedNumbers.has(String(autoSceneIndex))) autoSceneIndex += 1
-        sceneNumber = String(autoSceneIndex)
-        autoSceneIndex += 1
-      }
-      usedNumbers.add(sceneNumber.toUpperCase())
-
-      const parsedSlug = parseSluglineFields(text || `SCENE ${sceneNumber}`)
+      const parsedSlug = parseSluglineFields(text || `SCENE ${rawNum || draftScenes.length + 1}`)
       current = {
-        sceneNumber,
+        printedNumber: rawNum || null,
         slugline: parsedSlug.slugline,
         intExt: parsedSlug.intExt,
         locationName: parsedSlug.locationName,
@@ -709,6 +729,7 @@ function parseFdxXml(xml: string): ParsedScriptDocument {
     )
   }
 
+  const numbers = assignSceneNumbers(draftScenes.map(scene => scene.printedNumber))
   const eighthsList = draftScenes.map(scene => estimatePageEighths(scene.bodyLines))
   const totalEighths = eighthsList.reduce((sum, v) => sum + v, 0)
   const totalPages = Math.max(1, Number((totalEighths / 8).toFixed(2)))
@@ -717,7 +738,7 @@ function parseFdxXml(xml: string): ParsedScriptDocument {
     fileFormat: 'fdx',
     totalPages,
     scenes: draftScenes.map((scene, index) => ({
-      sceneNumber: scene.sceneNumber,
+      ...numbers[index],
       sortOrder: index + 1,
       slugline: scene.slugline,
       intExt: scene.intExt,

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
+import { invalidateProjectData } from '@/context/project-sync'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { usePreviewModeStore } from '@/features/auth/previewMode.store'
 import {
@@ -46,15 +47,7 @@ export function useScreenplayData(explicitProjectId?: string | null) {
 
   const invalidateScreenplay = useCallback(async () => {
     if (!projectId) return
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['screenplay-scenes', projectId] }),
-      queryClient.invalidateQueries({ queryKey: ['screenplay-scripts', projectId] }),
-      queryClient.invalidateQueries({ queryKey: ['screenplay-ai-budget', projectId] }),
-      queryClient.invalidateQueries({ queryKey: ['screenplay-notes', projectId] }),
-      queryClient.invalidateQueries({ queryKey: ['screenplay-scene-detail', projectId] }),
-      queryClient.invalidateQueries({ queryKey: ['locations', projectId] }),
-      queryClient.invalidateQueries({ queryKey: ['project-planning', projectId] }),
-    ])
+    await invalidateProjectData(queryClient, { projectId })
   }, [projectId, queryClient])
 
   const hasBudgetRole = isOwner || canViewBudget(projectUser)
@@ -129,6 +122,7 @@ export function useScreenplayData(explicitProjectId?: string | null) {
                 ...item,
                 status: nextStatus,
                 wrappedAt: nextStatus === 'wrapped' ? nowIso : null,
+                revisedAfterWrap: nextStatus === 'reshoot' ? false : item.revisedAfterWrap,
                 updatedAt: nowIso,
               }
             }

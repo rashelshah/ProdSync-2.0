@@ -27,6 +27,7 @@ import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY } from '@/components/shared/formClasses'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
+import { SceneRevisionBadge } from '@/modules/screenplay/components/SceneRevisionBadge'
 import {
   SCENE_STATUS_META,
   type SceneStatus,
@@ -319,7 +320,7 @@ export function WorkingTimelineTab({
                   Working Timeline Ready
                 </h2>
                 <p className="text-[13px] leading-relaxed text-[color:var(--app-muted)]">
-                  No script uploaded yet. Upload a .pdf, .fdx, .fountain, or .docx screenplay to extract scenes and sync them across every department.
+                  No scenes yet. Upload a .pdf, .fdx, .fountain, or .docx screenplay to extract scenes and sync them across every department.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -795,59 +796,12 @@ export function WorkingTimelineTab({
                               Location unassigned
                             </span>
                           ) : null}
-                          {scene.revisedAfterWrap ? (
-                            <span className="inline-flex flex-wrap items-center gap-1.5 rounded bg-amber-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
-                              <span>Script changed after wrap</span>
-                              {permissions.canUpdateWorkingScene || permissions.canManageScripts ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => void onUpdateSceneStatus(scene, 'reshoot')}
-                                    className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-amber-900 dark:hover:text-amber-100"
-                                  >
-                                    Flag for Reshoot
-                                  </button>
-                                  {onDismissSceneRevision ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => void onDismissSceneRevision(scene.id)}
-                                      className="cursor-pointer opacity-80 hover:opacity-100 hover:underline"
-                                    >
-                                      Dismiss
-                                    </button>
-                                  ) : null}
-                                </>
-                              ) : null}
-                            </span>
-                          ) : scene.revisionState === 'new' ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-emerald-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
-                              <span>New</span>
-                              {onDismissSceneRevision && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
-                                <button
-                                  type="button"
-                                  onClick={() => void onDismissSceneRevision(scene.id)}
-                                  className="cursor-pointer opacity-75 hover:opacity-100 hover:underline"
-                                  aria-label={`Dismiss New tag on ${formatSceneShortCode(scene.sceneNumber)}`}
-                                >
-                                  Dismiss
-                                </button>
-                              ) : null}
-                            </span>
-                          ) : scene.revisionState === 'revised' ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-sky-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-sky-700 dark:text-sky-300">
-                              <span>Revised</span>
-                              {onDismissSceneRevision && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
-                                <button
-                                  type="button"
-                                  onClick={() => void onDismissSceneRevision(scene.id)}
-                                  className="cursor-pointer opacity-75 hover:opacity-100 hover:underline"
-                                  aria-label={`Dismiss Revised tag on ${formatSceneShortCode(scene.sceneNumber)}`}
-                                >
-                                  Dismiss
-                                </button>
-                              ) : null}
-                            </span>
-                          ) : null}
+                          <SceneRevisionBadge
+                            scene={scene}
+                            permissions={permissions}
+                            onUpdateSceneStatus={onUpdateSceneStatus}
+                            onDismiss={onDismissSceneRevision}
+                          />
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[color:var(--app-muted)]">
                           {scene.characters.length > 0 ? (

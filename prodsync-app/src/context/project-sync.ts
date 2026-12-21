@@ -52,6 +52,19 @@ export async function invalidateProjectData(
       ['actors-alerts', projectId],
       ['screenplay-scenes', projectId],
       ['screenplay-scripts', projectId],
+      ['screenplay-script-read', projectId],
+      ['screenplay-scene-detail', projectId],
+      ['screenplay-notes', projectId],
+      ['screenplay-ai-budget', projectId],
+      // Departments that show scene tags.
+      ['locations', projectId],
+      ['locations-dashboard', projectId],
+      ['location-detail', projectId],
+      ['transport-trips', projectId],
+      ['wardrobe-continuity', projectId],
+      ['wardrobe-inventory', projectId],
+      ['camera-requests', projectId],
+      ['camera-wishlist', projectId],
     ]
 
     for (const queryKey of projectScopedKeys) {

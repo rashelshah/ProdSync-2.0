@@ -2,16 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
 import { emitDepartmentEvent, emitProjectEvent } from '../../realtime/socket'
 import { deleteCacheKey, getCacheJson, setCacheJson } from '../../services/cache.service'
-import { removeFile, storeFile } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
-import { parseSluglineFields, parseUploadedScriptFile, sanitizeScreenplayText } from './screenplay.parser'
+import { normalizeSceneNumberKey, parseSluglineFields, sanitizeScreenplayText } from './screenplay.parser'
 import type {
   CreateDirectorNoteInput,
   CreateSceneInput,
   UpdateDirectorNoteInput,
   UpdateSceneInput,
   UpdateSceneStatusInput,
-  UploadScriptInput,
 } from './screenplay.schemas'
 import type {
   DirectorNoteRecord,
@@ -84,10 +82,6 @@ function isMissingSchemaError(error: unknown) {
     msg.includes('schema cache') ||
     msg.includes('does not exist')
   )
-}
-
-export function normalizeSceneNumberKey(value: string | null | undefined): string {
-  return (value ?? '').trim().toUpperCase().replace(/^SC\s*/i, '')
 }
 
 export function normalizeSluglineKey(value: string | null | undefined): string {
@@ -482,277 +476,6 @@ export async function listProjectScripts(projectId: string): Promise<ScriptRevis
   return rows.map(row => mapScriptRow(row, userNames))
 }
 
-export async function uploadProjectScript(params: {
-  projectId: string
-  userId: string
-  file: Express.Multer.File
-  input: UploadScriptInput
-}) {
-  if (!params.file.buffer || params.file.buffer.length === 0) {
-    throw new HttpError(400, 'Uploaded script file is empty.')
-  }
-  const fileBuffer = Buffer.isBuffer(params.file.buffer)
-    ? params.file.buffer
-    : Buffer.from(params.file.buffer)
-
-  const parsed = await parseUploadedScriptFile(params.file)
-  const stored = await storeFile(params.projectId, 'scripts', {
-    buffer: fileBuffer,
-    originalname: `script.${parsed.fileFormat}`,
-    mimetype: params.file.mimetype,
-  })
-
-  const fallbackTitle = params.file.originalname
-    ? params.file.originalname.replace(/\.[^/.]+$/, '').slice(0, 120)
-    : 'Production Script'
-  const title = params.input.title?.trim() || fallbackTitle || 'Production Script'
-
-  let scriptId = ''
-  try {
-    const { data: insertedScript, error: insertError } = await adminClient
-      .from('scripts')
-      .insert({
-        project_id: params.projectId,
-        uploaded_by: params.userId,
-        title,
-        draft_label: params.input.draftLabel.trim(),
-        revision_color: params.input.revisionColor,
-        file_format: parsed.fileFormat,
-        storage_path: stored.storagePath,
-        file_size_bytes: params.file.size ?? fileBuffer.length,
-        total_pages: parsed.totalPages,
-        total_scenes: parsed.scenes.length,
-        is_active: false,
-        is_locked: false,
-      })
-      .select(
-        'id, project_id, uploaded_by, title, draft_label, revision_color, file_format, file_size_bytes, total_pages, total_scenes, is_active, is_locked, created_at',
-      )
-      .single()
-
-    if (insertError || !insertedScript) {
-      throw insertError ?? new Error('Could not save script record.')
-    }
-
-    scriptId = String((insertedScript as DbRow).id)
-
-    const { error: activateErr } = await adminClient.rpc('activate_project_script', {
-      p_project_id: params.projectId,
-      p_script_id: scriptId,
-    })
-
-    if (activateErr) {
-      await adminClient
-        .from('scripts')
-        .update({ is_active: false })
-        .eq('project_id', params.projectId)
-        .eq('is_active', true)
-      const { error: fallbackActErr } = await adminClient
-        .from('scripts')
-        .update({ is_active: true })
-        .eq('id', scriptId)
-        .eq('project_id', params.projectId)
-      if (fallbackActErr) throw fallbackActErr
-    }
-
-    // Replace mode clears pending AI proposals and resets scenes cleanly before inserting the fresh draft
-    if (params.input.importMode === 'replace') {
-      await adminClient
-        .from('ai_budget_proposals')
-        .delete()
-        .eq('project_id', params.projectId)
-        .eq('status', 'pending_review')
-
-      await adminClient
-        .from('script_scenes')
-        .delete()
-        .eq('project_id', params.projectId)
-    }
-
-    // Revision-safe re-import: match existing scenes by scene_number or normalized slugline
-    const existingRows =
-      params.input.importMode === 'replace'
-        ? []
-        : (
-            await adminClient
-              .from('script_scenes')
-              .select('id, scene_number, slugline, status, wrapped_at, shoot_day')
-              .eq('project_id', params.projectId)
-              .order('sort_order', { ascending: true })
-          ).data ?? []
-
-    const existingScenes = (existingRows ?? []) as Array<{
-      id: string
-      scene_number: string
-      slugline: string
-      status: SceneStatus
-      wrapped_at: string | null
-      shoot_day: string | null
-    }>
-
-    const matchedExistingIds = new Set<string>()
-    const byNumber = new Map<string, typeof existingScenes[number]>()
-    const bySlug = new Map<string, typeof existingScenes[number][]>()
-
-    for (const row of existingScenes) {
-      const numKey = normalizeSceneNumberKey(row.scene_number)
-      if (numKey && !byNumber.has(numKey)) {
-        byNumber.set(numKey, row)
-      }
-      const slugKey = normalizeSluglineKey(row.slugline)
-      if (slugKey) {
-        const list = bySlug.get(slugKey) ?? []
-        list.push(row)
-        bySlug.set(slugKey, list)
-      }
-    }
-
-    const toUpdate: Array<{ existing: typeof existingScenes[number]; parsedScene: typeof parsed.scenes[number] }> = []
-    const toInsert: Array<typeof parsed.scenes[number]> = []
-
-    for (const scene of parsed.scenes) {
-      const numKey = normalizeSceneNumberKey(scene.sceneNumber)
-      const slugKey = normalizeSluglineKey(scene.slugline)
-      let match = numKey ? byNumber.get(numKey) : undefined
-      if (match && matchedExistingIds.has(match.id)) {
-        match = undefined
-      }
-      if (!match && slugKey) {
-        const candidates = bySlug.get(slugKey) ?? []
-        match = candidates.find(candidate => !matchedExistingIds.has(candidate.id))
-      }
-
-      if (match) {
-        matchedExistingIds.add(match.id)
-        toUpdate.push({ existing: match, parsedScene: scene })
-      } else {
-        toInsert.push(scene)
-      }
-    }
-
-    const nowIso = new Date().toISOString()
-
-    // Update matched scenes (preserving status, wrapped_at, shoot_day, and scene UUID!)
-    await Promise.all(
-      toUpdate.map(({ existing, parsedScene }) => {
-        const nextStatus: SceneStatus = existing.status === 'omitted' ? 'drafted' : existing.status
-        return adminClient
-          .from('script_scenes')
-          .update({
-            script_id: scriptId,
-            scene_number: parsedScene.sceneNumber,
-            sort_order: parsedScene.sortOrder,
-            slugline: parsedScene.slugline,
-            int_ext: parsedScene.intExt,
-            location_name: parsedScene.locationName,
-            time_of_day: parsedScene.timeOfDay,
-            act_label: parsedScene.actLabel,
-            characters: parsedScene.characters,
-            page_eighths: parsedScene.pageEighths,
-            synopsis: parsedScene.synopsis,
-            encrypted_body: parsedScene.body,
-            status: nextStatus,
-            updated_by: params.userId,
-            updated_at: nowIso,
-          })
-          .eq('id', existing.id)
-          .eq('project_id', params.projectId)
-      }),
-    )
-
-    // Insert new scenes
-    if (toInsert.length > 0) {
-      const insertPayloads = toInsert.map(scene => ({
-        id: randomUUID(),
-        project_id: params.projectId,
-        script_id: scriptId,
-        scene_number: scene.sceneNumber,
-        sort_order: scene.sortOrder,
-        slugline: scene.slugline,
-        int_ext: scene.intExt,
-        location_name: scene.locationName,
-        time_of_day: scene.timeOfDay,
-        act_label: scene.actLabel,
-        characters: scene.characters,
-        page_eighths: scene.pageEighths,
-        synopsis: scene.synopsis,
-        encrypted_body: scene.body,
-        status: 'drafted',
-        updated_by: params.userId,
-        updated_at: nowIso,
-      }))
-
-      const { error: insertScenesErr } = await adminClient.from('script_scenes').insert(insertPayloads)
-      if (insertScenesErr) throw insertScenesErr
-    }
-
-    // Mark unmatched existing scenes as omitted (never hard-delete so department links stay intact)
-    const toOmit = existingScenes.filter(
-      row => !matchedExistingIds.has(row.id) && row.status !== 'omitted',
-    )
-    if (toOmit.length > 0) {
-      const { error: omitErr } = await adminClient
-        .from('script_scenes')
-        .update({
-          status: 'omitted',
-          updated_by: params.userId,
-          updated_at: nowIso,
-        })
-        .eq('project_id', params.projectId)
-        .in('id', toOmit.map(r => r.id))
-      if (omitErr) throw omitErr
-    }
-
-    await Promise.all([
-      invalidateProjectScenesCache(params.projectId),
-      logScriptAudit({
-        projectId: params.projectId,
-        userId: params.userId,
-        action: 'script_uploaded',
-        metadata: {
-          scriptId,
-          title,
-          draftLabel: params.input.draftLabel.trim(),
-          revisionColor: params.input.revisionColor,
-          fileFormat: parsed.fileFormat,
-          updatedCount: toUpdate.length,
-          addedCount: toInsert.length,
-          omittedCount: toOmit.length,
-          totalScenes: parsed.scenes.length,
-        },
-      }),
-    ])
-
-    emitDepartmentEvent(params.projectId, 'screenplay', 'script_uploaded', {
-      scriptId,
-      draftLabel: params.input.draftLabel.trim(),
-      totalScenes: parsed.scenes.length,
-    })
-
-    const userNames = await loadUserNames([params.userId])
-    const scriptRecord = mapScriptRow(
-      { ...(insertedScript as DbRow), is_active: true },
-      userNames,
-    )
-
-    return {
-      script: scriptRecord,
-      summary: {
-        updatedCount: toUpdate.length,
-        addedCount: toInsert.length,
-        omittedCount: toOmit.length,
-        totalScenes: parsed.scenes.length,
-        isReimport: existingScenes.length > 0,
-      },
-    }
-  } catch (err) {
-    if (!scriptId) {
-      await removeFile(stored.storagePath, PRIVATE_BUCKET)
-    }
-    throw err
-  }
-}
-
 export async function setScriptLockState(params: {
   projectId: string
   scriptId: string
@@ -789,68 +512,6 @@ export async function setScriptLockState(params: {
   return mapScriptRow(data as DbRow, userNames)
 }
 
-export async function deleteScriptRevision(params: {
-  projectId: string
-  scriptId: string
-  userId: string
-}) {
-  const { data: existing, error: fetchErr } = await adminClient
-    .from('scripts')
-    .select('id, draft_label, storage_path, is_locked, is_active')
-    .eq('project_id', params.projectId)
-    .eq('id', params.scriptId)
-    .maybeSingle()
-
-  if (fetchErr) throw fetchErr
-  if (!existing) throw new HttpError(404, 'Script revision not found.')
-
-  const row = existing as DbRow
-  if (row.is_locked) {
-    throw new HttpError(409, 'Locked script revisions cannot be deleted. Unlock the draft first.')
-  }
-
-  const { error: deleteErr } = await adminClient
-    .from('scripts')
-    .delete()
-    .eq('project_id', params.projectId)
-    .eq('id', params.scriptId)
-
-  if (deleteErr) throw deleteErr
-
-  await removeFile(asString(row.storage_path), PRIVATE_BUCKET)
-
-  // If the active script was deleted, activate the most recent remaining revision if any
-  if (row.is_active) {
-    const { data: latest } = await adminClient
-      .from('scripts')
-      .select('id')
-      .eq('project_id', params.projectId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    if (latest?.id) {
-      await adminClient.rpc('activate_project_script', {
-        p_project_id: params.projectId,
-        p_script_id: String(latest.id),
-      })
-    }
-  }
-
-  await Promise.all([
-    invalidateProjectScenesCache(params.projectId),
-    logScriptAudit({
-      projectId: params.projectId,
-      userId: params.userId,
-      action: 'script_deleted',
-      metadata: {
-        scriptId: params.scriptId,
-        draftLabel: row.draft_label,
-      },
-    }),
-  ])
-}
-
 export async function readScriptForViewer(params: {
   projectId: string
   scriptId: string
@@ -873,7 +534,7 @@ export async function readScriptForViewer(params: {
   const { data: sceneRows, error: scenesErr } = await adminClient
     .from('script_scenes')
     .select(
-      'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, encrypted_body, status, wrapped_at, updated_by, updated_at',
+      'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, encrypted_body, status, revision_state, last_revised_draft, revised_after_wrap, wrapped_at, updated_by, updated_at',
     )
     .eq('project_id', params.projectId)
     .neq('status', 'omitted')
@@ -969,7 +630,7 @@ export async function getSceneDetail(
   const { data: row, error } = await adminClient
     .from('script_scenes')
     .select(
-      'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, encrypted_body, status, wrapped_at, updated_by, updated_at',
+      'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, encrypted_body, status, revision_state, last_revised_draft, revised_after_wrap, wrapped_at, updated_by, updated_at',
     )
     .eq('project_id', projectId)
     .eq('id', sceneId)
@@ -1019,7 +680,7 @@ export async function getSceneDetail(
 
   for (const r of continuityRows) {
     const match =
-      asString(r.scene_id) === sceneId ||
+      collectRowSceneIds(r).includes(sceneId) ||
       (!asString(r.scene_id) && sceneNumKey && normalizeSceneNumberKey(asString(r.scene_number)) === sceneNumKey)
     if (match) {
       linkedItems.wardrobe.push({
@@ -1032,7 +693,7 @@ export async function getSceneDetail(
   }
   for (const r of costumeRows) {
     const match =
-      asString(r.scene_id) === sceneId ||
+      collectRowSceneIds(r).includes(sceneId) ||
       (!asString(r.scene_id) && sceneNumKey && normalizeSceneNumberKey(asString(r.last_used_scene)) === sceneNumKey)
     if (match) {
       linkedItems.wardrobe.push({
@@ -1073,7 +734,7 @@ export async function getSceneDetail(
     }
   }
   for (const r of expenseRows) {
-    if (asString(r.scene_id) === sceneId) {
+    if (collectRowSceneIds(r).includes(sceneId)) {
       const amount = asNumber(r.amount, 0)
       linkedItems.budget.push({
         id: String(r.id),
@@ -1092,7 +753,7 @@ export async function getSceneDetail(
     }
   }
   for (const r of setRows) {
-    if (asString(r.scene_id) === sceneId) {
+    if (collectRowSceneIds(r).includes(sceneId)) {
       linkedItems.art.push({
         id: String(r.id),
         label: asString(r.set_name) ?? 'Set Build',
@@ -1212,7 +873,7 @@ export async function createManualScene(params: {
       updated_by: params.userId,
     })
     .select(
-      'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, wrapped_at, updated_by, updated_at',
+      'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, revision_state, last_revised_draft, revised_after_wrap, wrapped_at, updated_by, updated_at',
     )
     .single()
 
@@ -1284,7 +945,7 @@ export async function updateSceneMetadata(params: {
     .eq('project_id', params.projectId)
     .eq('id', params.sceneId)
     .select(
-      'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, wrapped_at, updated_by, updated_at',
+      'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, revision_state, last_revised_draft, revised_after_wrap, wrapped_at, updated_by, updated_at',
     )
     .maybeSingle()
 
@@ -1322,10 +983,28 @@ export async function updateWorkingSceneStatus(params: {
 
   const rpcRow = Array.isArray(data) ? (data[0] as DbRow | undefined) : (data as DbRow | null)
 
+  // A reshoot answers the "changed after wrap" alert, and a scene brought back is no longer omitted.
+  const { status } = params.input
+  if (status === 'reshoot') {
+    await adminClient
+      .from('script_scenes')
+      .update({ revised_after_wrap: false })
+      .eq('project_id', params.projectId)
+      .eq('id', params.sceneId)
+  }
+  if (status !== 'omitted') {
+    await adminClient
+      .from('script_scenes')
+      .update({ revision_state: 'unchanged' })
+      .eq('project_id', params.projectId)
+      .eq('id', params.sceneId)
+      .eq('revision_state', 'omitted')
+  }
+
   const { data: updatedScene, error: fetchErr } = await adminClient
     .from('script_scenes')
     .select(
-      'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, wrapped_at, updated_by, updated_at',
+      'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, revision_state, last_revised_draft, revised_after_wrap, wrapped_at, updated_by, updated_at',
     )
     .eq('project_id', params.projectId)
     .eq('id', params.sceneId)
@@ -1382,7 +1061,7 @@ export async function advanceWorkingScene(params: {
     ? await adminClient
         .from('script_scenes')
         .select(
-          'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, wrapped_at, updated_by, updated_at',
+          'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, revision_state, last_revised_draft, revised_after_wrap, wrapped_at, updated_by, updated_at',
         )
         .eq('project_id', params.projectId)
         .in('id', ids)

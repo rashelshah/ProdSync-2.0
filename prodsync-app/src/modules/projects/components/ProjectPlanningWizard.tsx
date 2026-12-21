@@ -304,24 +304,14 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
     staleTime: 0,
   })
 
-  const aiBudgetQ = useQuery({
-    queryKey: ['screenplay-ai-budget', projectId],
-    queryFn: () => screenplayService.listAiBudgetProposals(projectId),
+  const pendingAiProposalsQ = useQuery({
+    queryKey: ['screenplay-ai-budget', projectId, 'pending-count'],
+    queryFn: () => screenplayService.countPendingAiBudgetProposals(projectId),
     enabled: Boolean(projectId) && !isDraftMode && Boolean(projectUser?.modules.includes('screenplay')),
     staleTime: 30_000,
     retry: false,
   })
-
-  const pendingAiProposalsCount = useMemo(
-    () => (aiBudgetQ.data?.proposals ?? []).filter(item => item.status === 'pending_review').length,
-    [aiBudgetQ.data?.proposals],
-  )
-  const canReviewAiProposals = Boolean(
-    projectUser?.role === 'EP'
-      || projectUser?.role === 'LineProducer'
-      || projectUser?.projectRoleTitle === 'Executive Producer'
-      || projectUser?.projectRoleTitle === 'Line Producer',
-  )
+  const pendingAiProposalsCount = pendingAiProposalsQ.data?.pendingCount ?? 0
 
   // Never start from a cached copy: saving it back would undo what others changed since.
   const planning = planningQ.isFetchedAfterMount ? planningQ.data : undefined
@@ -721,19 +711,6 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
         }
       />
 
-      <ScreenplayFilterBanner
-        projectId={projectId}
-        sceneId={urlSceneId}
-        fromScreenplay={fromScreenplay}
-        entityLabel="budget line items"
-        onClearSceneFilter={() => {
-          const next = new URLSearchParams(searchParams)
-          next.delete('scene')
-          next.delete('from')
-          setSearchParams(next, { replace: true })
-        }}
-      />
-
       {!isDraftMode && pendingAiProposalsCount > 0 ? (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 py-1">
@@ -743,7 +720,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
               </span>{' '}
               AI script budget {pendingAiProposalsCount === 1 ? 'proposal is' : 'proposals are'} waiting for review.
             </p>
-            {canReviewAiProposals ? (
+            {pendingAiProposalsQ.data?.canReview ? (
               <button
                 type="button"
                 onClick={() => navigate(`/projects/${projectId}/screenplay?tab=budget`)}
@@ -761,6 +738,19 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
           <TaperedDivider />
         </div>
       ) : null}
+
+      <ScreenplayFilterBanner
+        projectId={projectId}
+        sceneId={urlSceneId}
+        fromScreenplay={fromScreenplay}
+        entityLabel="budget line items"
+        onClearSceneFilter={() => {
+          const next = new URLSearchParams(searchParams)
+          next.delete('scene')
+          next.delete('from')
+          setSearchParams(next, { replace: true })
+        }}
+      />
 
       <Surface variant="raised" padding="none" className="sheet-book overflow-hidden rounded-[10px]">
         <SheetTabs

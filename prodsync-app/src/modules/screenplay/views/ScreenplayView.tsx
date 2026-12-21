@@ -31,6 +31,7 @@ import { WorkingTimelineTab } from '@/modules/screenplay/components/WorkingTimel
 import { useScreenplayData } from '@/modules/screenplay/hooks/useScreenplayData'
 import { screenplayService } from '@/services/screenplay.service'
 import {
+  countLabel,
   REVISION_COLOR_META,
   type ScreenplayTabId,
   type ScriptSceneRecord,
@@ -215,6 +216,7 @@ export function ScreenplayView() {
     )
   }
 
+  const activeSceneCount = scenes.filter(scene => scene.status !== 'omitted').length
   const tabs: readonly ModuleTabItem<ScreenplayTabId>[] = [
     {
       id: 'timeline',
@@ -226,7 +228,7 @@ export function ScreenplayView() {
       id: 'scenes',
       label: 'Scenes & Breakdown',
       icon: ListChecks,
-      badge: scenes.length || undefined,
+      badge: activeSceneCount || undefined,
       tooltip: 'Browse extracted scenes, cast lists, page eighths, and linked department items.',
     },
     {
@@ -252,7 +254,7 @@ export function ScreenplayView() {
 
   const activeColorMeta = activeScript ? REVISION_COLOR_META[activeScript.revisionColor] : null
   const isDrawerOpen = Boolean(
-    urlSceneId && (activeTab === 'timeline' || activeTab === 'scenes' || activeTab === 'budget'),
+    urlSceneId && scenes.some(scene => scene.id === urlSceneId) && (activeTab === 'timeline' || activeTab === 'scenes' || activeTab === 'budget'),
   )
 
   return (
@@ -272,7 +274,7 @@ export function ScreenplayView() {
               >
                 <span className={cn('h-2 w-2 rounded-full', activeColorMeta.dotClass)} />
                 <span>
-                  {activeScript.draftLabel} · {activeColorMeta.label} · {scenes.length} scenes
+                  {activeScript.draftLabel} · {activeColorMeta.label} · {countLabel(activeSceneCount, 'scene', 'scenes')}
                 </span>
                 {activeScript.isLocked ? <Lock className="h-3 w-3" aria-hidden="true" /> : null}
               </span>

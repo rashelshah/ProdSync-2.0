@@ -229,6 +229,7 @@ export const rateCardUpsertSchema = z.object({
 })
 
 export type UploadScriptInput = z.infer<typeof uploadScriptSchema>
+export type UploadCommitInput = z.infer<typeof uploadCommitSchema>
 export type CreateSceneInput = z.infer<typeof createSceneSchema>
 export type UpdateSceneInput = z.infer<typeof updateSceneSchema>
 export type UpdateSceneStatusInput = z.infer<typeof updateSceneStatusSchema>

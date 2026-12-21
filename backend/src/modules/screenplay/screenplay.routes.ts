@@ -41,6 +41,7 @@ import {
 } from './screenplay.schemas'
 import {
   approveBudgetProposals,
+  countPendingBudgetProposals,
   createManualBudgetProposal,
   ensureProjectRateCard,
   getAiBudgetJobStatus,
@@ -66,7 +67,6 @@ import {
   updateSceneDirectorNote,
   updateSceneMetadata,
   updateWorkingSceneStatus,
-  uploadProjectScript,
 } from './screenplay.service'
 import {
   cancelStagedScriptUpload,
@@ -75,6 +75,7 @@ import {
   dismissSceneRevisionFlags,
   getScriptDeleteImpact,
   previewProjectScriptUpload,
+  uploadProjectScript,
 } from './screenplayLifecycle.service'
 
 export const screenplayRouter = Router({ mergeParams: true })
@@ -233,9 +234,7 @@ screenplayRouter.post(
     const result = await commitStagedScriptUpload({
       projectId,
       userId,
-      stagingId: payload.stagingId,
-      importMode: payload.importMode,
-      resolutions: payload.resolutions,
+      ...payload,
     })
 
     res.status(201).json(result)
@@ -552,6 +551,17 @@ screenplayRouter.get(
     const { projectId } = screenplayProjectParamSchema.parse(req.params)
     const summary = await listAiBudgetProposals(projectId)
     res.json({ ...summary, permissions: getPermissions(req) })
+  }),
+)
+
+screenplayRouter.get(
+  '/ai-budget/pending-count',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const pendingCount = await countPendingBudgetProposals(projectId)
+    res.json({ pendingCount, canReview: canManageAiBudgetProposals(req) })
   }),
 )
 

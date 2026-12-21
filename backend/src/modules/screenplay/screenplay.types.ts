@@ -214,49 +214,20 @@ export interface ScriptDeleteImpact {
   isActive: boolean
   remainingScriptsCount: number
   sceneCount: number
+  manualSceneCount: number
   wrappedCount: number
   shotNotesCount: number
   pendingProposalsCount: number
   linkedDepartmentItemsCount: number
 }
 
-export interface UploadPreviewConflictScene {
-  conflictKey: string
-  reason: 'modified' | 'duplicate_in_upload'
-  existing: {
-    id: string
-    sceneNumber: string
-    slugline: string
-    intExt: SceneIntExt
-    locationName: string | null
-    timeOfDay: string | null
-    characters: string[]
-    pageEighths: number
-    synopsis: string | null
-    status: SceneStatus
-    isWrapped: boolean
-    shotCount: number
-    linkedDeptCount: number
-  } | null
-  incoming: {
-    tempKey: string
-    sceneNumber: string
-    sortOrder: number
-    slugline: string
-    intExt: SceneIntExt
-    locationName: string | null
-    timeOfDay: string | null
-    actLabel: string | null
-    characters: string[]
-    pageEighths: number
-    synopsis: string | null
-    contentHash: string
-    diffHighlights: string[]
-  }
-  suggestedRenameNumber: string
+interface UploadPreviewLinks {
+  shotCount: number
+  linkedDeptCount: number
+  linkedCounts: SceneLinkedCounts
 }
 
-export interface UploadPreviewNewScene {
+export interface UploadPreviewIncomingScene {
   tempKey: string
   sceneNumber: string
   sortOrder: number
@@ -268,16 +239,33 @@ export interface UploadPreviewNewScene {
   characters: string[]
   pageEighths: number
   synopsis: string | null
-  contentHash: string
 }
 
-export interface UploadPreviewMissingScene {
+export interface UploadPreviewConflictScene {
+  conflictKey: string
+  reason: 'modified' | 'duplicate_in_upload'
+  existing: (UploadPreviewLinks & {
+    id: string
+    sceneNumber: string
+    slugline: string
+    intExt: SceneIntExt
+    locationName: string | null
+    timeOfDay: string | null
+    characters: string[]
+    pageEighths: number
+    synopsis: string | null
+    status: SceneStatus
+    isWrapped: boolean
+  }) | null
+  incoming: UploadPreviewIncomingScene & { diffHighlights: string[] }
+  suggestedRenameNumber: string
+}
+
+export interface UploadPreviewMissingScene extends UploadPreviewLinks {
   id: string
   sceneNumber: string
   slugline: string
   status: SceneStatus
-  shotCount: number
-  linkedDeptCount: number
 }
 
 export interface UploadPreviewResponse {
@@ -297,8 +285,14 @@ export interface UploadPreviewResponse {
     newCount: number
     missingCount: number
   }
-  unchangedMatches: Array<{ existingId: string; sceneNumber: string; slugline: string }>
+  unchangedMatches: Array<{
+    existingId: string
+    sceneNumber: string
+    previousSceneNumber: string
+    slugline: string
+    status: SceneStatus
+  }>
   conflicts: UploadPreviewConflictScene[]
-  newScenes: UploadPreviewNewScene[]
+  newScenes: UploadPreviewIncomingScene[]
   missingScenes: UploadPreviewMissingScene[]
 }

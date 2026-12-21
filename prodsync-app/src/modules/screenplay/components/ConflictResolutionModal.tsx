@@ -1,28 +1,20 @@
-import { useMemo, useState } from 'react'
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-  GitMerge,
-  Loader2,
-  Plus,
-  Trash2,
-} from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChevronRight, GitMerge, Loader2, Pencil, Plus, Trash2, type LucideIcon } from 'lucide-react'
 import { AppModal } from '@/components/shared/AppModal'
 import { AppTooltip } from '@/components/shared/AppTooltip'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
-import {
-  FORM_BTN_PRIMARY,
-  FORM_BTN_SECONDARY,
-  FORM_INPUT_CLASS,
-} from '@/components/shared/formClasses'
+import { FORM_BTN_DANGER, FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
 import {
+  countLabel,
   formatPageEighths,
   formatSceneShortCode,
+  normalizeSceneNumberKey,
   REVISION_COLOR_META,
-  type UploadCommitPayload,
+  SCENE_STATUS_META,
+  type SceneLinkedCounts,
+  type SceneStatus,
   type UploadPreviewResponse,
 } from '@/modules/screenplay/types'
 import { screenplayService } from '@/services/screenplay.service'
@@ -30,276 +22,410 @@ import { cn } from '@/utils'
 
 interface ConflictResolutionModalProps {
   open: boolean
-  projectId: string | null
-  preview: UploadPreviewResponse | null
+  projectId: string
+  preview: UploadPreviewResponse
   onClose: () => void
   onCommitted: () => Promise<void>
 }
 
-type ConflictChoice = 'merge' | 'add_separate' | 'discard_incoming'
+type ConflictAction = 'merge' | 'add_separate' | 'discard_incoming'
+type NewAction = 'add' | 'skip'
+type MissingAction = 'mark_omitted' | 'keep_active'
+interface SceneDecision<Action> {
+  action: Action
+  sceneNumber: string
+  slugline: string
+}
 
-export function ConflictResolutionModal({
-  open,
-  projectId,
-  preview,
-  onClose,
-  onCommitted,
-}: ConflictResolutionModalProps) {
+const LINK_LABELS: Array<[Exclude<keyof SceneLinkedCounts, 'notes'>, string, string]> = [
+  ['locations', 'Location', 'Locations'],
+  ['wardrobe', 'Wardrobe Item', 'Wardrobe Items'],
+  ['transport', 'Trip', 'Trips'],
+  ['actors', 'Cast Item', 'Cast Items'],
+  ['art', 'Art Item', 'Art Items'],
+  ['camera', 'Camera Item', 'Camera Items'],
+  ['budget', 'Budget Item', 'Budget Items'],
+]
+
+const SECTION_TITLE = 'text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--app-muted)]'
+const META_TEXT = 'text-[11.5px] text-[color:var(--app-muted)]'
+
+function Chip({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'warning' | 'accent' }) {
+  return (
+    <span
+      className={cn(
+        'rounded px-1.5 py-0.5 text-[10.5px] font-medium',
+        tone === 'warning' && 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+        tone === 'accent' && 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]',
+        tone === 'neutral' && 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-text-secondary)]',
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
+function ProgressChips({
+  status,
+  isWrapped,
+  shotCount,
+  linkedCounts,
+}: {
+  status: SceneStatus
+  isWrapped: boolean
+  shotCount: number
+  linkedCounts: SceneLinkedCounts
+}) {
+  return (
+    <>
+      {isWrapped ? <Chip tone="warning">Already Wrapped</Chip> : null}
+      {status !== 'wrapped' ? <Chip>{SCENE_STATUS_META[status].label}</Chip> : null}
+      {shotCount > 0 ? <Chip>{countLabel(shotCount, 'Shot', 'Shots')}</Chip> : null}
+      {LINK_LABELS.filter(([key]) => linkedCounts[key] > 0).map(([key, one, many]) => (
+        <Chip key={key}>{countLabel(linkedCounts[key], one, many)} Linked</Chip>
+      ))}
+    </>
+  )
+}
+
+function SceneSummary({ scene }: {
+  scene: { sceneNumber: string; slugline: string; pageEighths: number; characters: string[]; synopsis: string | null }
+}) {
+  return (
+    <>
+      <p className="break-words text-[13px] font-semibold text-[color:var(--app-text)]">
+        {formatSceneShortCode(scene.sceneNumber)} · {scene.slugline}
+      </p>
+      <p className={META_TEXT}>
+        {formatPageEighths(scene.pageEighths)}
+        {scene.characters.length > 0 ? ` · ${scene.characters.slice(0, 4).join(', ')}` : ''}
+        {scene.characters.length > 4 ? ` +${scene.characters.length - 4}` : ''}
+      </p>
+      {scene.synopsis ? (
+        <p className="line-clamp-2 text-[12px] text-[color:var(--app-text-secondary)]">{scene.synopsis}</p>
+      ) : null}
+    </>
+  )
+}
+
+function ChoiceGroup<Value extends string>({
+  label,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  label: string
+  value: Value
+  options: Array<{ value: Value; label: string; tooltip: string; icon?: LucideIcon; danger?: boolean }>
+  disabled: boolean
+  onChange: (value: Value) => void
+}) {
   const { reducedMotion } = useTheme()
-  const [committing, setCommitting] = useState(false)
-  const [cancelling, setCancelling] = useState(false)
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
+      {options.map(({ value: option, label: text, tooltip, icon: Icon, danger }) => (
+        <AppTooltip key={option} content={tooltip}>
+          <button
+            type="button"
+            aria-pressed={value === option}
+            disabled={disabled}
+            onClick={() => onChange(option)}
+            className={cn(
+              'inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-colors duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-55',
+              !reducedMotion && 'active:scale-[0.98]',
+              value !== option &&
+                'border-[color:var(--app-border)] text-[color:var(--app-text-secondary)] hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)]',
+              value === option &&
+                (danger
+                  ? 'border-red-500/50 bg-red-500/10 text-red-600 dark:text-red-400'
+                  : 'border-[color:var(--app-accent)] bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'),
+            )}
+          >
+            {Icon ? <Icon className="h-3 w-3" aria-hidden="true" /> : null}
+            <span>{text}</span>
+          </button>
+        </AppTooltip>
+      ))}
+    </div>
+  )
+}
+
+function SceneEditFields({
+  sceneNumber,
+  slugline,
+  error,
+  disabled,
+  onChange,
+}: {
+  sceneNumber: string
+  slugline: string
+  error?: string
+  disabled: boolean
+  onChange: (patch: { sceneNumber?: string; slugline?: string }) => void
+}) {
+  const inputClass = cn(FORM_INPUT_CLASS, 'mt-1 h-8 text-[12px]')
+  return (
+    <div className="space-y-1 pt-1">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <label className="text-[11px] font-medium text-[color:var(--app-text-secondary)]">
+          Scene Number
+          <input
+            type="text"
+            value={sceneNumber}
+            maxLength={24}
+            disabled={disabled}
+            aria-invalid={Boolean(error)}
+            onChange={event => onChange({ sceneNumber: event.target.value })}
+            className={cn(inputClass, error && 'border-red-500')}
+          />
+        </label>
+        <label className="text-[11px] font-medium text-[color:var(--app-text-secondary)] sm:col-span-2">
+          Slugline
+          <input
+            type="text"
+            value={slugline}
+            maxLength={240}
+            disabled={disabled}
+            onChange={event => onChange({ slugline: event.target.value })}
+            className={inputClass}
+          />
+        </label>
+      </div>
+      {error ? <p className="text-[11.5px] font-medium text-red-600 dark:text-red-400">{error}</p> : null}
+    </div>
+  )
+}
+
+/** Mount with key={stagingId}: every upload starts with fresh decisions. */
+export function ConflictResolutionModal({ open, projectId, preview, onClose, onCommitted }: ConflictResolutionModalProps) {
+  const { reducedMotion } = useTheme()
+  const [busy, setBusy] = useState<'commit' | 'cancel' | null>(null)
+  const [confirmingCancel, setConfirmingCancel] = useState(false)
   const [showUnchanged, setShowUnchanged] = useState(false)
+  const [editingNew, setEditingNew] = useState<ReadonlySet<string>>(new Set())
+  const keepReviewingRef = useRef<HTMLButtonElement | null>(null)
 
-  const [conflictActions, setConflictActions] = useState<
-    Record<string, { action: ConflictChoice; sceneNumber: string; slugline: string }>
-  >({})
-  const [newActions, setNewActions] = useState<
-    Record<string, { action: 'add' | 'skip'; sceneNumber: string; slugline: string }>
-  >({})
-  const [missingActions, setMissingActions] = useState<
-    Record<string, 'mark_omitted' | 'keep_active'>
-  >({})
+  const defaultConflicts = () =>
+    Object.fromEntries(
+      preview.conflicts.map(item => [
+        item.conflictKey,
+        {
+          action: item.existing ? 'merge' : 'add_separate',
+          sceneNumber: item.suggestedRenameNumber,
+          slugline: item.incoming.slugline,
+        } satisfies SceneDecision<ConflictAction>,
+      ]),
+    ) as Record<string, SceneDecision<ConflictAction>>
+  const defaultMissing = () =>
+    Object.fromEntries(preview.missingScenes.map(item => [item.id, 'mark_omitted'])) as Record<string, MissingAction>
 
-  const effectiveConflictMap = useMemo(() => {
-    const out: Record<string, { action: ConflictChoice; sceneNumber: string; slugline: string }> = {}
-    for (const c of preview?.conflicts ?? []) {
-      out[c.conflictKey] = conflictActions[c.conflictKey] ?? {
-        action: c.existing ? 'merge' : 'add_separate',
-        sceneNumber: c.suggestedRenameNumber,
-        slugline: c.incoming.slugline,
-      }
-    }
-    return out
-  }, [conflictActions, preview?.conflicts])
+  const [conflicts, setConflicts] = useState(defaultConflicts)
+  const [missing, setMissing] = useState(defaultMissing)
+  const [newScenes, setNewScenes] = useState(
+    () =>
+      Object.fromEntries(
+        preview.newScenes.map(item => [item.tempKey, { action: 'add', sceneNumber: item.sceneNumber, slugline: item.slugline }]),
+      ) as Record<string, SceneDecision<NewAction>>,
+  )
 
-  const effectiveNewMap = useMemo(() => {
-    const out: Record<string, { action: 'add' | 'skip'; sceneNumber: string; slugline: string }> = {}
-    for (const n of preview?.newScenes ?? []) {
-      out[n.tempKey] = newActions[n.tempKey] ?? {
-        action: 'add',
-        sceneNumber: n.sceneNumber,
-        slugline: n.slugline,
-      }
-    }
-    return out
-  }, [newActions, preview?.newScenes])
+  useEffect(() => {
+    if (confirmingCancel) keepReviewingRef.current?.focus()
+  }, [confirmingCancel])
 
-  const effectiveMissingMap = useMemo(() => {
-    const out: Record<string, 'mark_omitted' | 'keep_active'> = {}
-    for (const m of preview?.missingScenes ?? []) {
-      out[m.id] = missingActions[m.id] ?? 'mark_omitted'
+  // Same rule as the API: an added scene may not reuse a number that stays active after this merge.
+  const errors = useMemo(() => {
+    const used = new Set(
+      [
+        ...preview.unchangedMatches.map(item => item.sceneNumber),
+        ...preview.missingScenes.filter(item => missing[item.id] === 'keep_active').map(item => item.sceneNumber),
+        ...preview.conflicts.flatMap(item => {
+          if (!item.existing) return []
+          if (conflicts[item.conflictKey].action === 'merge') return [item.incoming.sceneNumber]
+          return item.existing.status === 'omitted' ? [] : [item.existing.sceneNumber]
+        }),
+      ].map(normalizeSceneNumberKey),
+    )
+    const found: Record<string, string> = {}
+    const check = (key: string, decision: SceneDecision<string>) => {
+      const number = normalizeSceneNumberKey(decision.sceneNumber)
+      if (!number) found[key] = 'Enter a scene number.'
+      else if (used.has(number)) found[key] = `Scene number ${decision.sceneNumber.trim()} is already in use. Try another suffix.`
+      else if (decision.slugline.trim().length < 2) found[key] = 'Enter a slugline.'
+      used.add(number)
     }
-    return out
-  }, [missingActions, preview?.missingScenes])
-
-  const duplicateRenameError = useMemo(() => {
-    if (!preview) return null
-    const used = new Set<string>()
-    for (const u of preview.unchangedMatches) {
-      used.add(u.sceneNumber.trim().toUpperCase())
-    }
-    for (const m of preview.missingScenes) {
-      if (effectiveMissingMap[m.id] === 'keep_active') {
-        used.add(m.sceneNumber.trim().toUpperCase())
-      }
-    }
-    for (const c of preview.conflicts) {
-      const choice = effectiveConflictMap[c.conflictKey]
-      if (c.existing && choice?.action !== 'merge') {
-        used.add(c.existing.sceneNumber.trim().toUpperCase())
-      } else if (c.existing && choice?.action === 'merge') {
-        used.add(c.incoming.sceneNumber.trim().toUpperCase())
-      }
-    }
-    for (const c of preview.conflicts) {
-      const choice = effectiveConflictMap[c.conflictKey]
-      if (choice?.action === 'add_separate') {
-        const num = choice.sceneNumber.trim().toUpperCase()
-        if (!num) return 'Enter a scene number for every scene added separately.'
-        if (used.has(num)) return `Scene number "${choice.sceneNumber}" conflicts with another scene.`
-        used.add(num)
-      }
-    }
-    return null
-  }, [effectiveConflictMap, effectiveMissingMap, preview])
-
-  if (!preview || !open) return null
+    for (const [key, decision] of Object.entries(conflicts)) if (decision.action === 'add_separate') check(key, decision)
+    for (const [key, decision] of Object.entries(newScenes)) if (decision.action === 'add') check(key, decision)
+    return found
+  }, [conflicts, missing, newScenes, preview])
+  const errorCount = Object.keys(errors).length
 
   const colorMeta = REVISION_COLOR_META[preview.fileMeta.revisionColor]
+  const { conflictsCount, newCount, missingCount, unchangedCount } = preview.summary
 
-  const handleMergeAllConflicts = () => {
-    const next: typeof conflictActions = {}
-    for (const c of preview.conflicts) {
-      next[c.conflictKey] = {
-        action: c.existing ? 'merge' : 'add_separate',
-        sceneNumber: c.suggestedRenameNumber,
-        slugline: c.incoming.slugline,
-      }
-    }
-    setConflictActions(next)
-  }
-
-  const handleOmitAllMissing = () => {
-    const next: typeof missingActions = {}
-    for (const m of preview.missingScenes) {
-      next[m.id] = 'mark_omitted'
-    }
-    setMissingActions(next)
-  }
+  const updateConflict = (key: string, patch: Partial<SceneDecision<ConflictAction>>) =>
+    setConflicts(current => ({ ...current, [key]: { ...current[key], ...patch } }))
+  const updateNew = (key: string, patch: Partial<SceneDecision<NewAction>>) =>
+    setNewScenes(current => ({ ...current, [key]: { ...current[key], ...patch } }))
 
   const handleCancelUpload = async () => {
-    if (committing || cancelling) return
-    setCancelling(true)
+    if (busy) return
+    setBusy('cancel')
     try {
-      if (projectId && preview.stagingId) {
-        await screenplayService.cancelStagingUpload(projectId, preview.stagingId)
-      }
+      if (preview.stagingId) await screenplayService.cancelStagingUpload(projectId, preview.stagingId)
+      showSuccess('Upload cancelled. Nothing was changed.')
     } catch {
-      // Staging cleanup is best-effort
-    } finally {
-      setCancelling(false)
-      onClose()
+      // The server removes unfinished uploads by itself after 15 minutes.
     }
+    setBusy(null)
+    onClose()
   }
 
   const handleCommit = async () => {
-    if (!projectId || !preview.stagingId || committing || duplicateRenameError) return
-    setCommitting(true)
+    if (!preview.stagingId || busy || errorCount > 0) return
+    setBusy('commit')
+    const edited = (decision: SceneDecision<string>) => ({
+      editedSceneNumber: decision.sceneNumber.trim(),
+      editedSlugline: decision.slugline.trim(),
+    })
     try {
-      const payload: UploadCommitPayload = {
+      const { summary } = await screenplayService.commitUpload(projectId, {
         stagingId: preview.stagingId,
         importMode: 'merge',
         resolutions: {
-          conflicts: preview.conflicts.map(c => {
-            const dec = effectiveConflictMap[c.conflictKey]
-            return {
-              conflictKey: c.conflictKey,
-              action: dec.action,
-              ...(dec.action === 'add_separate'
-                ? {
-                    editedSceneNumber: dec.sceneNumber.trim(),
-                    editedSlugline: dec.slugline.trim(),
-                  }
-                : {}),
-            }
-          }),
-          newScenes: preview.newScenes.map(n => {
-            const dec = effectiveNewMap[n.tempKey]
-            return {
-              tempKey: n.tempKey,
-              action: dec.action,
-              editedSceneNumber: dec.sceneNumber.trim(),
-              editedSlugline: dec.slugline.trim(),
-            }
-          }),
-          missingScenes: preview.missingScenes.map(m => ({
-            sceneId: m.id,
-            action: effectiveMissingMap[m.id],
+          conflicts: Object.entries(conflicts).map(([conflictKey, decision]) => ({
+            conflictKey,
+            action: decision.action,
+            ...(decision.action === 'add_separate' ? edited(decision) : {}),
           })),
+          newScenes: Object.entries(newScenes).map(([tempKey, decision]) => ({
+            tempKey,
+            action: decision.action,
+            ...(decision.action === 'add' ? edited(decision) : {}),
+          })),
+          missingScenes: Object.entries(missing).map(([sceneId, action]) => ({ sceneId, action })),
         },
-      }
-
-      const res = await screenplayService.commitUpload(projectId, payload)
+      })
       await onCommitted()
       showSuccess(
-        `${colorMeta.label} synced: ${res.summary.updatedCount} merged, ${res.summary.addedCount} added, ${res.summary.omittedCount} omitted.`,
+        `${preview.fileMeta.draftLabel} synced: ${summary.updatedCount} merged, ${summary.addedCount} added, ${summary.omittedCount} omitted.`,
       )
       onClose()
     } catch (error) {
-      showError(resolveErrorMessage(error, 'Could not commit draft merge.'))
+      showError(resolveErrorMessage(error, 'Could not apply this draft. Nothing was changed.'))
     } finally {
-      setCommitting(false)
+      setBusy(null)
     }
   }
+
+  const buttonMotion = !reducedMotion && 'active:scale-[0.98]'
+  const helperClass =
+    'cursor-pointer rounded px-2 py-1 text-[11.5px] font-medium transition-colors duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-55'
 
   return (
     <AppModal
       open={open}
-      onClose={() => void handleCancelUpload()}
+      // Escape, the backdrop and the close button ask first: closing throws the review away.
+      onClose={() => setConfirmingCancel(current => !current)}
+      isSubmitting={busy !== null}
       kicker="Draft Upload Preview"
       title={`Review Changes for ${preview.fileMeta.draftLabel}`}
-      subtitle={`${colorMeta.label} · ${preview.fileMeta.totalScenes} scenes parsed (${preview.fileMeta.totalPages} pages)`}
+      subtitle={`${colorMeta.label} · ${countLabel(preview.fileMeta.totalScenes, 'scene', 'scenes')} · ${countLabel(preview.fileMeta.totalPages, 'page', 'pages')}`}
       maxWidthClassName="max-w-4xl"
       footer={
-        <div className="flex w-full flex-wrap items-center justify-between gap-3">
-          {duplicateRenameError ? (
-            <p className="text-[12px] font-medium text-red-500">{duplicateRenameError}</p>
-          ) : (
-            <p className="text-[12px] text-[color:var(--app-muted)]">
-              Director shots and department links are preserved on merged scenes.
+        confirmingCancel ? (
+          <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-3">
+            <p className="text-[12.5px] font-medium text-[color:var(--app-text)]">
+              Cancel this upload? Your choices are discarded and no scenes are changed.
             </p>
-          )}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={committing || cancelling}
-              onClick={() => void handleCancelUpload()}
-              className={cn(
-                FORM_BTN_SECONDARY,
-                'cursor-pointer transition-all duration-150 ease-out disabled:cursor-not-allowed',
-                !reducedMotion && 'active:scale-[0.98]',
-              )}
-            >
-              {cancelling ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
-              <span>Cancel Upload</span>
-            </button>
-            <button
-              type="button"
-              disabled={committing || Boolean(duplicateRenameError)}
-              onClick={() => void handleCommit()}
-              className={cn(
-                FORM_BTN_PRIMARY,
-                'cursor-pointer transition-all duration-150 ease-out disabled:cursor-not-allowed',
-                !reducedMotion && 'active:scale-[0.98]',
-              )}
-            >
-              {committing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <GitMerge className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>{committing ? 'Syncing Script...' : 'Apply & Sync Script'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                ref={keepReviewingRef}
+                type="button"
+                disabled={busy !== null}
+                onClick={() => setConfirmingCancel(false)}
+                className={cn(FORM_BTN_SECONDARY, 'cursor-pointer', buttonMotion)}
+              >
+                Keep Reviewing
+              </button>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void handleCancelUpload()}
+                className={cn(FORM_BTN_DANGER, 'cursor-pointer', buttonMotion)}
+              >
+                {busy === 'cancel' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                <span>Discard Upload</span>
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex w-full flex-wrap items-center justify-between gap-3">
+            {errorCount > 0 ? (
+              <p role="status" className="text-[12px] font-medium text-red-600 dark:text-red-400">
+                {countLabel(errorCount, 'scene needs', 'scenes need')} a fix before syncing.
+              </p>
+            ) : (
+              <p className="text-[12px] text-[color:var(--app-muted)]">
+                Merged scenes keep their shots, links, and progress.
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void handleCancelUpload()}
+                className={cn(FORM_BTN_SECONDARY, 'cursor-pointer', buttonMotion)}
+              >
+                {busy === 'cancel' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                <span>Cancel Upload</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy !== null || errorCount > 0}
+                onClick={() => void handleCommit()}
+                className={cn(FORM_BTN_PRIMARY, 'cursor-pointer', buttonMotion)}
+              >
+                {busy === 'commit' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <GitMerge className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{busy === 'commit' ? 'Syncing Script...' : 'Apply & Sync Script'}</span>
+              </button>
+            </div>
+          </div>
+        )
       }
     >
       <div className="space-y-6">
-        {/* Boxless Summary Strip */}
         <div className="flex flex-wrap items-center justify-between gap-3 py-1">
-          <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
-            <span className="font-semibold text-amber-600 dark:text-amber-400">
-              {preview.summary.conflictsCount} Conflicts
-            </span>
-            <span className="text-[color:var(--app-muted)]">·</span>
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-              {preview.summary.newCount} New
-            </span>
-            <span className="text-[color:var(--app-muted)]">·</span>
-            <span className="font-semibold text-[color:var(--app-text)]">
-              {preview.summary.missingCount} Missing
-            </span>
-            <span className="text-[color:var(--app-muted)]">·</span>
-            <span className="text-[color:var(--app-muted)]">
-              {preview.summary.unchangedCount} Unchanged
-            </span>
-          </div>
-
+          <p className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold tabular-nums">
+            <span className="text-amber-700 dark:text-amber-400">{countLabel(conflictsCount, 'Conflict', 'Conflicts')}</span>
+            <span aria-hidden="true" className="text-[color:var(--app-muted)]">·</span>
+            <span className="text-emerald-700 dark:text-emerald-400">{newCount} New</span>
+            <span aria-hidden="true" className="text-[color:var(--app-muted)]">·</span>
+            <span className="text-[color:var(--app-text)]">{missingCount} Missing</span>
+            <span aria-hidden="true" className="text-[color:var(--app-muted)]">·</span>
+            <span className="font-medium text-[color:var(--app-muted)]">{unchangedCount} Unchanged</span>
+          </p>
           <div className="flex flex-wrap items-center gap-2">
-            {preview.conflicts.length > 0 ? (
+            {conflictsCount > 0 ? (
               <button
                 type="button"
-                onClick={handleMergeAllConflicts}
-                className="cursor-pointer rounded px-2 py-1 text-[11.5px] font-medium text-[color:var(--app-accent)] transition-colors hover:bg-[color:var(--app-accent-soft)]"
+                disabled={busy !== null}
+                onClick={() => setConflicts(defaultConflicts())}
+                className={cn(helperClass, 'text-[color:var(--app-accent)] hover:bg-[color:var(--app-accent-soft)]')}
               >
                 Merge all conflicts
               </button>
             ) : null}
-            {preview.missingScenes.length > 0 ? (
+            {missingCount > 0 ? (
               <button
                 type="button"
-                onClick={handleOmitAllMissing}
-                className="cursor-pointer rounded px-2 py-1 text-[11.5px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-muted)]"
+                disabled={busy !== null}
+                onClick={() => setMissing(defaultMissing())}
+                className={cn(helperClass, 'text-[color:var(--app-text-secondary)] hover:bg-[color:var(--app-surface-muted)]')}
               >
                 Keep all missing as omitted
               </button>
@@ -307,244 +433,145 @@ export function ConflictResolutionModal({
           </div>
         </div>
 
-        <TaperedDivider />
-
-        {/* Conflicts / Matching Scenes Section */}
-        {preview.conflicts.length > 0 ? (
-          <section className="space-y-4">
-            <h4 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
-              Conflicts &amp; Revised Scenes ({preview.conflicts.length})
-            </h4>
-
-            <div className="divide-y divide-[color:var(--app-hairline)]">
-              {preview.conflicts.map(conflict => {
-                const choice = effectiveConflictMap[conflict.conflictKey]
-                return (
-                  <div key={conflict.conflictKey} className="space-y-3 py-4">
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                      {/* Existing */}
-                      <div className="space-y-1.5 border-l-2 border-l-[color:var(--app-border-strong)] pl-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
-                            Existing Scene
-                          </span>
-                          {conflict.existing?.isWrapped ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
-                              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                              <span>Already Wrapped</span>
-                            </span>
-                          ) : null}
-                          {conflict.existing && conflict.existing.shotCount > 0 ? (
-                            <span className="rounded bg-[color:var(--app-surface-muted)] px-1.5 py-0.5 text-[10.5px] font-medium text-[color:var(--app-text-secondary)]">
-                              {conflict.existing.shotCount} Shots
-                            </span>
-                          ) : null}
-                          {conflict.existing && conflict.existing.linkedDeptCount > 0 ? (
-                            <span className="rounded bg-[color:var(--app-surface-muted)] px-1.5 py-0.5 text-[10.5px] font-medium text-[color:var(--app-text-secondary)]">
-                              {conflict.existing.linkedDeptCount} Linked Items
-                            </span>
-                          ) : null}
-                        </div>
-
-                        {conflict.existing ? (
-                          <>
-                            <p className="text-[13px] font-semibold text-[color:var(--app-text)]">
-                              {formatSceneShortCode(conflict.existing.sceneNumber)} · {conflict.existing.slugline}
-                            </p>
-                            <p className="text-[11.5px] text-[color:var(--app-muted)]">
-                              {formatPageEighths(conflict.existing.pageEighths)}
-                              {conflict.existing.characters.length > 0
-                                ? ` · ${conflict.existing.characters.slice(0, 3).join(', ')}`
-                                : ''}
-                            </p>
-                          </>
-                        ) : (
-                          <p className="text-[12.5px] text-[color:var(--app-muted)]">
-                            Duplicate scene number inside this uploaded draft.
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Incoming */}
-                      <div className="space-y-1.5 border-l-2 border-l-[color:var(--app-accent)] pl-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[color:var(--app-accent)]">
-                            Incoming Draft
-                          </span>
-                          {conflict.incoming.diffHighlights.map(tag => (
-                            <span
-                              key={tag}
-                              className="rounded bg-[color:var(--app-accent-soft)] px-1.5 py-0.5 text-[10.5px] font-medium text-[color:var(--app-accent-soft-text)]"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                        <p className="text-[13px] font-semibold text-[color:var(--app-text)]">
-                          {formatSceneShortCode(conflict.incoming.sceneNumber)} · {conflict.incoming.slugline}
-                        </p>
-                        <p className="text-[11.5px] text-[color:var(--app-muted)]">
-                          {formatPageEighths(conflict.incoming.pageEighths)}
-                          {conflict.incoming.characters.length > 0
-                            ? ` · ${conflict.incoming.characters.slice(0, 3).join(', ')}`
-                            : ''}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Action Controls */}
-                    <div className="flex flex-wrap items-center gap-2">
-                      {conflict.existing ? (
-                        <AppTooltip content="Updates scene text cleanly while keeping shots, links, and wrap status.">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConflictActions(prev => ({
-                                ...prev,
-                                [conflict.conflictKey]: { ...choice, action: 'merge' },
-                              }))
-                            }
-                            className={cn(
-                              'inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-all duration-150 ease-out',
-                              choice.action === 'merge'
-                                ? 'border-[color:var(--app-accent)] bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
-                                : 'border-[color:var(--app-border)] text-[color:var(--app-text-secondary)] hover:bg-[color:var(--app-surface-hover)]',
-                            )}
-                          >
-                            <GitMerge className="h-3 w-3" aria-hidden="true" />
-                            <span>Merge with older</span>
-                          </button>
-                        </AppTooltip>
-                      ) : null}
-
-                      <AppTooltip content="Keeps older scene untouched and adds this incoming scene under a separate number.">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConflictActions(prev => ({
-                              ...prev,
-                              [conflict.conflictKey]: { ...choice, action: 'add_separate' },
-                            }))
-                          }
-                          className={cn(
-                            'inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-all duration-150 ease-out',
-                            choice.action === 'add_separate'
-                              ? 'border-[color:var(--app-accent)] bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
-                              : 'border-[color:var(--app-border)] text-[color:var(--app-text-secondary)] hover:bg-[color:var(--app-surface-hover)]',
-                          )}
-                        >
-                          <Plus className="h-3 w-3" aria-hidden="true" />
-                          <span>Add separately</span>
-                        </button>
-                      </AppTooltip>
-
-                      <AppTooltip content="Ignores the incoming scene and preserves the older scene as is.">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConflictActions(prev => ({
-                              ...prev,
-                              [conflict.conflictKey]: { ...choice, action: 'discard_incoming' },
-                            }))
-                          }
-                          className={cn(
-                            'inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-all duration-150 ease-out',
-                            choice.action === 'discard_incoming'
-                              ? 'border-red-500/50 bg-red-500/10 text-red-600 dark:text-red-400'
-                              : 'border-[color:var(--app-border)] text-[color:var(--app-text-secondary)] hover:bg-[color:var(--app-surface-hover)]',
-                          )}
-                        >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
-                          <span>Remove / Keep older</span>
-                        </button>
-                      </AppTooltip>
-                    </div>
-
-                    {choice.action === 'add_separate' ? (
-                      <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
-                        <input
-                          type="text"
-                          value={choice.sceneNumber}
-                          onChange={e =>
-                            setConflictActions(prev => ({
-                              ...prev,
-                              [conflict.conflictKey]: {
-                                ...choice,
-                                action: 'add_separate',
-                                sceneNumber: e.target.value,
-                              },
-                            }))
-                          }
-                          placeholder="New Scene # (e.g. 4B)"
-                          className={cn(FORM_INPUT_CLASS, 'h-8 text-[12px]')}
-                        />
-                        <input
-                          type="text"
-                          value={choice.slugline}
-                          onChange={e =>
-                            setConflictActions(prev => ({
-                              ...prev,
-                              [conflict.conflictKey]: {
-                                ...choice,
-                                action: 'add_separate',
-                                slugline: e.target.value,
-                              },
-                            }))
-                          }
-                          placeholder="Slugline"
-                          className={cn(FORM_INPUT_CLASS, 'h-8 text-[12px] sm:col-span-2')}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-                )
-              })}
-            </div>
-          </section>
-        ) : null}
-
-        {/* New Scenes Section */}
-        {preview.newScenes.length > 0 ? (
+        {conflictsCount > 0 ? (
           <>
             <TaperedDivider />
-            <section className="space-y-3">
-              <h4 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
-                New Scenes Added in Draft ({preview.newScenes.length})
-              </h4>
+            <section className="space-y-2">
+              <h3 className={SECTION_TITLE}>Conflicts and Matching Scenes ({conflictsCount})</h3>
+              <div className="divide-y divide-[color:var(--app-hairline)]">
+                {preview.conflicts.map(item => {
+                  const { existing, incoming, conflictKey } = item
+                  const decision = conflicts[conflictKey]
+                  return (
+                    <div key={conflictKey} className="space-y-3 py-4">
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <div className="min-w-0 space-y-1.5 border-l-2 border-l-[color:var(--app-border-strong)] pl-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
+                              Existing Scene
+                            </span>
+                            {existing ? <ProgressChips {...existing} /> : null}
+                          </div>
+                          {existing ? (
+                            <SceneSummary scene={existing} />
+                          ) : (
+                            <p className="text-[12.5px] text-[color:var(--app-muted)]">
+                              No older scene to merge with. This draft uses the number {incoming.sceneNumber} more than once.
+                            </p>
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-1.5 border-l-2 border-l-[color:var(--app-accent)] pl-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[color:var(--app-accent)]">
+                              Incoming Scene
+                            </span>
+                            {incoming.diffHighlights.map(text => (
+                              <Chip key={text} tone="accent">{text}</Chip>
+                            ))}
+                          </div>
+                          <SceneSummary scene={incoming} />
+                        </div>
+                      </div>
+
+                      <ChoiceGroup<ConflictAction>
+                        label={`Decision for ${formatSceneShortCode(incoming.sceneNumber)}`}
+                        value={decision.action}
+                        disabled={busy !== null}
+                        onChange={action => updateConflict(conflictKey, { action })}
+                        options={[
+                          ...(existing
+                            ? [{
+                                value: 'merge' as const,
+                                label: 'Merge with older',
+                                icon: GitMerge,
+                                tooltip: 'Updates the script text and keeps shots, links, and wrap status.',
+                              }]
+                            : []),
+                          {
+                            value: 'add_separate',
+                            label: 'Add separately',
+                            icon: Plus,
+                            tooltip: existing
+                              ? 'Leaves the older scene untouched and adds this one under its own number.'
+                              : 'Adds this scene under its own number.',
+                          },
+                          {
+                            value: 'discard_incoming',
+                            label: existing ? 'Remove / Keep older' : 'Remove',
+                            icon: Trash2,
+                            danger: true,
+                            tooltip: existing
+                              ? 'Skips the incoming scene and leaves the older one as it is.'
+                              : 'Skips this scene.',
+                          },
+                        ]}
+                      />
+                      {decision.action === 'add_separate' ? (
+                        <SceneEditFields
+                          {...decision}
+                          error={errors[conflictKey]}
+                          disabled={busy !== null}
+                          onChange={patch => updateConflict(conflictKey, patch)}
+                        />
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          </>
+        ) : null}
+
+        {newCount > 0 ? (
+          <>
+            <TaperedDivider />
+            <section className="space-y-2">
+              <h3 className={SECTION_TITLE}>New Scenes ({newCount})</h3>
               <div className="divide-y divide-[color:var(--app-hairline)]">
                 {preview.newScenes.map(item => {
-                  const dec = effectiveNewMap[item.tempKey]
+                  const decision = newScenes[item.tempKey]
+                  const code = formatSceneShortCode(decision.sceneNumber)
+                  const error = errors[item.tempKey]
+                  const editing = decision.action === 'add' && (editingNew.has(item.tempKey) || Boolean(error))
                   return (
-                    <div key={item.tempKey} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium text-[color:var(--app-text)]">
-                          {formatSceneShortCode(dec.sceneNumber)} · {dec.slugline}
-                        </p>
-                        <p className="text-[11.5px] text-[color:var(--app-muted)]">
-                          {formatPageEighths(item.pageEighths)}
-                          {item.characters.length > 0 ? ` · ${item.characters.slice(0, 3).join(', ')}` : ''}
-                        </p>
+                    <div key={item.tempKey} className="space-y-2 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className={cn('min-w-0 flex-1 space-y-0.5', decision.action === 'skip' && 'opacity-55')}>
+                          <SceneSummary scene={{ ...item, ...decision }} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {decision.action === 'add' && !editing ? (
+                            <button
+                              type="button"
+                              disabled={busy !== null}
+                              onClick={() => setEditingNew(current => new Set(current).add(item.tempKey))}
+                              className={cn(helperClass, 'inline-flex items-center gap-1 text-[color:var(--app-text-secondary)] hover:bg-[color:var(--app-surface-muted)]')}
+                              aria-label={`Edit ${code}`}
+                            >
+                              <Pencil className="h-3 w-3" aria-hidden="true" />
+                              <span>Edit</span>
+                            </button>
+                          ) : null}
+                          <ChoiceGroup<NewAction>
+                            label={`Decision for new scene ${code}`}
+                            value={decision.action}
+                            disabled={busy !== null}
+                            onChange={action => updateNew(item.tempKey, { action })}
+                            options={[
+                              { value: 'add', label: 'Add', tooltip: 'Adds this scene as Drafted.' },
+                              { value: 'skip', label: 'Skip', tooltip: 'Leaves this scene out.' },
+                            ]}
+                          />
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setNewActions(prev => ({
-                            ...prev,
-                            [item.tempKey]: {
-                              ...dec,
-                              action: dec.action === 'add' ? 'skip' : 'add',
-                            },
-                          }))
-                        }
-                        className={cn(
-                          'cursor-pointer rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors',
-                          dec.action === 'add'
-                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                            : 'border-[color:var(--app-border)] text-[color:var(--app-muted)]',
-                        )}
-                      >
-                        {dec.action === 'add' ? 'Include New Scene' : 'Skipped'}
-                      </button>
+                      {editing ? (
+                        <SceneEditFields
+                          {...decision}
+                          error={error}
+                          disabled={busy !== null}
+                          onChange={patch => updateNew(item.tempKey, patch)}
+                        />
+                      ) : null}
                     </div>
                   )
                 })}
@@ -553,79 +580,79 @@ export function ConflictResolutionModal({
           </>
         ) : null}
 
-        {/* Missing Scenes Section */}
-        {preview.missingScenes.length > 0 ? (
+        {missingCount > 0 ? (
           <>
             <TaperedDivider />
-            <section className="space-y-3">
-              <h4 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
-                Missing from New Draft ({preview.missingScenes.length})
-              </h4>
+            <section className="space-y-2">
+              <h3 className={SECTION_TITLE}>Missing from This Draft ({missingCount})</h3>
               <div className="divide-y divide-[color:var(--app-hairline)]">
-                {preview.missingScenes.map(item => {
-                  const action = effectiveMissingMap[item.id]
-                  return (
-                    <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium text-[color:var(--app-text)]">
-                          {formatSceneShortCode(item.sceneNumber)} · {item.slugline}
-                        </p>
-                        <p className="text-[11.5px] text-[color:var(--app-muted)]">
-                          {item.shotCount} Shots · {item.linkedDeptCount} Linked Items
-                        </p>
+                {preview.missingScenes.map(item => (
+                  <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="break-words text-[13px] font-semibold text-[color:var(--app-text)]">
+                        {formatSceneShortCode(item.sceneNumber)} · {item.slugline}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <ProgressChips {...item} isWrapped={item.status === 'wrapped'} />
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMissingActions(prev => ({
-                            ...prev,
-                            [item.id]: action === 'mark_omitted' ? 'keep_active' : 'mark_omitted',
-                          }))
-                        }
-                        className={cn(
-                          'cursor-pointer rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors',
-                          action === 'mark_omitted'
-                            ? 'border-[color:var(--app-border)] bg-[color:var(--app-surface-muted)] text-[color:var(--app-text-secondary)]'
-                            : 'border-[color:var(--app-accent)] bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]',
-                        )}
-                      >
-                        {action === 'mark_omitted' ? 'Mark Omitted' : 'Keep Active'}
-                      </button>
                     </div>
-                  )
-                })}
+                    <ChoiceGroup<MissingAction>
+                      label={`Decision for missing scene ${formatSceneShortCode(item.sceneNumber)}`}
+                      value={missing[item.id]}
+                      disabled={busy !== null}
+                      onChange={action => setMissing(current => ({ ...current, [item.id]: action }))}
+                      options={[
+                        {
+                          value: 'mark_omitted',
+                          label: 'Mark Omitted',
+                          tooltip: 'Takes the scene out of the timeline. Shots and links are kept.',
+                        },
+                        {
+                          value: 'keep_active',
+                          label: 'Keep Active',
+                          tooltip: 'Keeps the scene in the timeline as a manual scene.',
+                        },
+                      ]}
+                    />
+                  </div>
+                ))}
               </div>
             </section>
           </>
         ) : null}
 
-        {/* Collapsible Unchanged Matches */}
-        {preview.unchangedMatches.length > 0 ? (
+        {unchangedCount > 0 ? (
           <>
             <TaperedDivider />
             <section className="space-y-2">
               <button
                 type="button"
-                onClick={() => setShowUnchanged(prev => !prev)}
-                className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] font-medium text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]"
+                aria-expanded={showUnchanged}
+                onClick={() => setShowUnchanged(current => !current)}
+                className="inline-flex cursor-pointer items-center gap-1.5 text-left text-[12px] font-medium text-[color:var(--app-muted)] transition-colors duration-150 ease-out hover:text-[color:var(--app-text)]"
               >
-                {showUnchanged ? (
-                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
+                <ChevronRight
+                  className={cn('h-3.5 w-3.5 shrink-0', showUnchanged && 'rotate-90', !reducedMotion && 'transition-transform duration-150 ease-out')}
+                  aria-hidden="true"
+                />
                 <span>
-                  {preview.unchangedMatches.length} unchanged scene(s) will keep their current progress and links
+                  {unchangedCount === 1
+                    ? '1 unchanged scene will keep its current progress and links'
+                    : `${unchangedCount} unchanged scenes will keep their current progress and links`}
                 </span>
               </button>
               {showUnchanged ? (
-                <div className="space-y-1 pl-5 text-[12px] text-[color:var(--app-muted)]">
-                  {preview.unchangedMatches.map(u => (
-                    <p key={u.existingId}>
-                      {formatSceneShortCode(u.sceneNumber)} · {u.slugline}
-                    </p>
+                <ul className="space-y-1.5 pl-5 text-[12px] text-[color:var(--app-text-secondary)]">
+                  {preview.unchangedMatches.map(item => (
+                    <li key={item.existingId} className="flex flex-wrap items-center gap-1.5">
+                      <span>{formatSceneShortCode(item.sceneNumber)} · {item.slugline}</span>
+                      {normalizeSceneNumberKey(item.previousSceneNumber) !== normalizeSceneNumberKey(item.sceneNumber) ? (
+                        <Chip>Was {formatSceneShortCode(item.previousSceneNumber)}</Chip>
+                      ) : null}
+                      <Chip>{item.status === 'omitted' ? 'Back from omitted' : SCENE_STATUS_META[item.status].label}</Chip>
+                    </li>
                   ))}
-                </div>
+                </ul>
               ) : null}
             </section>
           </>
