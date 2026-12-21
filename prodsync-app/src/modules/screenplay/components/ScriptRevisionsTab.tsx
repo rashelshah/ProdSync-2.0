@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { ConfirmAppModal } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
-import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
 import {
@@ -201,18 +201,19 @@ export function ScriptRevisionsTab({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {permissions.canManageScripts ? (
-        <Surface variant="raised" padding="md" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[15px] font-semibold text-[color:var(--app-text)]">
-                Upload New Script Draft
-              </h2>
-              <p className="text-[12.5px] text-[color:var(--app-muted)]">
-                Accepted formats: .pdf, .fdx, .fountain, .docx (max 15 MB). Existing department links are preserved on re-import.
-              </p>
-            </div>
+        <section className="space-y-5">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
+              Draft Upload
+            </p>
+            <h2 className="text-[15px] font-semibold text-[color:var(--app-text)]">
+              Upload New Script Draft
+            </h2>
+            <p className="text-[12.5px] text-[color:var(--app-muted)]">
+              Accepted formats: .pdf, .fdx, .fountain, .docx (max 15 MB). Existing department links are preserved on re-import.
+            </p>
           </div>
 
           <div
@@ -223,10 +224,10 @@ export function ScriptRevisionsTab({
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
             className={cn(
-              'flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-7 text-center transition-colors',
+              'flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-6 py-8 text-center transition-colors',
               isDragging
                 ? 'border-[color:var(--app-accent)] bg-[color:var(--app-accent-soft)]'
-                : 'border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-recessed)]',
+                : 'border-[color:var(--app-border-strong)]/80 bg-[color:var(--app-surface-recessed)]/50 hover:border-[color:var(--app-accent)]/60 hover:bg-[color:var(--app-surface-hover)]',
             )}
           >
             <input
@@ -305,7 +306,7 @@ export function ScriptRevisionsTab({
           </div>
 
           {uploadError ? (
-            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50/70 px-3 py-2.5 text-[12.5px] text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-300">
+            <div className="flex items-start gap-2 border-l-2 border-red-500 bg-red-50/70 px-3 py-2.5 text-[12.5px] text-red-700 dark:bg-red-500/10 dark:text-red-300">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{uploadError}</span>
             </div>
@@ -332,130 +333,134 @@ export function ScriptRevisionsTab({
               <span>{uploadStep !== 'idle' ? STEP_LABELS[uploadStep] : 'Upload & Sync Scenes'}</span>
             </button>
           </div>
-        </Surface>
+        </section>
       ) : null}
 
-      <div className="space-y-3">
-        <h3 className="text-[14px] font-semibold text-[color:var(--app-text)]">
-          Script Revision History ({scripts.length})
-        </h3>
+      {permissions.canManageScripts ? <TaperedDivider /> : null}
+
+      <section className="space-y-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="text-[14px] font-semibold text-[color:var(--app-text)]">
+            Script Revision History ({scripts.length})
+          </h3>
+        </div>
 
         {scripts.length === 0 ? (
-          <Surface variant="raised" padding="lg" className="text-center">
-            <p className="py-6 text-[13px] text-[color:var(--app-muted)]">
+          <div className="py-10 text-center">
+            <p className="text-[13px] text-[color:var(--app-muted)]">
               {permissions.canManageScripts
                 ? 'No script revisions uploaded yet. Upload your first draft above to extract and encrypt scene breakdowns.'
                 : 'No script has been uploaded for this production yet. Once Direction uploads a draft, you can read it with your watermarked viewer.'}
             </p>
-          </Surface>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3">
-            {scripts.map(script => {
-              const colorMeta = REVISION_COLOR_META[script.revisionColor]
-              return (
-                <Surface
-                  key={script.id}
-                  variant="raised"
-                  padding="sm"
-                  className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)]">
-                      <FileText className="h-4 w-4 text-[color:var(--app-accent)]" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-[14px] font-semibold text-[color:var(--app-text)]">
-                          {script.title}
-                        </p>
-                        <span
-                          className={cn(
-                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset',
-                            colorMeta.badgeClass,
-                          )}
-                        >
-                          <span className={cn('h-1.5 w-1.5 rounded-full', colorMeta.dotClass)} />
-                          <span>{script.draftLabel}</span>
-                        </span>
-                        {script.isActive ? (
-                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-300">
-                            Active
+          <div>
+            <TaperedDivider />
+            <div className="divide-y divide-[color:var(--app-hairline)]">
+              {scripts.map(script => {
+                const colorMeta = REVISION_COLOR_META[script.revisionColor]
+                return (
+                  <div
+                    key={script.id}
+                    className="flex flex-col gap-3 px-2 py-4 transition-colors hover:bg-[color:var(--app-surface-hover)] sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <FileText className="mt-1 h-4 w-4 shrink-0 text-[color:var(--app-accent)]" aria-hidden="true" />
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate text-[14px] font-semibold text-[color:var(--app-text)]">
+                            {script.title}
+                          </p>
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset',
+                              colorMeta.badgeClass,
+                            )}
+                          >
+                            <span className={cn('h-1.5 w-1.5 rounded-full', colorMeta.dotClass)} />
+                            <span>{script.draftLabel}</span>
                           </span>
-                        ) : null}
-                        {script.isLocked ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[color:var(--app-surface-muted)] px-2 py-0.5 text-[10.5px] font-semibold text-[color:var(--app-text-secondary)]">
-                            <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                            <span>Locked</span>
-                          </span>
-                        ) : null}
-                      </div>
-                      <p className="text-[12px] text-[color:var(--app-muted)]">
-                        {[
-                          `.${script.fileFormat.toUpperCase()}`,
-                          `${script.totalScenes} scenes`,
-                          script.totalPages != null ? `${script.totalPages} pages` : null,
-                          script.uploadedByName ? `Uploaded by ${script.uploadedByName}` : null,
-                          new Date(script.createdAt).toLocaleDateString(),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenScriptReader(script.id)}
-                      className={cn(FORM_BTN_PRIMARY, 'h-8 px-3 text-[12px]')}
-                    >
-                      <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Read Script</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDownload(script)}
-                      disabled={downloadingId === script.id}
-                      className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-[12px]')}
-                    >
-                      {downloadingId === script.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      <span>Download</span>
-                    </button>
-                    {permissions.canManageScripts ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setLockTarget(script)}
-                          className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-[12px]')}
-                        >
+                          {script.isActive ? (
+                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-300">
+                              Active
+                            </span>
+                          ) : null}
                           {script.isLocked ? (
-                            <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          <span>{script.isLocked ? 'Unlock' : 'Lock'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(script)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[color:var(--app-border)] text-[color:var(--app-muted)] hover:border-red-400/50 hover:text-red-500"
-                          aria-label={`Delete ${script.draftLabel}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      </>
-                    ) : null}
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[color:var(--app-surface-muted)] px-2 py-0.5 text-[10.5px] font-semibold text-[color:var(--app-text-secondary)]">
+                              <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                              <span>Locked</span>
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-[12px] text-[color:var(--app-muted)]">
+                          {[
+                            `.${script.fileFormat.toUpperCase()}`,
+                            `${script.totalScenes} scenes`,
+                            script.totalPages != null ? `${script.totalPages} pages` : null,
+                            script.uploadedByName ? `Uploaded by ${script.uploadedByName}` : null,
+                            new Date(script.createdAt).toLocaleDateString(),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenScriptReader(script.id)}
+                        className={cn(FORM_BTN_PRIMARY, 'h-8 px-3 text-[12px]')}
+                      >
+                        <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Read Script</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDownload(script)}
+                        disabled={downloadingId === script.id}
+                        className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-[12px]')}
+                      >
+                        {downloadingId === script.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>Download</span>
+                      </button>
+                      {permissions.canManageScripts ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setLockTarget(script)}
+                            className={cn(FORM_BTN_SECONDARY, 'h-8 px-2.5 text-[12px]')}
+                          >
+                            {script.isLocked ? (
+                              <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>{script.isLocked ? 'Unlock' : 'Lock'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(script)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[color:var(--app-muted)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-red-500"
+                            aria-label={`Delete ${script.draftLabel}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
                   </div>
-                </Surface>
-              )
-            })}
+                )
+              })}
+            </div>
+            <TaperedDivider />
           </div>
         )}
-      </div>
+      </section>
 
       <ConfirmAppModal
         open={Boolean(lockTarget)}

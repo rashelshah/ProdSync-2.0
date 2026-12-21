@@ -100,7 +100,7 @@ export function WatermarkedScriptReaderModal({
       ) : null}
 
       {data ? (
-        <div className="relative overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] p-5 sm:p-8 select-none">
+        <div className="relative overflow-hidden py-2 select-none">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 grid grid-cols-2 gap-12 overflow-hidden p-8 opacity-[0.065] dark:opacity-[0.09]"

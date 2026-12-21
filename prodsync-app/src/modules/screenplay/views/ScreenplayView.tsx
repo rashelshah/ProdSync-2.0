@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { ModuleTabs, type ModuleTabItem } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
-import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY } from '@/components/shared/formClasses'
 import { ErrorState } from '@/components/system/SystemStates'
 import { useTheme } from '@/components/theme/ThemeProvider'
@@ -37,7 +37,7 @@ const VALID_TABS = new Set<ScreenplayTabId>(['timeline', 'scenes', 'scripts', 'n
 
 function ScreenplaySkeleton() {
   return (
-    <div className="page-shell space-y-6 animate-pulse">
+    <div className="page-shell space-y-7 animate-pulse">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-2">
           <div className="h-3 w-36 rounded bg-[color:var(--app-surface-muted)]" />
@@ -51,14 +51,22 @@ function ScreenplaySkeleton() {
           <div key={idx} className="h-4 w-32 rounded bg-[color:var(--app-surface-muted)]" />
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {[0, 1, 2].map(idx => (
-          <div key={idx} className="h-36 rounded-xl bg-[color:var(--app-surface-muted)]" />
+          <div key={idx} className="space-y-2.5 py-2">
+            <div className="h-3 w-24 rounded bg-[color:var(--app-surface-muted)]" />
+            <div className="h-5 w-48 rounded bg-[color:var(--app-surface-muted)]" />
+            <div className="h-4 w-full rounded bg-[color:var(--app-surface-muted)]" />
+          </div>
         ))}
       </div>
-      <div className="space-y-2">
+      <TaperedDivider />
+      <div className="divide-y divide-[color:var(--app-hairline)]">
         {[0, 1, 2, 3, 4].map(idx => (
-          <div key={idx} className="h-14 rounded-xl bg-[color:var(--app-surface-muted)]" />
+          <div key={idx} className="flex items-center justify-between py-4">
+            <div className="h-4 w-72 rounded bg-[color:var(--app-surface-muted)]" />
+            <div className="h-6 w-24 rounded bg-[color:var(--app-surface-muted)]" />
+          </div>
         ))}
       </div>
     </div>
@@ -159,12 +167,10 @@ export function ScreenplayView() {
 
   if (!projectId) {
     return (
-      <div className="page-shell">
-        <Surface variant="raised" padding="lg" className="text-center">
-          <p className="py-6 text-[13.5px] text-[color:var(--app-muted)]">
-            Select or create a project first to open Direction &amp; Screenplay.
-          </p>
-        </Surface>
+      <div className="page-shell py-12 text-center">
+        <p className="text-[13.5px] text-[color:var(--app-muted)]">
+          Select or create a project first to open Direction &amp; Screenplay.
+        </p>
       </div>
     )
   }
@@ -195,7 +201,7 @@ export function ScreenplayView() {
   const isDrawerOpen = Boolean(urlSceneId && (activeTab === 'timeline' || activeTab === 'scenes'))
 
   return (
-    <div className="page-shell space-y-6">
+    <div className="page-shell space-y-7">
       <PageHeader
         eyebrow={activeProject ? `${activeProject.name} · Direction & Screenplay` : 'Direction & Screenplay'}
         title="Direction & Screenplay"

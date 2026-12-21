@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Check, Clapperboard, Edit3, Loader2, NotebookPen, Plus, Trash2 } from 'lucide-react'
 import { AppSelect } from '@/components/shared/AppSelect'
-import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import {
   FORM_BTN_PRIMARY,
   FORM_BTN_SECONDARY,
@@ -190,28 +190,28 @@ export function DirectorNotesTab({
 
   if (nonOmittedScenes.length === 0) {
     return (
-      <Surface variant="raised" padding="lg" className="text-center">
-        <div className="mx-auto flex max-w-md flex-col items-center gap-3 py-8">
+      <div className="py-12 text-center">
+        <div className="mx-auto flex max-w-md flex-col items-center gap-3">
           <Clapperboard className="h-7 w-7 text-[color:var(--app-accent)]" aria-hidden="true" />
           <p className="text-[13px] text-[color:var(--app-muted)]">
             No active scenes available yet. Upload a screenplay or add a scene manually to start logging director notes and shot lists.
           </p>
         </div>
-      </Surface>
+      </div>
     )
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       {/* Pinned Scene Selector */}
-      <Surface variant="raised" padding="sm" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
+      <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2.5">
           <NotebookPen className="h-4 w-4 text-[color:var(--app-accent)]" aria-hidden="true" />
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
               Selected Scene
             </p>
-            <p className="text-[13px] font-medium text-[color:var(--app-text)]">
+            <p className="text-[13.5px] font-semibold text-[color:var(--app-text)]">
               {defaultScene ? formatSceneOptionLabel(defaultScene) : 'Choose a scene'}
             </p>
           </div>
@@ -226,12 +226,14 @@ export function DirectorNotesTab({
             ariaLabel="Select scene for shot list"
           />
         </div>
-      </Surface>
+      </section>
+
+      <TaperedDivider />
 
       {/* Add / Edit Shot Form */}
       {permissions.canManageDirectorNotes ? (
-        <Surface variant="raised" padding="md">
-          <form onSubmit={handleSubmit} className="space-y-3">
+        <>
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-[14px] font-semibold text-[color:var(--app-text)]">
                 {editingNote ? 'Edit Shot / Director Note' : 'Log Shot or Director Note'}
@@ -317,104 +319,110 @@ export function DirectorNotesTab({
               </button>
             </div>
           </form>
-        </Surface>
+
+          <TaperedDivider />
+        </>
       ) : null}
 
       {/* Notes & Shot List */}
       {notesQuery.isLoading ? (
-        <div className="space-y-2.5">
+        <div className="divide-y divide-[color:var(--app-hairline)]">
           {[0, 1, 2].map(idx => (
-            <div key={idx} className="h-16 animate-pulse rounded-xl bg-[color:var(--app-surface-muted)]" />
+            <div key={idx} className="h-16 animate-pulse py-3" />
           ))}
         </div>
       ) : notes.length === 0 ? (
-        <Surface variant="raised" padding="lg" className="text-center">
-          <p className="py-6 text-[13px] text-[color:var(--app-muted)]">
+        <div className="py-10 text-center">
+          <p className="text-[13px] text-[color:var(--app-muted)]">
             No shots or director notes logged for {defaultScene ? formatSceneShortCode(defaultScene.sceneNumber) : 'this scene'} yet. Add your first shot above to build the scene breakdown.
           </p>
-        </Surface>
+        </div>
       ) : (
-        <div className="divide-y divide-[color:var(--app-hairline)] overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)]">
-          {notes.map(note => (
-            <div
-              key={note.id}
-              className="flex items-start gap-3 px-4 py-3.5 transition-colors hover:bg-[color:var(--app-surface-hover)]"
-            >
-              <button
-                type="button"
-                onClick={() => void handleToggleCompleted(note)}
-                disabled={!permissions.canManageDirectorNotes}
-                aria-label={note.isCompleted ? 'Mark shot incomplete' : 'Mark shot complete'}
-                className={cn(
-                  'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors',
-                  note.isCompleted
-                    ? 'border-emerald-500 bg-emerald-500 text-white'
-                    : 'border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-recessed)]',
-                  !permissions.canManageDirectorNotes && 'cursor-default opacity-80',
-                )}
+        <div>
+          <TaperedDivider />
+          <div className="divide-y divide-[color:var(--app-hairline)]">
+            {notes.map(note => (
+              <div
+                key={note.id}
+                className="flex items-start gap-3 px-2 py-3.5 transition-colors hover:bg-[color:var(--app-surface-hover)]"
               >
-                {note.isCompleted ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-              </button>
-
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  {note.shotNumber ? (
-                    <span className="rounded bg-[color:var(--app-surface-muted)] px-2 py-0.5 text-[11.5px] font-semibold text-[color:var(--app-text)]">
-                      Shot {note.shotNumber}
-                    </span>
-                  ) : null}
-                  {note.shotType ? (
-                    <span className="rounded-full border border-[color:var(--app-border)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)]">
-                      {note.shotType}
-                    </span>
-                  ) : null}
-                  {note.lensNotes ? (
-                    <span className="text-[11.5px] text-[color:var(--app-muted)]">
-                      {note.lensNotes}
-                    </span>
-                  ) : null}
-                </div>
-                <p
+                <button
+                  type="button"
+                  onClick={() => void handleToggleCompleted(note)}
+                  disabled={!permissions.canManageDirectorNotes}
+                  aria-label={note.isCompleted ? 'Mark shot incomplete' : 'Mark shot complete'}
                   className={cn(
-                    'text-[13px] leading-relaxed text-[color:var(--app-text)]',
-                    note.isCompleted && 'line-through text-[color:var(--app-muted)]',
+                    'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors',
+                    note.isCompleted
+                      ? 'border-emerald-500 bg-emerald-500 text-white'
+                      : 'border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-recessed)]',
+                    !permissions.canManageDirectorNotes && 'cursor-default opacity-80',
                   )}
                 >
-                  {note.note}
-                </p>
-                <p className="text-[11px] text-[color:var(--app-muted)]">
-                  {note.createdByName ?? 'Direction'} · {new Date(note.createdAt).toLocaleString()}
-                </p>
-              </div>
+                  {note.isCompleted ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+                </button>
 
-              {permissions.canManageDirectorNotes ? (
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingNote(note)
-                      setShotNumber(note.shotNumber ?? '')
-                      setShotType(note.shotType ?? 'Wide')
-                      setLensNotes(note.lensNotes ?? '')
-                      setNoteText(note.note)
-                    }}
-                    className={cn(FORM_BTN_SECONDARY, 'h-7 px-2 text-[11px]')}
-                    aria-label="Edit shot note"
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {note.shotNumber ? (
+                      <span className="rounded bg-[color:var(--app-surface-muted)] px-2 py-0.5 text-[11.5px] font-semibold text-[color:var(--app-text)]">
+                        Shot {note.shotNumber}
+                      </span>
+                    ) : null}
+                    {note.shotType ? (
+                      <span className="rounded-full bg-[color:var(--app-surface-muted)]/70 px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)]">
+                        {note.shotType}
+                      </span>
+                    ) : null}
+                    {note.lensNotes ? (
+                      <span className="text-[11.5px] text-[color:var(--app-muted)]">
+                        {note.lensNotes}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p
+                    className={cn(
+                      'text-[13px] leading-relaxed text-[color:var(--app-text)]',
+                      note.isCompleted && 'line-through text-[color:var(--app-muted)]',
+                    )}
                   >
-                    <Edit3 className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(note)}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[color:var(--app-border)] text-[color:var(--app-muted)] hover:border-red-400/50 hover:text-red-500"
-                    aria-label="Delete shot note"
-                  >
-                    <Trash2 className="h-3 w-3" aria-hidden="true" />
-                  </button>
+                    {note.note}
+                  </p>
+                  <p className="text-[11px] text-[color:var(--app-muted)]">
+                    {note.createdByName ?? 'Direction'} · {new Date(note.createdAt).toLocaleString()}
+                  </p>
                 </div>
-              ) : null}
-            </div>
-          ))}
+
+                {permissions.canManageDirectorNotes ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingNote(note)
+                        setShotNumber(note.shotNumber ?? '')
+                        setShotType(note.shotType ?? 'Wide')
+                        setLensNotes(note.lensNotes ?? '')
+                        setNoteText(note.note)
+                      }}
+                      className={cn(FORM_BTN_SECONDARY, 'h-7 px-2 text-[11px]')}
+                      aria-label="Edit shot note"
+                    >
+                      <Edit3 className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(note)}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[color:var(--app-muted)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-red-500"
+                      aria-label="Delete shot note"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+          <TaperedDivider />
         </div>
       )}
     </div>
