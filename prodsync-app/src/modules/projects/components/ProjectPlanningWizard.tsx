@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { Check, CircleHelp } from 'lucide-react'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { ScreenplayFilterBanner } from '@/components/shared/ScreenplayFilterBanner'
 import { Surface } from '@/components/shared/Surface'
 import { BudgetSheet } from '@/modules/projects/components/BudgetSheet'
 import { BudgetTopsheet } from '@/modules/projects/components/BudgetTopsheet'
@@ -35,8 +36,8 @@ import { projectsService } from '@/services/projects.service'
 import { cn, formatCurrency } from '@/utils'
 import type { PlanningSectionType, ProjectCurrency, ProjectPhase, ProjectPlanningSection, ProjectRecord, ProjectStage } from '@/types'
 
-type CastRow = { id: string; category: string; estimatedCount: number; estimatedRate: number; estimatedDays: number }
-type ExpenseItem = { id: string; item: string; qty: number; unit: string; rate: number; numberOfDays: number; bufferPercent: number; notes: string; sortOrder: number; isPlanned: boolean }
+type CastRow = { id: string; category: string; estimatedCount: number; estimatedRate: number; estimatedDays: number; sceneId?: string | null; sceneLabel?: string | null }
+type ExpenseItem = { id: string; item: string; qty: number; unit: string; rate: number; numberOfDays: number; bufferPercent: number; sceneId?: string | null; sceneLabel?: string | null; notes: string; sortOrder: number; isPlanned: boolean }
 type ExpenseDepartment = { id: string; name: string; moduleKey: string; isCustom: boolean; sortOrder: number; items: ExpenseItem[] }
 type PlanningAction = 'save-draft' | 'save-continue' | null
 
@@ -113,6 +114,8 @@ function newExpenseItem(label = 'Line Item', sortOrder = 0): ExpenseItem {
     rate: 0,
     numberOfDays: 1,
     bufferPercent: 0,
+    sceneId: null,
+    sceneLabel: null,
     notes: '',
     sortOrder,
     isPlanned: false,
@@ -153,6 +156,8 @@ function normalizeExpenseDepartments(payload: Record<string, unknown> | undefine
             rate: numberValue(itemRecord.rate),
             numberOfDays: normalizeExpenseDays(itemRecord.numberOfDays ?? itemRecord.dailyWagePerDay ?? itemRecord.dailyWage),
             bufferPercent: numberValue(itemRecord.bufferPercent),
+            sceneId: typeof itemRecord.sceneId === 'string' ? itemRecord.sceneId : null,
+            sceneLabel: typeof itemRecord.sceneLabel === 'string' ? itemRecord.sceneLabel : null,
             notes: String(itemRecord.notes ?? ''),
             sortOrder: Number(itemRecord.sortOrder ?? itemIndex),
             isPlanned: Boolean(itemRecord.isPlanned),
@@ -188,6 +193,8 @@ function normalizeExpenseDepartments(payload: Record<string, unknown> | undefine
         rate: numberValue(rowRecord.rate ?? rowRecord.estimatedBudget ?? 0),
         numberOfDays: normalizeExpenseDays(rowRecord.numberOfDays ?? rowRecord.dailyWagePerDay ?? rowRecord.dailyWage),
         bufferPercent: numberValue(rowRecord.bufferPercent ?? rowRecord.contingencyPercent ?? 0),
+        sceneId: typeof rowRecord.sceneId === 'string' ? rowRecord.sceneId : null,
+        sceneLabel: typeof rowRecord.sceneLabel === 'string' ? rowRecord.sceneLabel : null,
         notes: String(rowRecord.notes ?? ''),
         sortOrder: index,
         isPlanned: Boolean(rowRecord.isPlanned ?? rowRecord.planned ?? false),
@@ -216,6 +223,8 @@ function flattenExpenseDepartments(departments: ExpenseDepartment[]) {
       rate: item.rate,
       numberOfDays: item.numberOfDays,
       bufferPercent: item.bufferPercent,
+      sceneId: item.sceneId ?? null,
+      sceneLabel: item.sceneLabel ?? null,
       notes: item.notes,
       sortOrder: item.sortOrder,
       isPlanned: item.isPlanned,
@@ -260,12 +269,21 @@ export function ProjectBudget() {
 
 function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: string; budgetOnly?: boolean }) {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlSceneId = searchParams.get('scene')
+  const fromScreenplay = searchParams.get('from') === 'screenplay'
   const queryClient = useQueryClient()
   const user = useAuthStore(state => state.user)
   const setActiveProject = useProjectsStore(state => state.setActiveProject)
   const [activeAction, setActiveAction] = useState<PlanningAction>(null)
   const [importOpen, setImportOpen] = useState(false)
-  const [stepIndex, setStepIndex] = useState(budgetOnly ? steps.length - 1 : 0)
+  const [stepIndex, setStepIndex] = useState(() => {
+    if (budgetOnly && urlSceneId) {
+      const expenseIdx = steps.findIndex(item => item.id === 'expense_planning')
+      return expenseIdx >= 0 ? expenseIdx : steps.length - 1
+    }
+    return budgetOnly ? steps.length - 1 : 0
+  })
   const isDraftMode = projectId === 'new'
   const currentStep = steps[stepIndex]
   const [hydrated, setHydrated] = useState(false)
@@ -311,6 +329,14 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
           queryClient.invalidateQueries({ queryKey: ['reports-departments', projectId] }),
           queryClient.invalidateQueries({ queryKey: ['budget-allocations', projectId] }),
         ])
+      }
+
+      if (
+        input.sectionType === 'expense_planning'
+        || input.sectionType === 'crew_planning'
+        || input.sectionType === 'cast_planning'
+      ) {
+        await queryClient.invalidateQueries({ queryKey: ['screenplay-scenes', projectId] })
       }
 
       if (planning?.project.projectPhase === 'planning' && result.project.projectPhase === 'pre_production') {
@@ -673,6 +699,19 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
         }
       />
 
+      <ScreenplayFilterBanner
+        projectId={projectId}
+        sceneId={urlSceneId}
+        fromScreenplay={fromScreenplay}
+        entityLabel="budget line items"
+        onClearSceneFilter={() => {
+          const next = new URLSearchParams(searchParams)
+          next.delete('scene')
+          next.delete('from')
+          setSearchParams(next, { replace: true })
+        }}
+      />
+
       <Surface variant="raised" padding="none" className="sheet-book overflow-hidden rounded-[10px]">
         <SheetTabs
           current={stepIndex}
@@ -690,6 +729,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
             departments={crewDepartments}
             setDepartments={setCrewDepartments}
             currency={currency}
+            sceneFilterId={urlSceneId}
           />
         )}
         {currentStep.id === 'cast_planning' && (
@@ -699,6 +739,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
             rows={castRows}
             setRows={setCastRows}
             currency={currency}
+            sceneFilterId={urlSceneId}
           />
         )}
         {currentStep.id === 'expense_planning' && (
@@ -708,6 +749,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
             departments={expenseDepartments}
             setDepartments={setExpenseDepartments}
             currency={currency}
+            sceneFilterId={urlSceneId}
           />
         )}
         {currentStep.id === 'budget_review' && (
@@ -936,6 +978,7 @@ const crewColumns: SheetColumn<CrewPlanningRole>[] = [
   { key: 'shootDays', label: 'Days', kind: 'number', width: 96, hint: 'Expected shoot days for this role.' },
   { key: 'dailyWage', label: 'Daily Wage', kind: 'money', width: 150, hint: 'Expected daily wage for one person in this role.' },
   { key: 'total', label: 'Estimate', kind: 'total', width: 170, hint: 'Count × Days × Daily Wage' },
+  { key: 'sceneLabel', label: 'Scene', kind: 'scene', width: 220, hint: 'Optional screenplay scene linked to this role.' },
   { key: 'notes', label: 'Notes', kind: 'text', width: 220 },
   { key: 'isPlanned', label: 'Planned', kind: 'check', width: 84, hint: 'Tick a role once its numbers are settled.' },
 ]
@@ -946,6 +989,7 @@ const castColumns: SheetColumn<CastRow>[] = [
   { key: 'estimatedDays', label: 'Days', kind: 'number', width: 110, hint: 'Working days expected for this category.' },
   { key: 'estimatedRate', label: 'Per Day Cost', kind: 'money', width: 170, hint: 'Cost for one artist for one shoot day.' },
   { key: 'total', label: 'Estimate', kind: 'total', width: 190, hint: 'Artists × Days × Per Day Cost' },
+  { key: 'sceneLabel', label: 'Scene', kind: 'scene', width: 220, hint: 'Optional screenplay scene linked to this cast row.' },
 ]
 
 const expenseColumns: SheetColumn<ExpenseItem>[] = [
@@ -956,6 +1000,7 @@ const expenseColumns: SheetColumn<ExpenseItem>[] = [
   { key: 'numberOfDays', label: 'Days', kind: 'number', width: 80, min: 1, hint: 'Number of days the item is rented or used.' },
   { key: 'bufferPercent', label: 'Buffer %', kind: 'number', width: 104, hint: 'Extra contingency percentage for this line.' },
   { key: 'total', label: 'Estimate', kind: 'total', width: 150, hint: 'Qty × Rate × Days, plus the buffer' },
+  { key: 'sceneLabel', label: 'Scene', kind: 'scene', width: 220, hint: 'Optional screenplay scene linked to this line item.' },
   { key: 'notes', label: 'Notes', kind: 'text', width: 150 },
   { key: 'isPlanned', label: 'Planned', kind: 'check', width: 84, hint: 'Tick an item once its numbers are settled.' },
 ]
@@ -964,14 +1009,15 @@ const expenseColumns: SheetColumn<ExpenseItem>[] = [
 const inOrder = <T extends { sortOrder: number }>(items: T[]) => items.map((item, index) => item.sortOrder === index ? item : { ...item, sortOrder: index })
 
 function newCrewRole(): CrewPlanningRole {
-  return { id: `crew-role-${crypto.randomUUID()}`, role: 'Crew Role', estimatedCount: 0, shootDays: 0, dailyWage: 0, notes: '', sortOrder: 0, isPlanned: false, isPreset: false }
+  return { id: `crew-role-${crypto.randomUUID()}`, role: 'Crew Role', estimatedCount: 0, shootDays: 0, dailyWage: 0, sceneId: null, sceneLabel: null, notes: '', sortOrder: 0, isPlanned: false, isPreset: false }
 }
 
-export function CrewSheet({ projectId, departments, setDepartments, currency }: { projectId: string; departments: CrewPlanningDepartment[]; setDepartments: (next: CrewPlanningDepartment[]) => void; currency: ProjectCurrency }) {
+export function CrewSheet({ projectId, departments, setDepartments, currency, sceneFilterId }: { projectId: string; departments: CrewPlanningDepartment[]; setDepartments: (next: CrewPlanningDepartment[]) => void; currency: ProjectCurrency; sceneFilterId?: string | null }) {
   const sections = useMemo(() => departments.map(({ roles, ...department }) => ({ ...department, lines: roles })), [departments])
   return (
     <BudgetSheet
       title="Crew"
+      projectId={projectId}
       series={1}
       lineLabel="crew role"
       sections={sections}
@@ -980,17 +1026,19 @@ export function CrewSheet({ projectId, departments, setDepartments, currency }: 
       newLine={newCrewRole}
       currency={currency}
       storageKey={`prodsync.sheet.crew.${projectId}`}
+      sceneFilterId={sceneFilterId}
       onChange={next => setDepartments(inOrder(next).map(({ lines, ...department }) => ({ ...department, roles: inOrder(lines) })))}
     />
   )
 }
 
-function CastSheet({ projectId, rows, setRows, currency }: { projectId: string; rows: CastRow[]; setRows: (next: CastRow[]) => void; currency: ProjectCurrency }) {
+function CastSheet({ projectId, rows, setRows, currency, sceneFilterId }: { projectId: string; rows: CastRow[]; setRows: (next: CastRow[]) => void; currency: ProjectCurrency; sceneFilterId?: string | null }) {
   const sections = useMemo<SheetSection<CastRow>[]>(() => [{ id: 'cast', name: 'Cast', moduleKey: 'actors', isCustom: false, sortOrder: 0, lines: rows }], [rows])
   return (
     <BudgetSheet
       flat
       title="Cast"
+      projectId={projectId}
       series={2}
       lineLabel="category"
       sections={sections}
@@ -999,16 +1047,18 @@ function CastSheet({ projectId, rows, setRows, currency }: { projectId: string; 
       newLine={newCastRow}
       currency={currency}
       storageKey={`prodsync.sheet.cast.${projectId}`}
+      sceneFilterId={sceneFilterId}
       onChange={next => setRows(next[0].lines)}
     />
   )
 }
 
-function ExpenseSheet({ projectId, departments, setDepartments, currency }: { projectId: string; departments: ExpenseDepartment[]; setDepartments: (next: ExpenseDepartment[]) => void; currency: ProjectCurrency }) {
+function ExpenseSheet({ projectId, departments, setDepartments, currency, sceneFilterId }: { projectId: string; departments: ExpenseDepartment[]; setDepartments: (next: ExpenseDepartment[]) => void; currency: ProjectCurrency; sceneFilterId?: string | null }) {
   const sections = useMemo(() => departments.map(({ items, ...department }) => ({ ...department, lines: items })), [departments])
   return (
     <BudgetSheet
       title="Expenses"
+      projectId={projectId}
       series={3}
       lineLabel="line item"
       sections={sections}
@@ -1017,6 +1067,7 @@ function ExpenseSheet({ projectId, departments, setDepartments, currency }: { pr
       newLine={newExpenseItem}
       currency={currency}
       storageKey={`prodsync.sheet.expense.${projectId}`}
+      sceneFilterId={sceneFilterId}
       onChange={next => setDepartments(inOrder(next).map(({ lines, ...department }) => ({ ...department, items: inOrder(lines) })))}
     />
   )

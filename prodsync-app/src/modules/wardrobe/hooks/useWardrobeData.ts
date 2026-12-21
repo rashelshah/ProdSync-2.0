@@ -1,9 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { wardrobeService } from '@/services/wardrobe.service'
 
-export function useWardrobeData(projectId: string | null, filters: { scene?: string; character?: string }) {
+export function useWardrobeData(
+  projectId: string | null,
+  filters: { scene?: string; sceneId?: string; character?: string },
+) {
   const continuityQ = useQuery({
-    queryKey: ['wardrobe-continuity', projectId, filters.scene ?? '', filters.character ?? ''],
+    queryKey: ['wardrobe-continuity', projectId, filters.scene ?? '', filters.sceneId ?? '', filters.character ?? ''],
     queryFn: () => wardrobeService.getContinuity(projectId!, filters),
     staleTime: 5 * 60 * 1000,
     gcTime: 15 * 60 * 1000,

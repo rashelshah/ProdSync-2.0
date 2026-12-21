@@ -168,3 +168,28 @@ export function canManageWardrobeOperations(user: UserLike) {
 export function canDeleteWardrobeContinuity(user: UserLike) {
   return isProducerUser(user) || isCostumeSupervisor(user)
 }
+
+export function canAccessScreenplayWorkspace(user: UserLike) {
+  return Boolean(user?.modules.includes('screenplay'))
+}
+
+export function canManageScripts(user: UserLike) {
+  return Boolean(
+    user?.role === 'EP'
+      || hasProjectRole(user, ['Executive Producer', 'Director', 'Writer']),
+  )
+}
+
+export function canUpdateWorkingScene(user: UserLike) {
+  return Boolean(
+    user?.role === 'EP'
+      || hasProjectRole(user, ['Executive Producer', 'Director', '1st AD']),
+  )
+}
+
+export function canManageDirectorNotes(user: UserLike) {
+  return Boolean(
+    user?.role === 'EP'
+      || hasProjectRole(user, ['Executive Producer', 'Director', '1st AD', 'DOP']),
+  )
+}

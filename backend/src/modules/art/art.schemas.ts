@@ -13,6 +13,8 @@ export const artExpenseCreateSchema = z.object({
   quantity: z.coerce.number().int().min(1).max(10000).default(1),
   manualAmount: z.coerce.number().min(0).max(100000000).optional(),
   amount: z.coerce.number().min(0).max(100000000).optional(),
+  sceneId: uuidSchema.nullable().optional(),
+  sceneLabel: z.string().trim().max(160).nullable().optional(),
 }).refine(
   payload => payload.manualAmount !== undefined || payload.amount !== undefined,
   {
@@ -25,6 +27,8 @@ export const artExpenseCreateSchema = z.object({
   category: payload.category,
   quantity: payload.quantity,
   manualAmount: payload.manualAmount ?? payload.amount ?? 0,
+  sceneId: payload.sceneId ?? null,
+  sceneLabel: payload.sceneLabel ?? null,
 }))
 
 export const artPropCreateSchema = z.object({
@@ -51,6 +55,8 @@ export const artSetCreateSchema = z.object({
   actualCost: z.coerce.number().min(0).max(100000000).default(0),
   status: z.enum(['planned', 'in_progress', 'completed']).default('planned'),
   progressPercentage: z.coerce.number().int().min(0).max(100).default(0),
+  sceneId: uuidSchema.nullable().optional(),
+  sceneLabel: z.string().trim().max(160).nullable().optional(),
 })
 
 export const artSetUpdateSchema = z.object({
@@ -59,6 +65,8 @@ export const artSetUpdateSchema = z.object({
   actualCost: z.coerce.number().min(0).max(100000000).optional(),
   status: z.enum(['planned', 'in_progress', 'completed']).optional(),
   progressPercentage: z.coerce.number().int().min(0).max(100).optional(),
+  sceneId: uuidSchema.nullable().optional(),
+  sceneLabel: z.string().trim().max(160).nullable().optional(),
 })
 
 export type ArtProjectQuery = z.infer<typeof artProjectQuerySchema>

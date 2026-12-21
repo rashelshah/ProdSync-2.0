@@ -50,6 +50,8 @@ export async function invalidateProjectData(
       ['actors-payments', projectId],
       ['actors-looks', projectId],
       ['actors-alerts', projectId],
+      ['screenplay-scenes', projectId],
+      ['screenplay-scripts', projectId],
     ]
 
     for (const queryKey of projectScopedKeys) {

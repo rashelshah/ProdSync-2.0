@@ -13,6 +13,8 @@ export const cameraWishlistCreateSchema = z.object({
   vendorName: z.string().trim().max(160).optional(),
   estimatedRate: z.coerce.number().min(0).max(100000000).optional(),
   quantity: z.coerce.number().int().min(1).max(10000).default(1),
+  sceneId: uuidSchema.nullable().optional(),
+  sceneLabel: z.string().trim().max(160).nullable().optional(),
 })
 
 export const cameraWishlistUpdateSchema = cameraWishlistCreateSchema.partial().extend({
@@ -24,6 +26,8 @@ export const cameraRequestCreateSchema = z.object({
   itemName: z.string().trim().min(2).max(160),
   quantity: z.coerce.number().int().min(1).max(10000).default(1),
   notes: z.string().trim().max(1000).optional(),
+  sceneId: uuidSchema.nullable().optional(),
+  sceneLabel: z.string().trim().max(160).nullable().optional(),
 })
 
 export const cameraRequestUpdateSchema = z.object({

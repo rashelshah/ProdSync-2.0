@@ -25,6 +25,8 @@ export interface ActorCallSheet {
   callTime: string
   actorName: string
   characterName: string | null
+  sceneId?: string | null
+  sceneLabel?: string | null
   assignments: ActorCallSheetAssignment[]
   notes: string | null
   createdAt: string
@@ -51,6 +53,8 @@ export interface ActorLook {
   projectId: string
   actorName: string
   characterName: string | null
+  sceneId?: string | null
+  sceneLabel?: string | null
   imageUrl: string | null
   notes: string | null
   createdAt: string
@@ -109,6 +113,8 @@ export interface CreateActorCallSheetInput {
   assignments: ActorCallSheetAssignment[]
   actorName?: string
   characterName?: string
+  sceneId?: string | null
+  sceneLabel?: string | null
   notes?: string
 }
 
@@ -130,6 +136,8 @@ export interface CreateActorLookInput {
   projectId: string
   actorName: string
   characterName?: string
+  sceneId?: string | null
+  sceneLabel?: string | null
   notes?: string
   image: File
 }

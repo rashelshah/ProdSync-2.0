@@ -16,6 +16,7 @@ import {
 import { FormField as AppFormField, AppModal } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
+import { SceneSelect } from '@/components/shared/SceneSelect'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import {
   FORM_BTN_DANGER,
@@ -358,6 +359,8 @@ function StartTripModalInner({
   const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([])
   const [searchingDest, setSearchingDest] = useState(false)
   const [purpose, setPurpose] = useState<string>('Cast Pickup')
+  const [sceneId, setSceneId] = useState<string | null>(null)
+  const [sceneLabel, setSceneLabel] = useState('')
   const [odometerKm, setOdometerKm] = useState(
     defaultVehicle?.lastOdometer ? String(defaultVehicle.lastOdometer) : '',
   )
@@ -435,6 +438,8 @@ function StartTripModalInner({
       origin: origin.trim() || undefined,
       destination: destination.trim() || undefined,
       purpose: purpose.trim() || undefined,
+      sceneId: sceneId ?? null,
+      sceneLabel: sceneLabel.trim() || null,
       odometerKm: odometerKm.trim() ? Number(odometerKm) : undefined,
     })
   }
@@ -580,6 +585,20 @@ function StartTripModalInner({
           </AppFormField>
         ) : null}
       </div>
+
+      <AppFormField label="Linked Scene" hint="Optional screenplay link">
+        <SceneSelect
+          projectId={projectId}
+          value={sceneId}
+          sceneLabel={sceneLabel}
+          disabled={isSubmitting}
+          placeholder="Select or enter scene..."
+          onChange={(selection) => {
+            setSceneId(selection.sceneId)
+            setSceneLabel(selection.sceneLabel || selection.sceneNumber)
+          }}
+        />
+      </AppFormField>
 
       {displayError ? (
         <div className="border-l-2 border-red-500 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-500 dark:text-red-400">

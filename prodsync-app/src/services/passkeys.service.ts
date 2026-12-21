@@ -82,6 +82,28 @@ export function isWebAuthnCancellation(error: unknown): boolean {
   return false
 }
 
+export function isWebAuthnDuplicateDevice(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const name = (error as { name?: unknown }).name
+  const status = (error as { status?: unknown }).status
+  const msg = (error as { message?: unknown }).message
+  if (name === 'InvalidStateError' || status === 409) return true
+  if (
+    typeof msg === 'string' &&
+    /previously registered|already registered|already has a passkey|invalidstateerror|authenticator was previously/i.test(msg)
+  ) {
+    return true
+  }
+  return false
+}
+
+export type PasskeyRegistrationStage = 'waiting' | 'linking'
+
+export interface RegisterPasskeyOptions {
+  deviceName?: string
+  onStageChange?: (stage: PasskeyRegistrationStage) => void
+}
+
 export const passkeysService = {
   async signInWithPasskey(): Promise<PasskeyLoginResult> {
     if (!isWebAuthnSupported()) {
@@ -111,10 +133,17 @@ export const passkeysService = {
     return readApiJson<PasskeyLoginResult>(verifyRes)
   },
 
-  async registerPasskey(customDeviceName?: string): Promise<LinkedPasskey> {
+  async registerPasskey(customDeviceNameOrOptions?: string | RegisterPasskeyOptions): Promise<LinkedPasskey> {
     if (!isWebAuthnSupported()) {
       throw new Error('Passkeys are not supported on this browser.')
     }
+
+    const opts: RegisterPasskeyOptions =
+      typeof customDeviceNameOrOptions === 'string'
+        ? { deviceName: customDeviceNameOrOptions }
+        : (customDeviceNameOrOptions ?? {})
+
+    opts.onStageChange?.('waiting')
 
     const optRes = await apiFetch('/auth/passkeys/register/options', {
       method: 'POST',
@@ -126,8 +155,11 @@ export const passkeysService = {
 
     const attestationResponse = await startRegistration({ optionsJSON: options })
 
+    opts.onStageChange?.('linking')
+
+    const customName = opts.deviceName?.trim()
     const resolvedDeviceName =
-      customDeviceName?.trim() ||
+      customName ||
       getPasskeyDeviceName({
         transports: attestationResponse.response?.transports ?? [],
       })
@@ -137,7 +169,7 @@ export const passkeysService = {
       body: JSON.stringify({
         challengeToken,
         response: attestationResponse,
-        deviceName: customDeviceName?.trim() || undefined,
+        deviceName: customName || undefined,
         suggestedDeviceName: resolvedDeviceName,
       }),
     })

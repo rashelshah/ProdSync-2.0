@@ -22,6 +22,8 @@ export interface ArtExpenseRecord {
   createdById: string | null
   createdByName: string | null
   createdAt: string
+  sceneId?: string | null
+  sceneLabel?: string | null
   hasReceipt: boolean
   mismatchFlag: boolean
   approvalId: string | null
@@ -54,6 +56,8 @@ export interface ArtSetRecord {
   actualCost: number
   status: ArtSetStatus
   progressPercentage: number
+  sceneId?: string | null
+  sceneLabel?: string | null
   createdAt: string
   updatedAt: string
   isOverBudget: boolean

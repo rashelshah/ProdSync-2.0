@@ -1,0 +1,365 @@
+import { Router, type NextFunction, type Request, type Response } from 'express'
+import multer from 'multer'
+import { authMiddleware } from '../../middleware/auth.middleware'
+import { projectAccessMiddleware } from '../../middleware/projectAccess.middleware'
+import { createRateLimiter } from '../../middleware/rateLimit.middleware'
+import { asyncHandler } from '../../utils/asyncHandler'
+import {
+  canManageDirectorNotes,
+  canManageScripts,
+  canUpdateWorkingScene,
+} from '../../utils/departmentRoleAccess'
+import { HttpError } from '../../utils/httpError'
+import { requireModule } from '../../utils/projectRoles'
+import { gateUpload } from '../../utils/uploadGate'
+import { detectRequestedScriptFormat, MAX_SCRIPT_FILE_BYTES } from './screenplay.parser'
+import {
+  advanceTimelineSchema,
+  createDirectorNoteSchema,
+  createSceneSchema,
+  lockScriptSchema,
+  noteIdParamSchema,
+  sceneIdParamSchema,
+  screenplayProjectParamSchema,
+  scriptIdParamSchema,
+  updateDirectorNoteSchema,
+  updateSceneSchema,
+  updateSceneStatusSchema,
+  uploadScriptSchema,
+} from './screenplay.schemas'
+import {
+  advanceWorkingScene,
+  createManualScene,
+  createSceneDirectorNote,
+  deleteSceneDirectorNote,
+  deleteScriptRevision,
+  getProjectScenes,
+  getSceneDetail,
+  getScriptDownloadUrl,
+  listProjectScripts,
+  listSceneDirectorNotes,
+  readScriptForViewer,
+  setScriptLockState,
+  updateSceneDirectorNote,
+  updateSceneMetadata,
+  updateWorkingSceneStatus,
+  uploadProjectScript,
+} from './screenplay.service'
+
+export const screenplayRouter = Router({ mergeParams: true })
+
+const scriptUploadRateLimiter = createRateLimiter({
+  keyPrefix: 'script-upload',
+  windowMs: 60_000,
+  max: 10,
+  message: 'Too many script uploads. Please wait a minute before uploading another draft.',
+  keyFn: (req) => `${req.authUser?.id ?? req.ip ?? 'anon'}:${req.params?.projectId ?? 'none'}`,
+})
+
+const screenplayUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_SCRIPT_FILE_BYTES,
+    files: 1,
+  },
+  fileFilter: (_req, file, callback) => {
+    try {
+      detectRequestedScriptFormat(file.originalname)
+      callback(null, true)
+    } catch (error) {
+      callback(error instanceof Error ? error : new HttpError(400, 'Unsupported file format.'))
+    }
+  },
+})
+
+function requireCanManageScripts(req: Request, _res: Response, next: NextFunction) {
+  if (!canManageScripts(req)) {
+    return next(
+      new HttpError(
+        403,
+        'Only the Project Owner, Executive Producer, Director, or Writer can upload, lock, or delete scripts.',
+      ),
+    )
+  }
+  return next()
+}
+
+function requireCanUpdateWorkingScene(req: Request, _res: Response, next: NextFunction) {
+  if (!canUpdateWorkingScene(req)) {
+    return next(
+      new HttpError(
+        403,
+        'Only the Project Owner, Executive Producer, Director, or 1st AD can update working scene status.',
+      ),
+    )
+  }
+  return next()
+}
+
+function requireCanManageDirectorNotes(req: Request, _res: Response, next: NextFunction) {
+  if (!canManageDirectorNotes(req)) {
+    return next(
+      new HttpError(
+        403,
+        'Only the Project Owner, Executive Producer, Director, 1st AD, or DOP can manage shot lists and notes.',
+      ),
+    )
+  }
+  return next()
+}
+
+function getPermissions(req: Request) {
+  return {
+    canManageScripts: canManageScripts(req),
+    canUpdateWorkingScene: canUpdateWorkingScene(req),
+    canManageDirectorNotes: canManageDirectorNotes(req),
+  }
+}
+
+screenplayRouter.use(authMiddleware)
+
+screenplayRouter.post(
+  '/upload',
+  scriptUploadRateLimiter,
+  ...gateUpload('screenplay', screenplayUpload.single('file'), requireCanManageScripts),
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+    if (!req.file) throw new HttpError(400, 'Please select a screenplay file to upload.')
+
+    const input = uploadScriptSchema.parse(req.body)
+    const result = await uploadProjectScript({
+      projectId,
+      userId,
+      file: req.file,
+      input,
+    })
+
+    res.status(201).json(result)
+  }),
+)
+
+screenplayRouter.get(
+  '/scripts',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const scripts = await listProjectScripts(projectId)
+    res.json({ scripts, permissions: getPermissions(req) })
+  }),
+)
+
+screenplayRouter.patch(
+  '/scripts/:scriptId/lock',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageScripts,
+  asyncHandler(async (req, res) => {
+    const { projectId, scriptId } = scriptIdParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const { isLocked } = lockScriptSchema.parse(req.body)
+    const script = await setScriptLockState({ projectId, scriptId, isLocked, userId })
+    res.json({ script })
+  }),
+)
+
+screenplayRouter.delete(
+  '/scripts/:scriptId',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageScripts,
+  asyncHandler(async (req, res) => {
+    const { projectId, scriptId } = scriptIdParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    await deleteScriptRevision({ projectId, scriptId, userId })
+    res.json({ ok: true })
+  }),
+)
+
+screenplayRouter.get(
+  '/scripts/:scriptId/read',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId, scriptId } = scriptIdParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const result = await readScriptForViewer({
+      projectId,
+      scriptId,
+      userId,
+      fullName: req.authUser?.fullName ?? req.authUser?.email ?? 'ProdSync Member',
+      email: req.authUser?.email ?? null,
+    })
+    res.json(result)
+  }),
+)
+
+screenplayRouter.get(
+  '/scripts/:scriptId/download',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId, scriptId } = scriptIdParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const result = await getScriptDownloadUrl({ projectId, scriptId, userId })
+    res.json(result)
+  }),
+)
+
+screenplayRouter.get(
+  '/scenes',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const payload = await getProjectScenes(projectId, getPermissions(req))
+    res.json(payload)
+  }),
+)
+
+screenplayRouter.get(
+  '/scenes/:sceneId/read',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId, sceneId } = sceneIdParamSchema.parse(req.params)
+    const scene = await getSceneDetail(projectId, sceneId)
+    res.json({ scene })
+  }),
+)
+
+screenplayRouter.post(
+  '/scenes',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageScripts,
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const input = createSceneSchema.parse(req.body)
+    const scene = await createManualScene({ projectId, userId, input })
+    res.status(201).json({ scene })
+  }),
+)
+
+screenplayRouter.patch(
+  '/scenes/:sceneId',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageScripts,
+  asyncHandler(async (req, res) => {
+    const { projectId, sceneId } = sceneIdParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const input = updateSceneSchema.parse(req.body)
+    const scene = await updateSceneMetadata({ projectId, sceneId, userId, input })
+    res.json({ scene })
+  }),
+)
+
+screenplayRouter.patch(
+  '/scenes/:sceneId/status',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanUpdateWorkingScene,
+  asyncHandler(async (req, res) => {
+    const { projectId, sceneId } = sceneIdParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const input = updateSceneStatusSchema.parse(req.body)
+    const result = await updateWorkingSceneStatus({ projectId, sceneId, userId, input })
+    res.json(result)
+  }),
+)
+
+screenplayRouter.post(
+  '/timeline/advance',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanUpdateWorkingScene,
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const { nextSceneId } = advanceTimelineSchema.parse(req.body ?? {})
+    const result = await advanceWorkingScene({ projectId, userId, nextSceneId })
+    res.json(result)
+  }),
+)
+
+screenplayRouter.get(
+  '/scenes/:sceneId/notes',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId, sceneId } = sceneIdParamSchema.parse(req.params)
+    const notes = await listSceneDirectorNotes(projectId, sceneId)
+    res.json({ notes, permissions: getPermissions(req) })
+  }),
+)
+
+screenplayRouter.post(
+  '/scenes/:sceneId/notes',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageDirectorNotes,
+  asyncHandler(async (req, res) => {
+    const { projectId, sceneId } = sceneIdParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const input = createDirectorNoteSchema.parse(req.body)
+    const note = await createSceneDirectorNote({ projectId, sceneId, userId, input })
+    res.status(201).json({ note })
+  }),
+)
+
+screenplayRouter.patch(
+  '/scenes/:sceneId/notes/:noteId',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageDirectorNotes,
+  asyncHandler(async (req, res) => {
+    const { projectId, sceneId, noteId } = noteIdParamSchema.parse(req.params)
+    const input = updateDirectorNoteSchema.parse(req.body)
+    const note = await updateSceneDirectorNote({ projectId, sceneId, noteId, input })
+    res.json({ note })
+  }),
+)
+
+screenplayRouter.delete(
+  '/scenes/:sceneId/notes/:noteId',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageDirectorNotes,
+  asyncHandler(async (req, res) => {
+    const { projectId, sceneId, noteId } = noteIdParamSchema.parse(req.params)
+    await deleteSceneDirectorNote({ projectId, sceneId, noteId })
+    res.json({ ok: true })
+  }),
+)
+
+screenplayRouter.use((error: unknown, _req: Request, _res: Response, next: NextFunction) => {
+  const err = error && typeof error === 'object' ? (error as { name?: string; code?: string }) : null
+  if (err?.name === 'MulterError' && err.code === 'LIMIT_FILE_SIZE') {
+    return next(
+      new HttpError(413, 'This file exceeds the 15 MB limit. Try exporting a compressed PDF or .fdx file.'),
+    )
+  }
+  return next(error)
+})

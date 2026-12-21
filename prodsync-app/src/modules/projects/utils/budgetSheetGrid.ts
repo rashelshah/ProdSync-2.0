@@ -17,7 +17,7 @@ export type SheetColumn<L extends SheetLine> = {
   key: string
   label: string
   /** `total` is computed: it can be selected and copied but never written. */
-  kind: 'text' | 'number' | 'money' | 'check' | 'total'
+  kind: 'text' | 'number' | 'money' | 'check' | 'scene' | 'total'
   width?: number
   min?: number
   /** Show the column's sum in section and totals rows. */
@@ -32,7 +32,7 @@ export const accountCode = (series: number, section: number, line = 0) => String
 
 /** Value for the cell, or undefined when the text cannot go in this column (the cell then keeps what it had). */
 export function parseCell(column: Pick<SheetColumn<SheetLine>, 'kind' | 'min'>, raw: string): string | number | boolean | undefined {
-  if (column.kind === 'total') return undefined
+  if (column.kind === 'total' || column.kind === 'scene') return undefined
   if (column.kind === 'text') return raw.replace(/\s+/g, ' ').trim()
   if (column.kind === 'check') return /^(true|yes|y|1|x|✓)$/i.test(raw.trim())
 

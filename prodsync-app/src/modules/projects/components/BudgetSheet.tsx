@@ -3,9 +3,10 @@ import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, 
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
-  Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, DollarSign, Euro, FileText, Filter, GripVertical, Hash, IdCard,
+  Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clapperboard, Copy, DollarSign, Euro, FileText, Filter, GripVertical, Hash, IdCard,
   IndianRupee, Pencil, Plus, Search, StickyNote, Table2, Tag, Trash2, Undo2, type LucideIcon,
 } from 'lucide-react'
+import { SceneSelect } from '@/components/shared/SceneSelect'
 import { showError, showSuccess } from '@/lib/toast'
 import { accountCode, parseCell, pasteBlock, writeCell, type SheetColumn, type SheetLine, type SheetSection } from '@/modules/projects/utils/budgetSheetGrid'
 import { cn, formatCurrency } from '@/utils'
@@ -41,6 +42,7 @@ export function SheetHeadCell({ icon: Icon, children, className, title }: { icon
 
 interface BudgetSheetProps<L extends SheetLine> {
   title: string
+  projectId?: string | null
   /** First digit of the account codes on this sheet. */
   series: number
   sections: SheetSection<L>[]
@@ -54,10 +56,11 @@ interface BudgetSheetProps<L extends SheetLine> {
   flat?: boolean
   lineLabel: string
   storageKey: string
+  sceneFilterId?: string | null
 }
 
 export function BudgetSheet<L extends SheetLine>({
-  title, series, sections, columns, lineTotal, newLine, currency, onChange, flat = false, lineLabel, storageKey,
+  title, projectId, series, sections, columns, lineTotal, newLine, currency, onChange, flat = false, lineLabel, storageKey, sceneFilterId,
 }: BudgetSheetProps<L>) {
   const [active, setActive] = useState<CellRef | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
@@ -85,13 +88,14 @@ export function BudgetSheet<L extends SheetLine>({
     return {
       section,
       acct: accountCode(series, sectionIndex + 1),
-      open: flat || needle !== '' || !collapsed.includes(section.id),
+      open: flat || needle !== '' || Boolean(sceneFilterId) || !collapsed.includes(section.id),
       lines: section.lines
         .map((line, index) => ({ line, acct: flat ? accountCode(series, index + 1) : accountCode(series, sectionIndex + 1, index + 1) }))
-        .filter(({ line }) => (!hideEmpty || lineTotal(line) !== 0)
-          && (!needle || nameMatches || columns.some(column => column.kind === 'text' && String(line[column.key] ?? '').toLowerCase().includes(needle)))),
+        .filter(({ line }) => (!sceneFilterId || line.sceneId === sceneFilterId)
+          && (!hideEmpty || lineTotal(line) !== 0)
+          && (!needle || nameMatches || columns.some(column => (column.kind === 'text' || column.kind === 'scene') && String(line[column.key] ?? '').toLowerCase().includes(needle)))),
     }
-  }).filter(item => (!needle && !hideEmpty) || item.lines.length > 0), [collapsed, columns, flat, hideEmpty, lineTotal, needle, sections, series])
+  }).filter(item => (!needle && !hideEmpty && !sceneFilterId) || item.lines.length > 0), [collapsed, columns, flat, hideEmpty, lineTotal, needle, sceneFilterId, sections, series])
   const rows = useMemo(() => shown.flatMap(item => item.open ? item.lines.map(({ line }) => ({ line, sectionId: item.section.id })) : []), [shown])
 
   const activeRow = active ? rows.findIndex(row => row.line.id === active.line) : -1
@@ -136,6 +140,18 @@ export function BudgetSheet<L extends SheetLine>({
       return { ...section, lines }
     })
     if (changed) commit(next)
+  }
+
+  function writeScenePatch(lineId: string, sel: { sceneId: string | null; sceneLabel: string }) {
+    const next = sections.map(section => {
+      const lines = section.lines.map(line =>
+        line.id === lineId
+          ? { ...line, sceneId: sel.sceneId, sceneLabel: sel.sceneLabel || null }
+          : line,
+      )
+      return lines.every((line, index) => line === section.lines[index]) ? section : { ...section, lines }
+    })
+    commit(next)
   }
 
   function select(row: number, col: number) {
@@ -225,9 +241,14 @@ export function BudgetSheet<L extends SheetLine>({
       return
     }
     const cell = target.closest<HTMLElement>('td[data-line]')
-    if (!cell || target.closest('input, .sheet-handle')) return
+    if (!cell || target.closest('input, button, [role="combobox"], .sheet-handle')) return
     const next = { line: cell.dataset.line!, col: cell.dataset.col! }
     const column = columns.find(item => item.key === next.col)
+    if (column?.kind === 'scene') {
+      setEditing(null)
+      setActive(next)
+      return
+    }
     if (column?.kind === 'check' || (active?.line === next.line && active.col === next.col)) {
       if (column?.kind === 'check') {
         const line = rows.find(row => row.line.id === next.line)?.line
@@ -269,7 +290,7 @@ export function BudgetSheet<L extends SheetLine>({
       select(activeRow + wraps, wraps ? (wraps > 0 ? 0 : columns.length - 1) : next)
     } else if (event.key === 'Enter' || event.key === 'F2' || (event.key === ' ' && column.kind === 'check')) startEdit()
     else if (event.key === 'Backspace' || event.key === 'Delete') writeCells([line.id], column, parseCell(column, ''))
-    else if (event.key.length === 1 && !event.altKey && column.kind !== 'check') startEdit(event.key)
+    else if (event.key.length === 1 && !event.altKey && column.kind !== 'check' && column.kind !== 'scene') startEdit(event.key)
     else return
     event.preventDefault()
   }
@@ -333,7 +354,19 @@ export function BudgetSheet<L extends SheetLine>({
 
   const CurrencyIcon = currencyIcons[currency] ?? IndianRupee
   const columnIcon = (column: SheetColumn<L>, index: number): LucideIcon | undefined =>
-    column.kind === 'check' ? undefined : column.kind === 'number' ? Hash : column.kind !== 'text' ? CurrencyIcon : index === 0 ? FileText : column.key === 'notes' ? StickyNote : Tag
+    column.kind === 'check'
+      ? undefined
+      : column.kind === 'scene'
+        ? Clapperboard
+        : column.kind === 'number'
+          ? Hash
+          : column.kind !== 'text'
+            ? CurrencyIcon
+            : index === 0
+              ? FileText
+              : column.key === 'notes'
+                ? StickyNote
+                : Tag
   const allLines = sections.flatMap(section => section.lines)
   const sumCell = (column: SheetColumn<L>, lines: L[]) => column.kind === 'total'
     ? show('total', lines.reduce((sum, line) => sum + lineTotal(line), 0), currency)
@@ -445,6 +478,7 @@ export function BudgetSheet<L extends SheetLine>({
                               return (
                                 <LineRow
                                   key={line.id}
+                                  projectId={projectId}
                                   line={line}
                                   sectionId={section.id}
                                   acct={lineAcct}
@@ -457,6 +491,7 @@ export function BudgetSheet<L extends SheetLine>({
                                   editing={isActive ? editing : null}
                                   onCommit={isActive ? commitEdit : undefined}
                                   onCancel={isActive ? () => { refocusRef.current = true; setEditing(null) } : undefined}
+                                  onSceneChange={writeScenePatch}
                                 />
                               )
                             })}
@@ -535,7 +570,8 @@ function SortableBody({ id, disabled, children }: { id: string; disabled: boolea
   )
 }
 
-const LineRow = memo(function LineRow({ line, sectionId, acct, columns, total, currency, activeCol, fillCol, tabStop, editing, onCommit, onCancel }: {
+const LineRow = memo(function LineRow({ projectId, line, sectionId, acct, columns, total, currency, activeCol, fillCol, tabStop, editing, onCommit, onCancel, onSceneChange }: {
+  projectId?: string | null
   line: SheetLine
   sectionId: string
   acct: string
@@ -548,6 +584,7 @@ const LineRow = memo(function LineRow({ line, sectionId, acct, columns, total, c
   editing: string | null
   onCommit?: Commit
   onCancel?: () => void
+  onSceneChange?: (lineId: string, sel: { sceneId: string | null; sceneLabel: string }) => void
 }) {
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: line.id, data: { group: sectionId } })
   const name = String(line[columns[0].key] || 'row')
@@ -584,14 +621,24 @@ const LineRow = memo(function LineRow({ line, sectionId, acct, columns, total, c
               fillCol === column.key && !isActive && 'is-filling',
             )}
           >
-            {isEditing && onCommit && onCancel ? (
+            {column.kind === 'scene' ? (
+              <SceneSelect
+                projectId={projectId}
+                size="sm"
+                value={typeof line.sceneId === 'string' ? line.sceneId : null}
+                sceneLabel={typeof line.sceneLabel === 'string' ? line.sceneLabel : ''}
+                placeholder="Scene..."
+                triggerClassName="border-transparent bg-transparent hover:border-[color:var(--app-border)]"
+                onChange={sel => onSceneChange?.(line.id, { sceneId: sel.sceneId, sceneLabel: sel.sceneLabel || sel.sceneNumber })}
+              />
+            ) : isEditing && onCommit && onCancel ? (
               <CellInput initial={editing} label={`${column.label}, ${name}`} numeric={isNumeric(column.kind)} selectAll={editing === String(value ?? '')} onCommit={onCommit} onCancel={onCancel} />
             ) : column.kind === 'check' ? (
               <span role="checkbox" aria-checked={Boolean(value)} aria-label={`${column.label}: ${name}`} className={cn('inline-flex size-4 items-center justify-center rounded border align-middle', value ? 'border-[color:var(--app-accent)] bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)]' : 'border-[color:var(--app-border-strong)]')}>
                 {value ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
               </span>
             ) : show(column.kind, value, currency)}
-            {isActive && !isEditing && column.kind !== 'total' ? <span className="sheet-handle" title="Drag to fill" /> : null}
+            {isActive && !isEditing && column.kind !== 'total' && column.kind !== 'scene' ? <span className="sheet-handle" title="Drag to fill" /> : null}
           </td>
         )
       })}

@@ -6,6 +6,7 @@ import {
   BarChart3,
   BedDouble,
   Camera,
+  Clapperboard,
   FolderKanban,
   HardHat,
   LayoutDashboard,
@@ -56,7 +57,7 @@ const SIDEBAR_CATEGORIES: readonly SidebarCategoryDef[] = [
   {
     id: 'prep',
     label: 'Prep & Creative',
-    routeIds: ['locations', 'actors', 'wardrobe', 'expenses'],
+    routeIds: ['screenplay', 'locations', 'actors', 'wardrobe', 'expenses'],
   },
   {
     id: 'logistics',
@@ -74,6 +75,7 @@ const ROUTE_ICON_MAP: Record<AppRouteId, ComponentType<{ className?: string; str
   projects: FolderKanban,
   dashboard: LayoutDashboard,
   budget: Wallet,
+  screenplay: Clapperboard,
   locations: MapPin,
   actors: UsersRound,
   wardrobe: Shirt,
@@ -280,9 +282,18 @@ export function Sidebar({
                 <div className="space-y-0.5">
                   {category.items.map(item => {
                     const Icon = ROUTE_ICON_MAP[item.routeId] ?? LayoutDashboard
-                    const isActive = item.exact
-                      ? location.pathname === item.path
-                      : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)
+                    const resolvedTo =
+                      item.routeId === 'screenplay' && activeProjectId
+                        ? `/projects/${activeProjectId}/screenplay`
+                        : item.path
+                    const isActive =
+                      item.routeId === 'screenplay'
+                        ? location.pathname === '/screenplay'
+                          || location.pathname.startsWith('/screenplay/')
+                          || /^\/projects\/[^/]+\/screenplay(?:\/|$)/.test(location.pathname)
+                        : item.exact
+                          ? location.pathname === item.path
+                          : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)
 
                     const hasAlert =
                       (item.path === '/transport' ||
@@ -305,7 +316,7 @@ export function Sidebar({
                     return (
                       <NavLink
                         key={item.path}
-                        to={item.path}
+                        to={resolvedTo}
                         onClick={() => {
                           hideCollapsedTooltip()
                           if (isMobileOpen && onMobileClose) {

@@ -70,6 +70,8 @@ export const tripStartSchema = z.object({
   destination: z.string().trim().max(200).optional(),
   purpose: z.string().trim().max(500).optional(),
   callSheetReference: z.string().trim().max(120).optional(),
+  sceneId: uuidSchema.nullable().optional(),
+  sceneLabel: z.string().trim().max(160).nullable().optional(),
   odometerKm: z.number().min(0).max(10000000).optional(),
 })
 

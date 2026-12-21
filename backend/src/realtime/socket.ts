@@ -23,7 +23,7 @@ export interface ProjectRealtimeEventPayload {
 let io: Server | null = null
 
 const ALL_SUBSCRIBED_MODULES: readonly ModuleId[] = [
-  'dashboard', 'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe',
+  'dashboard', 'screenplay', 'transport', 'camera', 'crew', 'expenses', 'actors', 'wardrobe',
   'accommodation', 'food-beverages', 'locations', 'approvals', 'reports', 'settings',
 ]
 

@@ -10,7 +10,7 @@
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "node --test tests/rbac.test.js tests/approvals.test.js tests/uploads.test.js tests/storage.test.js tests/members.test.js tests/realtime.test.js tests/assistant.test.js tests/reports.test.js tests/projectLimit.test.js tests/fieldEncryption.test.js",
+    "test": "node --test tests/rbac.test.js tests/approvals.test.js tests/uploads.test.js tests/storage.test.js tests/members.test.js tests/realtime.test.js tests/assistant.test.js tests/reports.test.js tests/projectLimit.test.js tests/fieldEncryption.test.js tests/screenplayParser.test.js",
     "encrypt-existing-data": "ts-node --transpile-only src/jobs/encryptExistingData.ts"
   },
   "dependencies": {
@@ -20,10 +20,14 @@
     "@types/express": "^5.0.3",
     "@types/multer": "^2.1.0",
     "@types/node": "^22.13.1",
+    "adm-zip": "^0.6.1",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
+    "fast-xml-parser": "^5.12.1",
+    "mammoth": "^1.13.1",
     "multer": "^2.1.1",
+    "pdf-parse": "^1.1.1",
     "redis": "^4.7.0",
     "socket.io": "^4.8.3",
     "tesseract.js": "^7.0.0",
@@ -31,7 +35,9 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
     "@types/cors": "^2.8.19",
+    "@types/pdf-parse": "^1.1.5",
     "ts-node-dev": "^2.0.0"
   }
 }

@@ -22,6 +22,8 @@ export interface ArtExpense {
   createdById: string | null
   createdByName: string | null
   createdAt: string
+  sceneId?: string | null
+  sceneLabel?: string | null
   hasReceipt: boolean
   mismatchFlag: boolean
   approvalId: string | null
@@ -54,6 +56,8 @@ export interface ArtSet {
   actualCost: number
   status: ArtSetStatus
   progressPercentage: number
+  sceneId?: string | null
+  sceneLabel?: string | null
   createdAt: string
   updatedAt: string
   isOverBudget: boolean
@@ -80,6 +84,8 @@ export interface CreateArtExpenseInput {
   category: ArtExpenseCategory
   quantity: number
   manualAmount: number
+  sceneId?: string | null
+  sceneLabel?: string | null
   receipt?: File | null
 }
 
@@ -116,6 +122,8 @@ export interface CreateArtSetInput {
   actualCost: number
   status: ArtSetStatus
   progressPercentage: number
+  sceneId?: string | null
+  sceneLabel?: string | null
 }
 
 export interface UpdateArtSetInput {
@@ -124,4 +132,6 @@ export interface UpdateArtSetInput {
   actualCost?: number
   status?: ArtSetStatus
   progressPercentage?: number
+  sceneId?: string | null
+  sceneLabel?: string | null
 }

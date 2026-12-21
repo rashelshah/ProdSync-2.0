@@ -80,6 +80,9 @@ export interface TripRecord {
   origin: string | null
   destination: string | null
   purpose: string | null
+  callSheetReference?: string | null
+  sceneId?: string | null
+  sceneLabel?: string | null
   status: TripStatus
   outstationFlag: boolean
   abnormalityScore: number

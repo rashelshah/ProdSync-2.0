@@ -53,6 +53,8 @@ export interface LocationRecord {
   riskLevel: LocationRiskLevel
   status: LocationStatus
   notes: string | null
+  sceneId?: string | null
+  sceneLabel?: string | null
   coverMediaId?: string | null
   coverPhotoUrl?: string | null
   createdBy: string | null

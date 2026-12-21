@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
+import { invalidateProjectScenesCache } from '../screenplay/screenplay.service'
 import { ensurePrivateBucket, signedFileUrls, type FileUrls } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
 import type {
@@ -485,6 +486,8 @@ function mapCallSheetRow(row: DbRow) {
     callTime: asTime(row.call_time) ?? asTime(row.time_in) ?? '',
     actorName: asString(row.actor_name) ?? '',
     characterName: asString(row.character_name),
+    sceneId: asString(row.scene_id),
+    sceneLabel: asString(row.scene_label),
     notes: asString(row.notes),
     assignments: [] as Array<CallSheetAssignment & { id: string }>,
     createdAt: asIsoTimestamp(row.created_at),
@@ -505,6 +508,8 @@ function mapCallSheetFallbackRow(row: DbRow) {
     callTime: asTime(payload.callTime) ?? asTime(payload.timeIn) ?? '',
     actorName: asString(payload.actorName) ?? '',
     characterName: asString(payload.characterName),
+    sceneId: asString(payload.sceneId),
+    sceneLabel: asString(payload.sceneLabel),
     notes: asString(payload.notes),
     assignments: Array.isArray(payload.assignments)
       ? (payload.assignments as DbRow[]).map((assignment, index) => ({
@@ -577,6 +582,8 @@ function mapActorLookRow(row: DbRow, urls: FileUrls) {
     projectId: String(row.project_id ?? ''),
     actorName: asString(row.actor_name) ?? '',
     characterName: asString(row.character_name),
+    sceneId: asString(row.scene_id) ?? asString(metadata.sceneId),
+    sceneLabel: asString(row.scene_label) ?? asString(metadata.sceneLabel),
     imageUrl: urls.get(extractActorLookStoragePath(imageUrl) ?? '') ?? null,
     notes: asString(row.notes),
     createdAt: asIsoTimestamp(row.created_at),
@@ -590,6 +597,8 @@ function mapActorLookFallbackRow(row: DbRow, urls: FileUrls) {
     projectId: asString(payload.projectId) ?? asString(row.project_id) ?? '',
     actorName: asString(payload.actorName) ?? '',
     characterName: asString(payload.characterName),
+    sceneId: asString(payload.sceneId),
+    sceneLabel: asString(payload.sceneLabel),
     imageUrl: urls.get(extractActorLookStoragePath(asString(payload.imageUrl)) ?? '') ?? null,
     notes: asString(payload.notes),
     createdAt: asIsoTimestamp(row.created_at),
@@ -839,7 +848,8 @@ export async function deleteJuniorArtistLog(projectId: string, id: string) {
   }
 }
 
-const callSheetSelect = 'id, project_id, shoot_date, location, location_id, call_time, call_type, time_in, time_out, actor_name, character_name, notes, created_at'
+const callSheetSelect = 'id, project_id, shoot_date, location, location_id, call_time, call_type, time_in, time_out, actor_name, character_name, scene_id, scene_label, notes, created_at'
+const callSheetLegacySelect = 'id, project_id, shoot_date, location, location_id, call_time, call_type, time_in, time_out, actor_name, character_name, notes, created_at'
 const assignmentSelect = 'id, call_sheet_id, project_id, assignment_type, actor_name, character_name, crew_member_id, crew_name, department, designation, created_at'
 
 async function insertCallSheetAssignments(callSheetId: string, projectId: string, assignments: CallSheetAssignment[]) {
@@ -936,23 +946,37 @@ export async function createCallSheet(input: CallSheetCreateInput) {
   const validated = await validateCallSheetInput(input)
   const firstActor = assignments.find(assignment => assignment.assignmentType === 'actor')
 
-  const { data, error } = await adminClient
+  const insertPayload: DbRow = {
+    project_id: input.projectId,
+    shoot_date: validated.shootDate,
+    location: asString(validated.location.name) ?? '',
+    location_id: String(validated.location.id),
+    call_time: normalizeTimeForDb(validated.timeIn),
+    call_type: validated.callType,
+    time_in: normalizeTimeForDb(validated.timeIn),
+    time_out: normalizeTimeForDb(validated.timeOut),
+    actor_name: firstActor?.actorName ?? null,
+    character_name: firstActor?.characterName ?? null,
+    scene_id: input.sceneId ?? null,
+    scene_label: input.sceneLabel ?? null,
+    notes: input.notes ?? null,
+  }
+
+  let { data, error } = await adminClient
     .from('call_sheets')
-    .insert({
-      project_id: input.projectId,
-      shoot_date: validated.shootDate,
-      location: asString(validated.location.name) ?? '',
-      location_id: String(validated.location.id),
-      call_time: normalizeTimeForDb(validated.timeIn),
-      call_type: validated.callType,
-      time_in: normalizeTimeForDb(validated.timeIn),
-      time_out: normalizeTimeForDb(validated.timeOut),
-      actor_name: firstActor?.actorName ?? null,
-      character_name: firstActor?.characterName ?? null,
-      notes: input.notes ?? null,
-    })
+    .insert(insertPayload)
     .select(callSheetSelect)
     .single()
+
+  if (error && isMissingColumnError(error) && errorMessage(error).includes('scene_')) {
+    delete insertPayload.scene_id
+    delete insertPayload.scene_label
+    ;({ data, error } = await adminClient
+      .from('call_sheets')
+      .insert(insertPayload)
+      .select(callSheetLegacySelect)
+      .single())
+  }
 
   if (error) {
     if (isMissingRelationError(error, 'call_sheets') || isMissingColumnError(error)) {
@@ -971,11 +995,14 @@ export async function createCallSheet(input: CallSheetCreateInput) {
           callTime: validated.timeIn,
           actorName: firstActor?.actorName ?? null,
           characterName: firstActor?.characterName ?? null,
+          sceneId: input.sceneId ?? null,
+          sceneLabel: input.sceneLabel ?? null,
           assignments,
           notes: input.notes ?? null,
         },
       })
 
+      await invalidateProjectScenesCache(input.projectId)
       return mapCallSheetFallbackRow(fallback)
     }
 
@@ -984,6 +1011,7 @@ export async function createCallSheet(input: CallSheetCreateInput) {
 
   try {
     const createdAssignments = await insertCallSheetAssignments(String((data as DbRow).id), input.projectId, assignments)
+    await invalidateProjectScenesCache(input.projectId)
     return mapCallSheetRowWithAssignments(data as DbRow, createdAssignments)
   } catch (assignmentError) {
     await adminClient
@@ -996,13 +1024,23 @@ export async function createCallSheet(input: CallSheetCreateInput) {
 }
 
 export async function listCallSheets(projectId: string) {
-  const { data, error } = await adminClient
+  let { data, error } = await adminClient
     .from('call_sheets')
     .select(callSheetSelect)
     .eq('project_id', projectId)
     .order('shoot_date', { ascending: true })
     .order('call_time', { ascending: true })
     .order('created_at', { ascending: true })
+
+  if (error && isMissingColumnError(error) && errorMessage(error).includes('scene_')) {
+    ;({ data, error } = await adminClient
+      .from('call_sheets')
+      .select(callSheetLegacySelect)
+      .eq('project_id', projectId)
+      .order('shoot_date', { ascending: true })
+      .order('call_time', { ascending: true })
+      .order('created_at', { ascending: true }))
+  }
 
   if (error) {
     if (isMissingRelationError(error, 'call_sheets') || isMissingColumnError(error)) {
@@ -1044,12 +1082,21 @@ export async function listCallSheets(projectId: string) {
 }
 
 export async function getCallSheetById(projectId: string, id: string) {
-  const { data, error } = await adminClient
+  let { data, error } = await adminClient
     .from('call_sheets')
     .select(callSheetSelect)
     .eq('project_id', projectId)
     .eq('id', id)
     .maybeSingle()
+
+  if (error && isMissingColumnError(error) && errorMessage(error).includes('scene_')) {
+    ;({ data, error } = await adminClient
+      .from('call_sheets')
+      .select(callSheetLegacySelect)
+      .eq('project_id', projectId)
+      .eq('id', id)
+      .maybeSingle())
+  }
 
   if (error) {
     if (isMissingRelationError(error, 'call_sheets') || isMissingColumnError(error)) {
@@ -1080,24 +1127,40 @@ export async function updateCallSheet(id: string, input: CallSheetUpdateInput) {
   const validated = await validateCallSheetInput(input, existing)
   const firstActor = assignments.find(assignment => assignment.assignmentType === 'actor')
 
-  const { data, error } = await adminClient
+  const updatePayload: DbRow = {
+    shoot_date: validated.shootDate,
+    location: asString(validated.location.name) ?? '',
+    location_id: String(validated.location.id),
+    call_time: normalizeTimeForDb(validated.timeIn),
+    call_type: validated.callType,
+    time_in: normalizeTimeForDb(validated.timeIn),
+    time_out: normalizeTimeForDb(validated.timeOut),
+    actor_name: firstActor?.actorName ?? null,
+    character_name: firstActor?.characterName ?? null,
+    scene_id: input.sceneId === undefined ? existing.sceneId ?? null : input.sceneId ?? null,
+    scene_label: input.sceneLabel === undefined ? existing.sceneLabel ?? null : input.sceneLabel ?? null,
+    notes: input.notes === undefined ? existing.notes : input.notes ?? null,
+  }
+
+  let { data, error } = await adminClient
     .from('call_sheets')
-    .update({
-      shoot_date: validated.shootDate,
-      location: asString(validated.location.name) ?? '',
-      location_id: String(validated.location.id),
-      call_time: normalizeTimeForDb(validated.timeIn),
-      call_type: validated.callType,
-      time_in: normalizeTimeForDb(validated.timeIn),
-      time_out: normalizeTimeForDb(validated.timeOut),
-      actor_name: firstActor?.actorName ?? null,
-      character_name: firstActor?.characterName ?? null,
-      notes: input.notes === undefined ? existing.notes : input.notes ?? null,
-    })
+    .update(updatePayload)
     .eq('project_id', input.projectId)
     .eq('id', id)
     .select(callSheetSelect)
     .maybeSingle()
+
+  if (error && isMissingColumnError(error) && errorMessage(error).includes('scene_')) {
+    delete updatePayload.scene_id
+    delete updatePayload.scene_label
+    ;({ data, error } = await adminClient
+      .from('call_sheets')
+      .update(updatePayload)
+      .eq('project_id', input.projectId)
+      .eq('id', id)
+      .select(callSheetLegacySelect)
+      .maybeSingle())
+  }
 
   if (error) {
     if (isMissingRelationError(error, 'call_sheets') || isMissingColumnError(error)) {
@@ -1117,11 +1180,14 @@ export async function updateCallSheet(id: string, input: CallSheetUpdateInput) {
           callTime: validated.timeIn,
           actorName: firstActor?.actorName ?? null,
           characterName: firstActor?.characterName ?? null,
+          sceneId: input.sceneId === undefined ? existing.sceneId ?? null : input.sceneId ?? null,
+          sceneLabel: input.sceneLabel === undefined ? existing.sceneLabel ?? null : input.sceneLabel ?? null,
           assignments,
           notes: input.notes === undefined ? existing.notes : input.notes ?? null,
         },
       })
 
+      await invalidateProjectScenesCache(input.projectId)
       return mapCallSheetFallbackRow(fallback)
     }
 
@@ -1148,9 +1214,11 @@ export async function updateCallSheet(id: string, input: CallSheetUpdateInput) {
     }
 
     const createdAssignments = await insertCallSheetAssignments(id, input.projectId, assignments)
+    await invalidateProjectScenesCache(input.projectId)
     return mapCallSheetRowWithAssignments(data as DbRow, createdAssignments)
   }
 
+  await invalidateProjectScenesCache(input.projectId)
   return mapCallSheetRowWithAssignments(data as DbRow, existing.assignments)
 }
 
@@ -1166,6 +1234,7 @@ export async function deleteCallSheet(projectId: string, id: string) {
   if (deleted.error) {
     if (isMissingRelationError(deleted.error, 'call_sheets')) {
       await deleteActorsFallbackRecord(projectId, FALLBACK_CALL_SHEET_ENTITY, id)
+      await invalidateProjectScenesCache(projectId)
       return
     }
 
@@ -1175,6 +1244,8 @@ export async function deleteCallSheet(projectId: string, id: string) {
   if (!deleted.data) {
     throw new HttpError(404, 'Call sheet not found.')
   }
+
+  await invalidateProjectScenesCache(projectId)
 }
 
 export async function listProjectLocations(projectId: string) {
@@ -1363,22 +1434,38 @@ export async function createActorLook(input: ActorLookCreateInput, file?: Expres
     throw uploaded.error
   }
 
-  const created = await adminClient
+  const lookInsert: DbRow = {
+    project_id: input.projectId,
+    actor_name: input.actorName,
+    character_name: input.characterName ?? null,
+    scene_id: input.sceneId ?? null,
+    scene_label: input.sceneLabel ?? null,
+    // The path, not a link: files are private and links are made fresh each time they are shown.
+    image_url: objectPath,
+    notes: input.notes ?? null,
+    metadata: {
+      imageUrl: objectPath,
+      storagePath: objectPath,
+      sceneId: input.sceneId ?? null,
+      sceneLabel: input.sceneLabel ?? null,
+    },
+  }
+
+  let created = await adminClient
     .from('actor_looks')
-    .insert({
-      project_id: input.projectId,
-      actor_name: input.actorName,
-      character_name: input.characterName ?? null,
-      // The path, not a link: files are private and links are made fresh each time they are shown.
-      image_url: objectPath,
-      notes: input.notes ?? null,
-      metadata: {
-        imageUrl: objectPath,
-        storagePath: objectPath,
-      },
-    })
-    .select('id, project_id, actor_name, character_name, image_url, notes, metadata, created_at')
+    .insert(lookInsert)
+    .select('id, project_id, actor_name, character_name, scene_id, scene_label, image_url, notes, metadata, created_at')
     .single()
+
+  if (created.error && isMissingColumnError(created.error) && errorMessage(created.error).includes('scene_')) {
+    delete lookInsert.scene_id
+    delete lookInsert.scene_label
+    created = await adminClient
+      .from('actor_looks')
+      .insert(lookInsert)
+      .select('id, project_id, actor_name, character_name, image_url, notes, metadata, created_at')
+      .single()
+  }
 
   if (created.error) {
     if (isMissingRelationError(created.error, 'actor_looks')) {
@@ -1390,12 +1477,15 @@ export async function createActorLook(input: ActorLookCreateInput, file?: Expres
           projectId: input.projectId,
           actorName: input.actorName,
           characterName: input.characterName ?? null,
+          sceneId: input.sceneId ?? null,
+          sceneLabel: input.sceneLabel ?? null,
           imageUrl: objectPath,
           notes: input.notes ?? null,
           storagePath: objectPath,
         },
       })
 
+      await invalidateProjectScenesCache(input.projectId)
       return mapActorLookFallbackRow(fallback, await actorLookUrls([objectPath]))
     }
 
@@ -1404,25 +1494,38 @@ export async function createActorLook(input: ActorLookCreateInput, file?: Expres
     throw created.error
   }
 
+  await invalidateProjectScenesCache(input.projectId)
   return mapActorLookRow(created.data as DbRow, await actorLookUrls([lookRowImage(created.data as DbRow)]))
 }
 
 export async function listActorLooks(projectId: string, filters?: Pick<ActorLookQueryInput, 'actor' | 'character'>) {
-  let query = adminClient
-    .from('actor_looks')
-    .select('id, project_id, actor_name, character_name, image_url, notes, metadata, created_at')
-    .eq('project_id', projectId)
-    .order('created_at', { ascending: false })
+  const buildLookQuery = (cols: string) => {
+    let query = adminClient
+      .from('actor_looks')
+      .select(cols)
+      .eq('project_id', projectId)
+      .order('created_at', { ascending: false })
 
-  if (filters?.actor) {
-    query = query.ilike('actor_name', `%${filters.actor}%`)
+    if (filters?.actor) {
+      query = query.ilike('actor_name', `%${filters.actor}%`)
+    }
+
+    if (filters?.character) {
+      query = query.ilike('character_name', `%${filters.character}%`)
+    }
+
+    return query
   }
 
-  if (filters?.character) {
-    query = query.ilike('character_name', `%${filters.character}%`)
-  }
+  let { data, error } = await buildLookQuery(
+    'id, project_id, actor_name, character_name, scene_id, scene_label, image_url, notes, metadata, created_at',
+  )
 
-  const { data, error } = await query
+  if (error && isMissingColumnError(error) && errorMessage(error).includes('scene_')) {
+    ;({ data, error } = await buildLookQuery(
+      'id, project_id, actor_name, character_name, image_url, notes, metadata, created_at',
+    ))
+  }
 
   if (error) {
     if (isMissingRelationError(error, 'actor_looks')) {
@@ -1501,6 +1604,8 @@ export async function deleteActorLook(projectId: string, id: string) {
 
     throw deleted.error
   }
+
+  await invalidateProjectScenesCache(projectId)
 }
 
 export async function listActorAlerts(projectId: string) {

@@ -3,6 +3,7 @@ import { Camera, Link2, Loader2, LocateFixed, MapPin, Search, Upload } from 'luc
 import { AppModal, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { FileUploadDropzone } from '@/components/shared/FileUploadDropzone'
+import { SceneSelect } from '@/components/shared/SceneSelect'
 import {
   FORM_BTN_PRIMARY,
   FORM_BTN_SECONDARY,
@@ -70,6 +71,8 @@ function buildInitialDraft(projectId: string, editingLocation: LocationRecord | 
     riskLevel: editingLocation.riskLevel,
     status: editingLocation.status,
     notes: editingLocation.notes ?? '',
+    sceneId: editingLocation.sceneId ?? null,
+    sceneLabel: editingLocation.sceneLabel ?? null,
   }
 }
 
@@ -342,6 +345,8 @@ export function CreateLocationModal({
           riskLevel: draft.riskLevel,
           status: draft.status,
           notes: draft.notes?.trim() || undefined,
+          sceneId: draft.sceneId ?? null,
+          sceneLabel: draft.sceneLabel?.trim() || null,
         },
       })
       return
@@ -356,6 +361,8 @@ export function CreateLocationModal({
         shootStartDate: draft.shootStartDate || undefined,
         shootEndDate: draft.shootEndDate || undefined,
         notes: draft.notes?.trim() || undefined,
+        sceneId: draft.sceneId ?? null,
+        sceneLabel: draft.sceneLabel?.trim() || null,
       },
       imageFile: recceFile,
       imageLatitude: draft.latitude,
@@ -717,6 +724,23 @@ export function CreateLocationModal({
                 />
               </FormField>
             </div>
+
+            <FormField label="Linked Scene" hint="Optional screenplay link">
+              <SceneSelect
+                projectId={projectId}
+                value={draft.sceneId ?? null}
+                sceneLabel={draft.sceneLabel ?? ''}
+                disabled={isSubmitting}
+                placeholder="Select or type a scene..."
+                onChange={(selection) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    sceneId: selection.sceneId,
+                    sceneLabel: selection.sceneLabel || selection.sceneNumber || null,
+                  }))
+                }
+              />
+            </FormField>
 
             <FormField label="Recce Notes">
               <textarea

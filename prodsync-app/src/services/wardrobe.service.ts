@@ -19,9 +19,10 @@ function withProjectId(projectId: string) {
 }
 
 export const wardrobeService = {
-  async getContinuity(projectId: string, filters?: { scene?: string; character?: string }): Promise<WardrobeContinuityLog[]> {
+  async getContinuity(projectId: string, filters?: { scene?: string; sceneId?: string; character?: string }): Promise<WardrobeContinuityLog[]> {
     const params = new URLSearchParams({ projectId })
     if (filters?.scene) params.set('scene', filters.scene)
+    if (filters?.sceneId) params.set('sceneId', filters.sceneId)
     if (filters?.character) params.set('character', filters.character)
     const response = await apiFetch(`/wardrobe/continuity?${params.toString()}`)
     const payload = await readApiJson<{ logs: WardrobeContinuityLog[] }>(response)
@@ -32,6 +33,7 @@ export const wardrobeService = {
     const formData = new FormData()
     formData.append('projectId', input.projectId)
     formData.append('sceneNumber', input.sceneNumber)
+    if (input.sceneId) formData.append('sceneId', input.sceneId)
     formData.append('characterName', input.characterName)
     if (input.actorName) formData.append('actorName', input.actorName)
     if (input.notes) formData.append('notes', input.notes)

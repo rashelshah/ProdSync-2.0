@@ -39,7 +39,7 @@ declare module 'express' {
     json(options?: any): any
     urlencoded(options?: any): any
     static(root: string, options?: any): any
-    Router(): RouterInstance
+    Router(options?: { mergeParams?: boolean }): RouterInstance
   }
 
   const express: ExpressFactory & {
@@ -48,6 +48,6 @@ declare module 'express' {
     NextFunction: NextFunction
   }
 
-  export function Router(): RouterInstance
+  export function Router(options?: { mergeParams?: boolean }): RouterInstance
   export default express
 }

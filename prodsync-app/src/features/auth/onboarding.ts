@@ -78,6 +78,18 @@ export const DEPARTMENT_ROLE_OPTIONS: Record<ProjectDepartment, DepartmentRoleCo
       accessRole: 'Supervisor',
     },
     {
+      id: 'Director',
+      label: 'Director',
+      description: 'Lead creative direction, screenplay revisions, live scene flow, and shot lists.',
+      accessRole: 'HOD',
+    },
+    {
+      id: 'Writer',
+      label: 'Writer',
+      description: 'Upload screenplay drafts, manage revisions, and sync scene breakdowns.',
+      accessRole: 'Supervisor',
+    },
+    {
       id: '1st AD',
       label: '1st AD',
       description: 'Run floor execution, call timing, and set readiness.',

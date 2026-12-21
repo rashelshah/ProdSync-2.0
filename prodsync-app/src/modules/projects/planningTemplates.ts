@@ -6,6 +6,8 @@ export type CrewPlanningRole = {
   estimatedCount: number
   shootDays: number
   dailyWage: number
+  sceneId?: string | null
+  sceneLabel?: string | null
   notes: string
   sortOrder: number
   isPlanned: boolean
@@ -284,6 +286,8 @@ function normalizeCrewPlanningRole(role: Partial<CrewPlanningRole>, roleIndex: n
     estimatedCount: numberValue(role.estimatedCount),
     shootDays: numberValue(role.shootDays),
     dailyWage: numberValue(role.dailyWage),
+    sceneId: typeof role.sceneId === 'string' ? role.sceneId : null,
+    sceneLabel: typeof role.sceneLabel === 'string' ? role.sceneLabel : null,
     notes: String(role.notes ?? ''),
     sortOrder: Number(role.sortOrder ?? roleIndex),
     isPlanned: Boolean(role.isPlanned),
@@ -396,6 +400,8 @@ export function flattenCrewPlanningDepartments(departments: CrewPlanningDepartme
       estimatedCount: role.estimatedCount,
       shootDays: role.shootDays,
       dailyWage: role.dailyWage,
+      sceneId: role.sceneId ?? null,
+      sceneLabel: role.sceneLabel ?? null,
       notes: role.notes,
       sortOrder: role.sortOrder,
       isPlanned: role.isPlanned,

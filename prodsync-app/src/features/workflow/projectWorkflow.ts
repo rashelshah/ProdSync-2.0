@@ -49,6 +49,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'planning',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'screenplay' },
       { routeId: 'budget' },
       { routeId: 'projects', label: 'Project Workspace' },
       { routeId: 'reports' },
@@ -73,6 +74,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     nav: [
       { routeId: 'projects', label: 'Project Workspace' },
       { routeId: 'dashboard' },
+      { routeId: 'screenplay' },
       { routeId: 'budget' },
       { routeId: 'locations' },
       { routeId: 'transport' },
@@ -105,6 +107,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'production',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'screenplay' },
       { routeId: 'budget' },
       { routeId: 'transport' },
       { routeId: 'food-beverages' },
@@ -136,6 +139,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'post_production',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'screenplay' },
       { routeId: 'budget' },
       { routeId: 'projects', label: 'Project Workspace' },
       { routeId: 'camera' },
@@ -208,6 +212,11 @@ export function getPathAfterProjectSwitch(
   isOwner: boolean,
 ) {
   if (pathname === '/projects') return pathname
+  if (/^\/projects\/[^/]+\/screenplay(?:\/|$)/.test(pathname)) {
+    return canAccessRoute(user, 'screenplay')
+      ? `/projects/${project.id}/screenplay`
+      : getDefaultWorkspacePath(user, project.projectPhase)
+  }
   if (pathname.startsWith('/projects/')) {
     const canPlan = !project.budgetHidden && (isOwner || canManageProjectWorkflowClient(user))
     return canPlan ? `/projects/${project.id}/planning` : getDefaultWorkspacePath(user, project.projectPhase)
@@ -234,7 +243,10 @@ export function useProjectWorkflow() {
   }, [isProjectHub, phaseNavItems])
 
   const visibleRouteIds = new Set(phaseNavItems.map(item => item.routeId))
-  const currentNavItem = APP_NAV_ITEMS.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)) ?? null
+  const isProjectScreenplayPath = /^\/projects\/[^/]+\/screenplay(?:\/|$)/.test(location.pathname)
+  const currentNavItem = isProjectScreenplayPath
+    ? itemForRoute('screenplay')
+    : APP_NAV_ITEMS.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)) ?? null
   const isCurrentRouteHiddenByPhase = Boolean(
     currentNavItem
       && currentNavItem.routeId !== 'projects'

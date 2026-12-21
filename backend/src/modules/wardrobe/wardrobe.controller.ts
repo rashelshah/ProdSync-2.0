@@ -47,6 +47,7 @@ export async function getWardrobeContinuityController(req: Request, res: Respons
   const query = wardrobeContinuityQuerySchema.parse(req.query)
   const logs = await listContinuityLogs(query.projectId, {
     scene: query.scene,
+    sceneId: query.sceneId,
     character: query.character,
   })
   res.json({ logs })
