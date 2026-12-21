@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AssetWrapModal } from '@/components/project/AssetWrapModal'
 import { AppSelect } from '@/components/shared/AppSelect'
-import { invalidateProjectData } from '@/context/project-sync'
+import { invalidateProjectData, setCachedProjectPhase } from '@/context/project-sync'
 import { toProjectUser } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { usePreviewModeStore } from '@/features/auth/previewMode.store'
@@ -46,18 +46,21 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
 
   const updatePhaseMutation = useMutation({
     mutationFn: (projectPhase: ProjectPhase) => projectsService.updateProjectPhase(project.id, projectPhase),
-    onSuccess: async updatedProject => {
-      await invalidateProjectData(queryClient, {
-        projectId: project.id,
-        userId: user?.id,
-      })
+    onSuccess: (updatedProject, requestedPhase) => {
+      const savedPhase = updatedProject?.projectPhase ?? requestedPhase
+      setCachedProjectPhase(queryClient, project.id, savedPhase)
       setWrapModalState(null)
-      showSuccess(`Project phase updated to ${formatProjectPhase(updatedProject?.projectPhase ?? project.projectPhase)}.`, { id: `project-phase-${project.id}` })
+      showSuccess(`Project phase updated to ${formatProjectPhase(savedPhase)}.`, { id: `project-phase-${project.id}` })
     },
     onError: error => {
       showError(resolveErrorMessage(error, 'Project phase could not be updated.'), { id: `project-phase-${project.id}` })
     },
+    onSettled: () => {
+      // Not awaited: this refetches every open project query, and the selector would stay locked until the slowest one ends.
+      void invalidateProjectData(queryClient, { projectId: project.id, userId: user?.id })
+    },
   })
+  const shownPhase = updatePhaseMutation.isPending ? updatePhaseMutation.variables : project.projectPhase
 
   async function handlePhaseChange(nextPhase: ProjectPhase) {
     if (nextPhase === project.projectPhase || !canManagePhase || isCheckingWrap) return
@@ -85,7 +88,7 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
         {/* No room next to the project name on phones; the project cards there carry the same control. */}
         <div className="pointer-events-auto w-40 shrink-0 max-sm:hidden" title={canManagePhase ? undefined : 'Only producers can change the project phase.'}>
           <AppSelect
-            value={project.projectPhase}
+            value={shownPhase}
             onChange={value => { void handlePhaseChange(value as ProjectPhase) }}
             disabled={!canManagePhase || updatePhaseMutation.isPending || isCheckingWrap}
             ariaLabel="Project phase"
@@ -117,7 +120,7 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
             Phase
           </span>
           <AppSelect
-            value={project.projectPhase}
+            value={shownPhase}
             onChange={(value) => { void handlePhaseChange(value as ProjectPhase) }}
             disabled={!canManagePhase || updatePhaseMutation.isPending || isCheckingWrap}
             size="sm"
@@ -131,7 +134,7 @@ export function ProjectPhaseControl({ project, showHistory = false, compact = fa
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">Current Phase</p>
             <AppSelect
-              value={project.projectPhase}
+              value={shownPhase}
               onChange={(value) => { void handlePhaseChange(value as ProjectPhase) }}
               disabled={!canManagePhase || updatePhaseMutation.isPending || isCheckingWrap}
               className="min-w-[190px]"
