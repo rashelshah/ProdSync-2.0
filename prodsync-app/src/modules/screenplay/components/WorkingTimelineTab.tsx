@@ -20,7 +20,7 @@ import {
 import { AppSelect } from '@/components/shared/AppSelect'
 import { OpenKpiStrip, type OpenKpiItem } from '@/components/shared/DepartmentCanvas'
 import { StatusBadge } from '@/components/shared/StatusBadge'
-import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY } from '@/components/shared/formClasses'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
@@ -272,10 +272,10 @@ export function WorkingTimelineTab({
 
   if (scenes.length === 0) {
     return (
-      <Surface variant="raised" padding="lg" className="text-center">
-        <div className="mx-auto flex max-w-lg flex-col items-center gap-4 py-8">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent)]">
-            <Clapperboard className="h-6 w-6" aria-hidden="true" />
+      <div className="py-12 text-center">
+        <div className="mx-auto flex max-w-lg flex-col items-center gap-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent)]">
+            <Clapperboard className="h-5 w-5" aria-hidden="true" />
           </div>
           {permissions.canManageScripts ? (
             <>
@@ -309,26 +309,24 @@ export function WorkingTimelineTab({
             </div>
           )}
         </div>
-      </Surface>
+      </div>
     )
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {metrics.remainingCount === 0 && metrics.totalCount > 0 ? (
-        <Surface variant="muted" padding="sm" className="border-emerald-500/30 bg-emerald-500/10">
-          <div className="flex items-center gap-2.5 text-[13px] font-medium text-emerald-700 dark:text-emerald-300">
-            <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Every scheduled scene is wrapped. Great work on set.</span>
-          </div>
-        </Surface>
+        <div className="flex items-center gap-2.5 border-l-2 border-l-emerald-500 bg-emerald-500/[0.06] px-4 py-2.5 text-[13px] font-medium text-emerald-700 dark:text-emerald-300">
+          <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Every scheduled scene is wrapped. Great work on set.</span>
+        </div>
       ) : null}
 
-      {/* Live Production Control Strip */}
-      <Surface variant="raised" padding="md" className="space-y-4">
+      {/* Boxless Live Production Control Strip */}
+      <section className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
               Live Set Progression
             </p>
             <h2 className="text-[15px] font-semibold text-[color:var(--app-text)]">
@@ -336,16 +334,22 @@ export function WorkingTimelineTab({
             </h2>
           </div>
           {!permissions.canUpdateWorkingScene ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[color:var(--app-border)] bg-[color:var(--app-surface-muted)] px-3 py-1 text-[11.5px] font-medium text-[color:var(--app-text-secondary)]">
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[color:var(--app-muted)]">
               <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
               <span>Live status updated by Direction &amp; Production.</span>
             </span>
           ) : null}
         </div>
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <TaperedDivider />
+
+        <div className="grid grid-cols-1 lg:grid-cols-3">
           {/* Stage 1: Previous Scene */}
-          <div className="flex flex-col justify-between rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] p-4">
+          <div className="relative flex flex-col justify-between py-4 lg:pr-6">
+            <TaperedDivider
+              orientation="vertical"
+              className="pointer-events-none absolute inset-y-2 right-0 hidden lg:block"
+            />
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
@@ -360,7 +364,7 @@ export function WorkingTimelineTab({
               </div>
               {previousWrappedScene ? (
                 <>
-                  <p className="text-[13px] font-semibold text-[color:var(--app-text)]">
+                  <p className="text-[13.5px] font-semibold text-[color:var(--app-text)]">
                     {formatSceneShortCode(previousWrappedScene.sceneNumber)} · {previousWrappedScene.slugline}
                   </p>
                   <p className="line-clamp-2 text-[12px] text-[color:var(--app-muted)]">
@@ -368,17 +372,17 @@ export function WorkingTimelineTab({
                   </p>
                 </>
               ) : (
-                <p className="pt-2 text-[12.5px] text-[color:var(--app-muted)]">
+                <p className="pt-1.5 text-[12.5px] text-[color:var(--app-muted)]">
                   No scenes have wrapped yet on this draft.
                 </p>
               )}
             </div>
             {previousWrappedScene ? (
-              <div className="mt-3 flex items-center gap-2 pt-2 border-t border-[color:var(--app-hairline)]">
+              <div className="mt-3 flex items-center gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => onOpenSceneReader(previousWrappedScene.id)}
-                  className="text-[11.5px] font-medium text-[color:var(--app-accent)] hover:underline"
+                  className="text-[12px] font-medium text-[color:var(--app-accent)] hover:underline"
                 >
                   Read Scene
                 </button>
@@ -386,7 +390,7 @@ export function WorkingTimelineTab({
                   <button
                     type="button"
                     onClick={() => void onUpdateSceneStatus(previousWrappedScene, 'in_progress', { demoteCurrentTo: 'scheduled' })}
-                    className="ml-auto text-[11.5px] font-medium text-[color:var(--app-text-secondary)] hover:text-[color:var(--app-text)]"
+                    className="ml-auto text-[12px] font-medium text-[color:var(--app-text-secondary)] hover:text-[color:var(--app-text)]"
                   >
                     Re-open on set
                   </button>
@@ -395,16 +399,22 @@ export function WorkingTimelineTab({
             ) : null}
           </div>
 
+          <TaperedDivider className="lg:hidden" />
+
           {/* Stage 2: Current Working Scene */}
           <div
             className={cn(
-              'flex flex-col justify-between rounded-xl border p-4',
+              'relative flex flex-col justify-between py-4 lg:px-6',
               !reducedMotion && 'transition-colors duration-300 ease-out',
               currentWorkingScene
-                ? 'border-emerald-500/45 bg-emerald-500/[0.06] ring-1 ring-emerald-500/20'
-                : 'border-dashed border-[color:var(--app-border-strong)] bg-[color:var(--app-surface-muted)]',
+                ? 'border-l-2 border-l-emerald-500 bg-emerald-500/[0.045] pl-4 lg:pl-6'
+                : 'border-l-2 border-l-[color:var(--app-border-strong)] pl-4 lg:pl-6',
             )}
           >
+            <TaperedDivider
+              orientation="vertical"
+              className="pointer-events-none absolute inset-y-2 right-0 hidden lg:block"
+            />
             {currentWorkingScene ? (
               <>
                 <div className="space-y-2">
@@ -418,12 +428,12 @@ export function WorkingTimelineTab({
                       </span>
                       <span>Current Working Scene</span>
                     </span>
-                    <span className="text-[11.5px] font-medium text-[color:var(--app-text-secondary)]">
+                    <span className="text-[11.5px] font-medium tabular-nums text-[color:var(--app-text-secondary)]">
                       {formatPageEighths(currentWorkingScene.pageEighths)}
                     </span>
                   </div>
 
-                  <p className="text-[14px] font-semibold leading-snug text-[color:var(--app-text)]">
+                  <p className="text-[15px] font-semibold leading-snug text-[color:var(--app-text)]">
                     {formatSceneShortCode(currentWorkingScene.sceneNumber)} · {currentWorkingScene.slugline}
                   </p>
 
@@ -434,11 +444,11 @@ export function WorkingTimelineTab({
                   ) : null}
 
                   {currentWorkingScene.characters.length > 0 ? (
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-1.5">
                       {currentWorkingScene.characters.slice(0, 4).map(char => (
                         <span
                           key={char}
-                          className="rounded-md border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] px-1.5 py-0.5 text-[10.5px] font-medium text-[color:var(--app-text)]"
+                          className="rounded-md bg-[color:var(--app-surface-muted)] px-1.5 py-0.5 text-[10.5px] font-medium text-[color:var(--app-text)]"
                         >
                           {char}
                         </span>
@@ -452,7 +462,7 @@ export function WorkingTimelineTab({
                   ) : null}
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[color:var(--app-hairline)] pt-3">
+                <div className="mt-4 flex flex-wrap items-center gap-2 pt-2">
                   {permissions.canUpdateWorkingScene ? (
                     <>
                       <button
@@ -525,22 +535,24 @@ export function WorkingTimelineTab({
             )}
           </div>
 
+          <TaperedDivider className="lg:hidden" />
+
           {/* Stage 3: Up Next Scene */}
-          <div className="flex flex-col justify-between rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] p-4">
+          <div className="flex flex-col justify-between py-4 lg:pl-6">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[color:var(--app-muted)]">
                   Up Next Scene
                 </span>
                 {upNextScene ? (
-                  <span className="text-[11px] font-medium text-[color:var(--app-muted)]">
+                  <span className="text-[11px] font-medium tabular-nums text-[color:var(--app-muted)]">
                     {formatPageEighths(upNextScene.pageEighths)}
                   </span>
                 ) : null}
               </div>
               {upNextScene ? (
                 <>
-                  <p className="text-[13px] font-semibold text-[color:var(--app-text)]">
+                  <p className="text-[13.5px] font-semibold text-[color:var(--app-text)]">
                     {formatSceneShortCode(upNextScene.sceneNumber)} · {upNextScene.slugline}
                   </p>
                   <p className="line-clamp-2 text-[12px] text-[color:var(--app-muted)]">
@@ -548,17 +560,17 @@ export function WorkingTimelineTab({
                   </p>
                 </>
               ) : (
-                <p className="pt-2 text-[12.5px] text-[color:var(--app-muted)]">
+                <p className="pt-1.5 text-[12.5px] text-[color:var(--app-muted)]">
                   No additional scenes queued.
                 </p>
               )}
             </div>
             {upNextScene ? (
-              <div className="mt-3 flex items-center gap-2 border-t border-[color:var(--app-hairline)] pt-2">
+              <div className="mt-3 flex items-center gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => onOpenSceneReader(upNextScene.id)}
-                  className="text-[11.5px] font-medium text-[color:var(--app-accent)] hover:underline"
+                  className="text-[12px] font-medium text-[color:var(--app-accent)] hover:underline"
                 >
                   Read Scene
                 </button>
@@ -566,7 +578,7 @@ export function WorkingTimelineTab({
                   <button
                     type="button"
                     onClick={() => void onUpdateSceneStatus(upNextScene, 'in_progress')}
-                    className="ml-auto text-[11.5px] font-semibold text-[color:var(--app-text)] hover:text-[color:var(--app-accent)]"
+                    className="ml-auto text-[12px] font-semibold text-[color:var(--app-text)] hover:text-[color:var(--app-accent)]"
                   >
                     Set as Working
                   </button>
@@ -576,15 +588,15 @@ export function WorkingTimelineTab({
           </div>
         </div>
 
-        {/* Animated Overall Progress Bar */}
-        <div className="space-y-1.5 pt-1">
+        {/* Sleek Progress Bar */}
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11.5px] text-[color:var(--app-muted)]">
             <span>Production Scene Completion</span>
-            <span className="font-semibold text-[color:var(--app-text)]">
+            <span className="font-semibold tabular-nums text-[color:var(--app-text)]">
               {metrics.wrappedCount} of {metrics.totalCount} scenes ({metrics.percent}%)
             </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-[color:var(--app-surface-muted)]">
+          <div className="h-[3px] w-full overflow-hidden rounded-full bg-[color:var(--app-hairline)]">
             <div
               className={cn(
                 'h-full rounded-full bg-[color:var(--app-accent)]',
@@ -594,13 +606,13 @@ export function WorkingTimelineTab({
             />
           </div>
         </div>
-      </Surface>
+      </section>
 
       {/* Productivity KPIs */}
       <OpenKpiStrip items={kpiItems} />
 
       {/* Interactive Working Scene Tree */}
-      <div className="space-y-3">
+      <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-[color:var(--app-muted)]" aria-hidden="true" />
@@ -608,7 +620,7 @@ export function WorkingTimelineTab({
               Working Scene Timeline
             </h3>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] p-1">
+          <div className="flex flex-wrap items-center gap-1">
             {(
               [
                 { id: 'order', label: 'Script Order' },
@@ -623,8 +635,8 @@ export function WorkingTimelineTab({
                 className={cn(
                   'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors',
                   groupBy === option.id
-                    ? 'bg-[color:var(--app-accent)] text-[color:var(--app-accent-fg)]'
-                    : 'text-[color:var(--app-muted)] hover:text-[color:var(--app-text)]',
+                    ? 'bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent-soft-text)]'
+                    : 'text-[color:var(--app-muted)] hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)]',
                 )}
               >
                 {option.label}
@@ -633,7 +645,7 @@ export function WorkingTimelineTab({
           </div>
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-6">
           {groupedSections.map(group => (
             <div key={group.id} className="space-y-2">
               {groupedSections.length > 1 ? (
@@ -642,7 +654,8 @@ export function WorkingTimelineTab({
                 </p>
               ) : null}
 
-              <div className="divide-y divide-[color:var(--app-hairline)] overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)]">
+              <TaperedDivider />
+              <div className="divide-y divide-[color:var(--app-hairline)]">
                 {group.scenes.map(scene => {
                   const statusMeta = SCENE_STATUS_META[scene.status]
                   const isWorking = scene.status === 'in_progress'
@@ -671,23 +684,23 @@ export function WorkingTimelineTab({
                     <div
                       key={scene.id}
                       className={cn(
-                        'flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between',
+                        'flex flex-col gap-3 px-2 py-3.5 sm:flex-row sm:items-center sm:justify-between',
                         !reducedMotion && 'transition-colors duration-200',
                         isWorking
-                          ? 'bg-emerald-500/[0.06]'
+                          ? 'border-l-2 border-l-emerald-500 bg-emerald-500/[0.045] pl-3.5'
                           : 'hover:bg-[color:var(--app-surface-hover)]',
                       )}
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className={cn('h-2 w-2 shrink-0 rounded-full', statusMeta.dotClass)} aria-hidden="true" />
-                          <span className="text-[12.5px] font-semibold text-[color:var(--app-text)]">
+                          <span className="text-[12.5px] font-semibold tabular-nums text-[color:var(--app-text)]">
                             {formatSceneShortCode(scene.sceneNumber)}
                           </span>
-                          <span className="truncate text-[13px] font-medium text-[color:var(--app-text)]">
+                          <span className="truncate text-[13.5px] font-medium text-[color:var(--app-text)]">
                             {scene.slugline}
                           </span>
-                          <span className="text-[11.5px] text-[color:var(--app-muted)]">
+                          <span className="text-[11.5px] tabular-nums text-[color:var(--app-muted)]">
                             · {formatPageEighths(scene.pageEighths)}
                           </span>
                         </div>
@@ -703,7 +716,7 @@ export function WorkingTimelineTab({
                               key={chip.path}
                               type="button"
                               onClick={() => onNavigateDepartment(chip.path, scene.id)}
-                              className="rounded-md bg-[color:var(--app-surface-muted)] px-1.5 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)] hover:text-[color:var(--app-accent)]"
+                              className="rounded bg-[color:var(--app-surface-muted)]/70 px-1.5 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:text-[color:var(--app-accent)]"
                             >
                               {chip.label}
                             </button>
@@ -715,7 +728,7 @@ export function WorkingTimelineTab({
                         <button
                           type="button"
                           onClick={() => onOpenSceneReader(scene.id)}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[color:var(--app-border)] px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
+                          className="inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
                         >
                           <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Read</span>
@@ -723,7 +736,7 @@ export function WorkingTimelineTab({
                         <button
                           type="button"
                           onClick={() => onOpenNotesTab(scene.id)}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[color:var(--app-border)] px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
+                          className="inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
                         >
                           <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Shots ({scene.linkedCounts.notes})</span>
@@ -748,10 +761,11 @@ export function WorkingTimelineTab({
                   )
                 })}
               </div>
+              <TaperedDivider />
             </div>
           ))}
         </div>
-      </div>
+      </section>
     </div>
   )
 }

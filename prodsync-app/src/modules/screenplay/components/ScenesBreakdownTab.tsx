@@ -3,7 +3,7 @@ import { BookOpen, Clapperboard, NotebookPen, Plus, RotateCcw, Search, Upload } 
 import { AppSelect } from '@/components/shared/AppSelect'
 import { CANVAS_ROW, CANVAS_TH, CANVAS_THEAD_ROW } from '@/components/shared/DepartmentCanvas'
 import { StatusBadge } from '@/components/shared/StatusBadge'
-import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
 import {
   SCENE_STATUS_META,
@@ -104,10 +104,10 @@ export function ScenesBreakdownTab({
 
   if (scenes.length === 0) {
     return (
-      <Surface variant="raised" padding="lg" className="text-center">
-        <div className="mx-auto flex max-w-lg flex-col items-center gap-4 py-8">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent)]">
-            <Clapperboard className="h-6 w-6" aria-hidden="true" />
+      <div className="py-12 text-center">
+        <div className="mx-auto flex max-w-lg flex-col items-center gap-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[color:var(--app-accent-soft)] text-[color:var(--app-accent)]">
+            <Clapperboard className="h-5 w-5" aria-hidden="true" />
           </div>
           {permissions.canManageScripts ? (
             <>
@@ -136,12 +136,12 @@ export function ScenesBreakdownTab({
             </p>
           )}
         </div>
-      </Surface>
+      </div>
     )
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
           <div className="relative sm:col-span-2 lg:col-span-1">
@@ -199,9 +199,11 @@ export function ScenesBreakdownTab({
         </div>
       </div>
 
+      <TaperedDivider />
+
       {filteredScenes.length === 0 ? (
-        <Surface variant="raised" padding="lg" className="text-center">
-          <div className="space-y-3 py-8">
+        <div className="py-12 text-center">
+          <div className="space-y-3">
             <p className="text-[14px] font-medium text-[color:var(--app-text)]">
               No scenes match your current filters.
             </p>
@@ -213,116 +215,114 @@ export function ScenesBreakdownTab({
               Clear filters
             </button>
           </div>
-        </Surface>
+        </div>
       ) : (
         <>
-          {/* Desktop Breakdown Table */}
-          <div className="hidden overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] md:block">
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left">
-                <thead>
-                  <tr className={CANVAS_THEAD_ROW}>
-                    <th className={CANVAS_TH}>Scene</th>
-                    <th className={CANVAS_TH}>Slugline &amp; Synopsis</th>
-                    <th className={CANVAS_TH}>Cast</th>
-                    <th className={CANVAS_TH}>Pages</th>
-                    <th className={CANVAS_TH}>Status</th>
-                    <th className={CANVAS_TH}>Synced Departments</th>
-                    <th className={cn(CANVAS_TH, 'text-right')}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredScenes.map(scene => {
-                    const statusMeta = SCENE_STATUS_META[scene.status]
-                    const chips = buildDeptChips(scene)
-                    return (
-                      <tr key={scene.id} className={CANVAS_ROW}>
-                        <td className="px-3 py-3 align-top font-semibold text-[13px] text-[color:var(--app-text)] whitespace-nowrap">
-                          {formatSceneShortCode(scene.sceneNumber)}
-                        </td>
-                        <td className="px-3 py-3 align-top max-w-xs">
+          {/* Open Desktop Breakdown Table */}
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className={CANVAS_THEAD_ROW}>
+                  <th className={CANVAS_TH}>Scene</th>
+                  <th className={CANVAS_TH}>Slugline &amp; Synopsis</th>
+                  <th className={CANVAS_TH}>Cast</th>
+                  <th className={CANVAS_TH}>Pages</th>
+                  <th className={CANVAS_TH}>Status</th>
+                  <th className={CANVAS_TH}>Synced Departments</th>
+                  <th className={cn(CANVAS_TH, 'text-right')}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredScenes.map(scene => {
+                  const statusMeta = SCENE_STATUS_META[scene.status]
+                  const chips = buildDeptChips(scene)
+                  return (
+                    <tr key={scene.id} className={CANVAS_ROW}>
+                      <td className="px-3 py-3.5 align-top font-semibold text-[13px] tabular-nums text-[color:var(--app-text)] whitespace-nowrap">
+                        {formatSceneShortCode(scene.sceneNumber)}
+                      </td>
+                      <td className="px-3 py-3.5 align-top max-w-xs">
+                        <button
+                          type="button"
+                          onClick={() => onOpenSceneReader(scene.id)}
+                          className="text-left text-[13px] font-semibold text-[color:var(--app-text)] hover:text-[color:var(--app-accent)]"
+                        >
+                          {scene.slugline}
+                        </button>
+                        {scene.synopsis ? (
+                          <p className="mt-0.5 line-clamp-1 text-[12px] text-[color:var(--app-muted)]">
+                            {scene.synopsis}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-3.5 align-top text-[12px] text-[color:var(--app-text-secondary)]">
+                        {scene.characters.length > 0 ? (
+                          <span>
+                            {scene.characters.slice(0, 3).join(', ')}
+                            {scene.characters.length > 3 ? ` +${scene.characters.length - 3}` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-[color:var(--app-muted)]">None</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3.5 align-top text-[12.5px] font-medium tabular-nums text-[color:var(--app-text)] whitespace-nowrap">
+                        {formatPageEighths(scene.pageEighths)}
+                      </td>
+                      <td className="px-3 py-3.5 align-top">
+                        <StatusBadge variant={statusMeta.badgeVariant} label={statusMeta.label} />
+                      </td>
+                      <td className="px-3 py-3.5 align-top">
+                        {chips.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {chips.map(chip => (
+                              <button
+                                key={chip.path}
+                                type="button"
+                                onClick={() => onNavigateDepartment(chip.path, scene.id)}
+                                className="rounded bg-[color:var(--app-surface-muted)]/75 px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:text-[color:var(--app-accent)]"
+                              >
+                                {chip.label}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[11.5px] text-[color:var(--app-muted)]">No links yet</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3.5 align-top text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
                             onClick={() => onOpenSceneReader(scene.id)}
-                            className="text-left text-[13px] font-semibold text-[color:var(--app-text)] hover:text-[color:var(--app-accent)]"
+                            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
                           >
-                            {scene.slugline}
+                            <BookOpen className="h-3 w-3" aria-hidden="true" />
+                            <span>Read</span>
                           </button>
-                          {scene.synopsis ? (
-                            <p className="mt-0.5 line-clamp-1 text-[12px] text-[color:var(--app-muted)]">
-                              {scene.synopsis}
-                            </p>
-                          ) : null}
-                        </td>
-                        <td className="px-3 py-3 align-top text-[12px] text-[color:var(--app-text-secondary)]">
-                          {scene.characters.length > 0 ? (
-                            <span>
-                              {scene.characters.slice(0, 3).join(', ')}
-                              {scene.characters.length > 3 ? ` +${scene.characters.length - 3}` : ''}
-                            </span>
-                          ) : (
-                            <span className="text-[color:var(--app-muted)]">None</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-3 align-top text-[12.5px] font-medium text-[color:var(--app-text)] whitespace-nowrap">
-                          {formatPageEighths(scene.pageEighths)}
-                        </td>
-                        <td className="px-3 py-3 align-top">
-                          <StatusBadge variant={statusMeta.badgeVariant} label={statusMeta.label} />
-                        </td>
-                        <td className="px-3 py-3 align-top">
-                          {chips.length > 0 ? (
-                            <div className="flex flex-wrap gap-1.5">
-                              {chips.map(chip => (
-                                <button
-                                  key={chip.path}
-                                  type="button"
-                                  onClick={() => onNavigateDepartment(chip.path, scene.id)}
-                                  className="rounded-md border border-[color:var(--app-border)] bg-[color:var(--app-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)] hover:border-[color:var(--app-accent)] hover:text-[color:var(--app-accent)]"
-                                >
-                                  {chip.label}
-                                </button>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-[11.5px] text-[color:var(--app-muted)]">No links yet</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-3 align-top text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => onOpenSceneReader(scene.id)}
-                              className="inline-flex h-7 items-center gap-1 rounded-md border border-[color:var(--app-border)] px-2 text-[11.5px] font-medium text-[color:var(--app-text)] hover:bg-[color:var(--app-surface-muted)]"
-                            >
-                              <BookOpen className="h-3 w-3" aria-hidden="true" />
-                              <span>Read</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onOpenNotesTab(scene.id)}
-                              className="inline-flex h-7 items-center gap-1 rounded-md border border-[color:var(--app-border)] px-2 text-[11.5px] font-medium text-[color:var(--app-text)] hover:bg-[color:var(--app-surface-muted)]"
-                            >
-                              <NotebookPen className="h-3 w-3" aria-hidden="true" />
-                              <span>Notes</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          <button
+                            type="button"
+                            onClick={() => onOpenNotesTab(scene.id)}
+                            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-[color:var(--app-text-secondary)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
+                          >
+                            <NotebookPen className="h-3 w-3" aria-hidden="true" />
+                            <span>Notes</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
 
-          {/* Mobile Cards */}
-          <div className="space-y-3 md:hidden">
+          {/* Boxless Mobile Rows */}
+          <div className="divide-y divide-[color:var(--app-hairline)] md:hidden">
             {filteredScenes.map(scene => {
               const statusMeta = SCENE_STATUS_META[scene.status]
               const chips = buildDeptChips(scene)
               return (
-                <Surface key={scene.id} variant="raised" padding="sm" className="space-y-2.5">
+                <div key={scene.id} className="space-y-2.5 py-4 transition-colors hover:bg-[color:var(--app-surface-hover)]">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-[13px] font-semibold text-[color:var(--app-text)]">
@@ -345,7 +345,7 @@ export function ScenesBreakdownTab({
                           key={chip.path}
                           type="button"
                           onClick={() => onNavigateDepartment(chip.path, scene.id)}
-                          className="rounded-md bg-[color:var(--app-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)]"
+                          className="rounded bg-[color:var(--app-surface-muted)]/75 px-2 py-0.5 text-[11px] font-medium text-[color:var(--app-text-secondary)]"
                         >
                           {chip.label}
                         </button>
@@ -368,7 +368,7 @@ export function ScenesBreakdownTab({
                       Shot List
                     </button>
                   </div>
-                </Surface>
+                </div>
               )
             })}
           </div>
