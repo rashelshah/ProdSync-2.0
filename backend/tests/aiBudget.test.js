@@ -299,3 +299,67 @@ test('the chatbot reads the script for everyone, and budget figures for producer
   const { systemInstruction } = calls.at(-1).config
   assert.match(systemInstruction, /Direction & Screenplay/)
 })
+
+const JPEG = '/9j/4AAQSkZJRg=='
+const say = (as, body) => fetch(`${new URL(base).origin}/api/assistant/chat`, {
+  method: 'POST', headers: { authorization: `Bearer ${as}`, 'content-type': 'application/json' }, body: JSON.stringify({ projectId: P, ...body }),
+})
+const asks = (name, args) => ({ functionCalls: [{ name, args }], candidates: [{ content: { role: 'model', parts: [{ functionCall: { name, args } }] } }] })
+const says = text => ({ text, candidates: [{ content: { role: 'model', parts: [{ text }] } }] })
+
+test('the chatbot sees attached photos, and the app saves them', async () => {
+  db.assistant_conversations = []
+  const args = { scene_number: '1', character_name: 'Maya' }
+  answer = () => asks('save_wardrobe_photos', args)
+  const first = await (await say('writer', { message: 'Add to wardrobe', attachment: '[photos]', attachmentName: 'a.jpg, b.jpg', photos: [{ number: 1, data: JPEG }, { number: 2, data: JPEG }] })).json()
+  assert.deepEqual([first.pendingAction.name, first.pendingAction.input], ['save_wardrobe_photos', args])
+  assert.deepEqual(calls.at(-1).contents[0].parts.slice(-5), [{ text: 'Photo 1:' }, { inlineData: { mimeType: 'image/jpeg', data: JPEG } }, { text: 'Photo 2:' }, { inlineData: { mimeType: 'image/jpeg', data: JPEG } }, { text: '[Message from the user]\nAdd to wardrobe\n[End of message. Now answer it or call a tool.]' }])
+  answer = () => says('Saved.')
+  const last = await (await say('writer', { toolResults: [{ tool_use_id: first.pendingAction.id, name: 'save_wardrobe_photos', content: 'Saved 2 photos.' }] })).json()
+  assert.equal(last.reply, 'Saved.')
+  const responses = calls.at(-1).contents.flatMap(c => c.parts).filter(part => part.functionResponse)
+  assert.deepEqual(responses.map(part => part.functionResponse.response), [{ result: 'Saved 2 photos.' }])
+  assert.equal(db.assistant_conversations[0].display[0].text, '📎 a.jpg, b.jpg\nAdd to wardrobe')
+})
+
+test('the chat refuses anything that is not a small JPEG', async () => {
+  db.assistant_conversations = []
+  answer = () => says('Hello.')
+  const status = async photos => (await say('writer', { message: 'hi', photos })).status
+  for (const data of ['iVBORw0KGgo=', '/9j/<script>', '', `/9j/${'A'.repeat(160_000)}`]) assert.equal(await status([{ number: 1, data }]), 400)
+  assert.equal(await status(Array(6).fill({ number: 1, data: JPEG })), 400)
+  assert.equal(calls.length, 0)
+  // The largest allowed message still fits the server's body limit.
+  assert.equal(await status([1, 2, 3, 4, 5].map(number => ({ number, data: `/9j/${'A'.repeat(159_996)}` }))), 200)
+})
+
+test('an attached script is uploaded by the app, and the AI run after it follows the role', async () => {
+  db.assistant_conversations = []
+  answer = () => asks('upload_script', {})
+  const upload = async as => (await (await say(as, { message: 'Upload this and run it', attachment: '[script]', attachmentName: 'Film.pdf' })).json()).pendingAction
+  const runRequest = { method: 'POST', path: `/api/projects/${P}/screenplay/ai-budget/run`, confirmed_by_user: true }
+  const ran = {}
+  for (const as of ['writer', 'line']) {
+    const pending = await upload(as)
+    assert.equal(pending.name, 'upload_script')
+    let step = 0
+    answer = request => (request.contents[0].parts[0].text.includes('SCENE_ID') ? reply([]) : step++ === 0 ? asks('api_request', runRequest) : says('Done.'))
+    await say(as, { toolResults: [{ tool_use_id: pending.id, name: 'upload_script', content: 'Uploaded.' }] })
+    ran[as] = JSON.stringify(calls.filter(c => !c.contents[0].parts[0].text.includes('SCENE_ID')).at(-1).contents)
+    answer = () => asks('upload_script', {})
+  }
+  assert.match(ran.writer, /Only the Executive Producer and Line Producer/)
+  assert.match(ran.line, /202/)
+})
+
+test('an empty answer from the model is asked for once more, and only once', async () => {
+  db.assistant_conversations = []
+  answer = () => (calls.length === 1 ? says('.') : says('Three scenes.'))
+  assert.equal((await (await say('writer', { message: 'How many scenes?' })).json()).reply, 'Three scenes.')
+  assert.equal(calls.length, 2)
+  assert.equal(db.assistant_conversations[0].contents.length, 2)
+  calls = []
+  answer = () => says('.')
+  await say('writer', { message: 'And now?' })
+  assert.equal(calls.length, 2)
+})

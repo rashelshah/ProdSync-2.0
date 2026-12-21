@@ -136,75 +136,34 @@ export function ScriptRevisionsTab({
     try {
       const effectiveMode = existingScenesCount > 0 ? importMode : 'merge'
 
-      if (effectiveMode === 'merge' && existingScenesCount > 0) {
-        const preview = await screenplayService.previewUpload(projectId, {
-          file: selectedFile,
-          draftLabel: draftLabel.trim() || nextDraftLabel,
-          revisionColor,
-          title: title.trim() || undefined,
-          importMode: 'merge',
-        })
-
-        window.clearTimeout(stageTimer1)
-        window.clearTimeout(stageTimer2)
-
-        const needsReview =
-          !preview.directCommitRecommended &&
-          preview.stagingId &&
-          (preview.summary.conflictsCount > 0 ||
-            preview.summary.newCount > 0 ||
-            preview.summary.missingCount > 0)
-
-        if (needsReview && preview.stagingId) {
-          setPreviewData(preview)
-          setReviewOpen(true)
-          setUploadStep('idle')
-          return
-        }
-
-        if (preview.stagingId) {
-          const committed = await screenplayService.commitUpload(projectId, {
-            stagingId: preview.stagingId,
-            importMode: 'merge',
-            resolutions: {
-              conflicts: [],
-              newScenes: [],
-              missingScenes: [],
-            },
-          })
-          const colorLabel =
-            REVISION_COLOR_META[committed.script.revisionColor]?.label ?? committed.script.draftLabel
-          showSuccess(
-            `${colorLabel} synced: ${countLabel(committed.summary.totalScenes, 'scene', 'scenes')} matched with no changes.`,
-          )
-          setSelectedFile(null)
-          setTitle('')
-          setDraftLabel(null)
-          if (fileInputRef.current) fileInputRef.current.value = ''
-          await onRefresh()
-          return
-        }
-      }
-
-      const res = await screenplayService.uploadScript(projectId, {
+      const outcome = await screenplayService.uploadDraft(projectId, {
         file: selectedFile,
         draftLabel: draftLabel.trim() || nextDraftLabel,
         revisionColor,
         title: title.trim() || undefined,
         importMode: effectiveMode,
-      })
+      }, existingScenesCount > 0)
 
       window.clearTimeout(stageTimer1)
       window.clearTimeout(stageTimer2)
 
-      const colorLabel = REVISION_COLOR_META[res.script.revisionColor]?.label ?? res.script.draftLabel
-      if (effectiveMode === 'replace' && existingScenesCount > 0) {
+      if ('review' in outcome) {
+        setPreviewData(outcome.review)
+        setReviewOpen(true)
+        return
+      }
+
+      const { script, summary } = outcome.uploaded
+      const colorLabel = REVISION_COLOR_META[script.revisionColor]?.label ?? script.draftLabel
+      if (outcome.unchanged) {
+        showSuccess(`${colorLabel} synced: ${countLabel(summary.totalScenes, 'scene', 'scenes')} matched with no changes.`)
+      } else if (effectiveMode === 'replace' && existingScenesCount > 0) {
         showSuccess(
-          `${colorLabel} replaced workspace scenes cleanly (${res.summary.totalScenes} scenes extracted).`,
+          `${colorLabel} replaced workspace scenes cleanly (${summary.totalScenes} scenes extracted).`,
         )
       } else {
         showSuccess(
-          `${colorLabel} synced: ${res.summary.totalScenes} scenes extracted and encrypted across all departments.`,
+          `${colorLabel} synced: ${summary.totalScenes} scenes extracted and encrypted across all departments.`,
         )
       }
 

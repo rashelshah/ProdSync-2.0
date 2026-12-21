@@ -23,6 +23,14 @@ import type {
   UploadScriptResponse,
 } from '@/modules/screenplay/types'
 
+interface UploadDraftPayload {
+  file: File
+  draftLabel: string
+  revisionColor: RevisionColor
+  title?: string
+  importMode?: 'merge' | 'replace'
+}
+
 export const screenplayService = {
   async listScripts(projectId: string) {
     const res = await apiFetch(`/projects/${projectId}/screenplay/scripts`)
@@ -31,13 +39,7 @@ export const screenplayService = {
 
   async uploadScript(
     projectId: string,
-    payload: {
-      file: File
-      draftLabel: string
-      revisionColor: RevisionColor
-      title?: string
-      importMode?: 'merge' | 'replace'
-    },
+    payload: UploadDraftPayload,
   ) {
     const formData = new FormData()
     formData.append('projectId', projectId)
@@ -60,13 +62,7 @@ export const screenplayService = {
 
   async previewUpload(
     projectId: string,
-    payload: {
-      file: File
-      draftLabel: string
-      revisionColor: RevisionColor
-      title?: string
-      importMode?: 'merge' | 'replace'
-    },
+    payload: UploadDraftPayload,
   ) {
     const formData = new FormData()
     formData.append('projectId', projectId)
@@ -93,6 +89,31 @@ export const screenplayService = {
       body: JSON.stringify(payload),
     })
     return readApiJson<UploadScriptResponse>(res)
+  },
+
+  /**
+   * Uploads a draft. When it changes scenes the project already has, nothing is saved and `review` holds what the
+   * user must decide about in the review window.
+   */
+  async uploadDraft(
+    projectId: string,
+    payload: UploadDraftPayload,
+    hasScenes: boolean,
+  ): Promise<{ review: UploadPreviewResponse } | { uploaded: UploadScriptResponse; unchanged: boolean }> {
+    if (hasScenes && payload.importMode !== 'replace') {
+      const preview = await screenplayService.previewUpload(projectId, { ...payload, importMode: 'merge' })
+      const { conflictsCount, newCount, missingCount } = preview.summary
+      if (preview.stagingId) {
+        if (!preview.directCommitRecommended && conflictsCount + newCount + missingCount > 0) return { review: preview }
+        const uploaded = await screenplayService.commitUpload(projectId, {
+          stagingId: preview.stagingId,
+          importMode: 'merge',
+          resolutions: { conflicts: [], newScenes: [], missingScenes: [] },
+        })
+        return { uploaded, unchanged: true }
+      }
+    }
+    return { uploaded: await screenplayService.uploadScript(projectId, payload), unchanged: false }
   },
 
   async cancelStagingUpload(projectId: string, stagingId: string) {
