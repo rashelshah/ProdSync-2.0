@@ -49,6 +49,7 @@ interface WorkingTimelineTabProps {
     nextStatus: SceneStatus,
     options?: { silent?: boolean; demoteCurrentTo?: 'wrapped' | 'scheduled' },
   ) => Promise<boolean>
+  onDismissSceneRevision?: (sceneId: string) => Promise<void> | void
   onOpenSceneReader: (sceneId: string) => void
   onOpenNotesTab: (sceneId: string) => void
   onNavigateDepartment: (path: string, sceneId: string) => void
@@ -73,6 +74,7 @@ export function WorkingTimelineTab({
   scenes,
   permissions,
   onUpdateSceneStatus,
+  onDismissSceneRevision,
   onOpenSceneReader,
   onOpenNotesTab,
   onNavigateDepartment,
@@ -88,6 +90,11 @@ export function WorkingTimelineTab({
   const orderedScenes = useMemo(
     () => [...scenes].sort((a, b) => a.sortOrder - b.sortOrder),
     [scenes],
+  )
+
+  const timelineScenes = useMemo(
+    () => orderedScenes.filter(scene => scene.status !== 'omitted'),
+    [orderedScenes],
   )
 
   const currentWorkingScene = useMemo(
@@ -216,20 +223,19 @@ export function WorkingTimelineTab({
         'drafted',
         'reshoot',
         'wrapped',
-        'omitted',
       ]
       return order
         .map(status => ({
           id: status,
           label: SCENE_STATUS_META[status].label,
-          scenes: orderedScenes.filter(scene => scene.status === status),
+          scenes: timelineScenes.filter(scene => scene.status === status),
         }))
         .filter(group => group.scenes.length > 0)
     }
 
     if (groupBy === 'act') {
       const buckets = new Map<string, ScriptSceneRecord[]>()
-      for (const scene of orderedScenes) {
+      for (const scene of timelineScenes) {
         const label = scene.shootDay?.trim() || scene.actLabel?.trim() || 'Unassigned Block'
         const list = buckets.get(label) ?? []
         list.push(scene)
@@ -242,10 +248,10 @@ export function WorkingTimelineTab({
       }))
     }
 
-    return [{ id: 'all', label: 'Script Sequence', scenes: orderedScenes }]
-  }, [groupBy, orderedScenes])
+    return [{ id: 'all', label: 'Script Sequence', scenes: timelineScenes }]
+  }, [groupBy, timelineScenes])
 
-  const totalPages = Math.max(1, Math.ceil(orderedScenes.length / pageSize))
+  const totalPages = Math.max(1, Math.ceil(timelineScenes.length / pageSize))
   const safePage = Math.min(Math.max(1, page), totalPages)
   const pagedGroupedSections = useMemo(() => {
     const startIdx = (safePage - 1) * pageSize
@@ -789,6 +795,59 @@ export function WorkingTimelineTab({
                               Location unassigned
                             </span>
                           ) : null}
+                          {scene.revisedAfterWrap ? (
+                            <span className="inline-flex flex-wrap items-center gap-1.5 rounded bg-amber-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
+                              <span>Script changed after wrap</span>
+                              {permissions.canUpdateWorkingScene || permissions.canManageScripts ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void onUpdateSceneStatus(scene, 'reshoot')}
+                                    className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-amber-900 dark:hover:text-amber-100"
+                                  >
+                                    Flag for Reshoot
+                                  </button>
+                                  {onDismissSceneRevision ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void onDismissSceneRevision(scene.id)}
+                                      className="cursor-pointer opacity-80 hover:opacity-100 hover:underline"
+                                    >
+                                      Dismiss
+                                    </button>
+                                  ) : null}
+                                </>
+                              ) : null}
+                            </span>
+                          ) : scene.revisionState === 'new' ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-emerald-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
+                              <span>New</span>
+                              {onDismissSceneRevision && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void onDismissSceneRevision(scene.id)}
+                                  className="cursor-pointer opacity-75 hover:opacity-100 hover:underline"
+                                  aria-label={`Dismiss New tag on ${formatSceneShortCode(scene.sceneNumber)}`}
+                                >
+                                  Dismiss
+                                </button>
+                              ) : null}
+                            </span>
+                          ) : scene.revisionState === 'revised' ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-sky-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-sky-700 dark:text-sky-300">
+                              <span>Revised</span>
+                              {onDismissSceneRevision && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void onDismissSceneRevision(scene.id)}
+                                  className="cursor-pointer opacity-75 hover:opacity-100 hover:underline"
+                                  aria-label={`Dismiss Revised tag on ${formatSceneShortCode(scene.sceneNumber)}`}
+                                >
+                                  Dismiss
+                                </button>
+                              ) : null}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[color:var(--app-muted)]">
                           {scene.characters.length > 0 ? (
@@ -864,7 +923,7 @@ export function WorkingTimelineTab({
           <TablePagination
             page={safePage}
             pageSize={pageSize}
-            totalItems={orderedScenes.length}
+            totalItems={timelineScenes.length}
             pageSizeOptions={[5, 10, 15]}
             itemLabel="scenes"
             onPageChange={setPage}

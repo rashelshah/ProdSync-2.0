@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../../config/supabaseClient'
-import { emitDepartmentEvent } from '../../realtime/socket'
+import { emitDepartmentEvent, emitProjectEvent } from '../../realtime/socket'
 import { deleteCacheKey, getCacheJson, setCacheJson } from '../../services/cache.service'
 import { removeFile, storeFile } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
@@ -20,6 +20,7 @@ import type {
   SceneIntExt,
   SceneLinkedCounts,
   SceneLinkedItems,
+  SceneRevisionState,
   SceneStatus,
   ScreenplayPermissions,
   ScreenplayScenesResponse,
@@ -41,6 +42,15 @@ export function projectScenesCacheKey(projectId: string) {
 export async function invalidateProjectScenesCache(projectId: string | null | undefined) {
   if (!projectId) return
   await deleteCacheKey(projectScenesCacheKey(projectId)).catch(() => undefined)
+}
+
+export async function invalidateAllScreenplayAndAiCaches(projectId: string | null | undefined) {
+  if (!projectId) return
+  await Promise.all([
+    deleteCacheKey(projectScenesCacheKey(projectId)).catch(() => undefined),
+    deleteCacheKey(`ai:budget:lock:${projectId}`).catch(() => undefined),
+    deleteCacheKey(`ai:budget:active-job:${projectId}`).catch(() => undefined),
+  ])
 }
 
 function asString(value: unknown): string | null {
@@ -76,15 +86,15 @@ function isMissingSchemaError(error: unknown) {
   )
 }
 
-function normalizeSceneNumberKey(value: string | null | undefined): string {
+export function normalizeSceneNumberKey(value: string | null | undefined): string {
   return (value ?? '').trim().toUpperCase().replace(/^SC\s*/i, '')
 }
 
-function normalizeSluglineKey(value: string | null | undefined): string {
+export function normalizeSluglineKey(value: string | null | undefined): string {
   return (value ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim()
 }
 
-function emptyLinkedCounts(): SceneLinkedCounts {
+export function emptyLinkedCounts(): SceneLinkedCounts {
   return {
     wardrobe: 0,
     locations: 0,
@@ -97,7 +107,7 @@ function emptyLinkedCounts(): SceneLinkedCounts {
   }
 }
 
-async function loadUserNames(userIds: Array<string | null | undefined>) {
+export async function loadUserNames(userIds: Array<string | null | undefined>) {
   const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))]
   if (ids.length === 0) return new Map<string, string>()
 
@@ -116,7 +126,7 @@ async function loadUserNames(userIds: Array<string | null | undefined>) {
   )
 }
 
-function mapScriptRow(row: DbRow, userNames: Map<string, string>): ScriptRevisionRecord {
+export function mapScriptRow(row: DbRow, userNames: Map<string, string>): ScriptRevisionRecord {
   const uploadedBy = String(row.uploaded_by ?? '')
   return {
     id: String(row.id),
@@ -136,10 +146,18 @@ function mapScriptRow(row: DbRow, userNames: Map<string, string>): ScriptRevisio
   }
 }
 
-function mapSceneRow(row: DbRow, counts?: SceneLinkedCounts): ScriptSceneRecord {
+export function mapSceneRow(row: DbRow, counts?: SceneLinkedCounts): ScriptSceneRecord {
   const characters = Array.isArray(row.characters)
     ? row.characters.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
     : []
+
+  const rawRevisionState = asString(row.revision_state)
+  const revisionState: SceneRevisionState =
+    rawRevisionState === 'new' ||
+    rawRevisionState === 'revised' ||
+    rawRevisionState === 'omitted'
+      ? rawRevisionState
+      : 'unchanged'
 
   return {
     id: String(row.id),
@@ -157,6 +175,9 @@ function mapSceneRow(row: DbRow, counts?: SceneLinkedCounts): ScriptSceneRecord 
     pageEighths: Math.max(1, asNumber(row.page_eighths, 1)),
     synopsis: asString(row.synopsis),
     status: (asString(row.status) ?? 'drafted') as SceneStatus,
+    revisionState,
+    lastRevisedDraft: asString(row.last_revised_draft),
+    revisedAfterWrap: Boolean(row.revised_after_wrap),
     wrappedAt: asString(row.wrapped_at),
     updatedBy: asString(row.updated_by),
     updatedAt: String(row.updated_at ?? new Date().toISOString()),
@@ -181,7 +202,7 @@ function mapDirectorNoteRow(row: DbRow, userNames: Map<string, string>): Directo
   }
 }
 
-async function logScriptAudit(params: {
+export async function logScriptAudit(params: {
   projectId: string
   userId: string | null
   action: string
@@ -248,7 +269,7 @@ function collectRowSceneIds(row: DbRow, fallbackSceneIdByNum?: string | null): s
   return Array.from(ids)
 }
 
-async function computeSceneLinkedCounts(
+export async function computeSceneLinkedCounts(
   projectId: string,
   scenes: Array<{ id: string; sceneNumber: string }>,
 ): Promise<Map<string, SceneLinkedCounts>> {
@@ -390,23 +411,33 @@ export async function getProjectScenes(
     }
   }
 
-  const [scenesRes, activeScriptRes] = await Promise.all([
-    adminClient
+  const scenesSelectWithRevision =
+    'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, revision_state, last_revised_draft, revised_after_wrap, wrapped_at, updated_by, updated_at'
+  const scenesSelectFallback =
+    'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, wrapped_at, updated_by, updated_at'
+
+  let scenesRes = await adminClient
+    .from('script_scenes')
+    .select(scenesSelectWithRevision)
+    .eq('project_id', projectId)
+    .order('sort_order', { ascending: true })
+
+  if (scenesRes.error && isMissingSchemaError(scenesRes.error)) {
+    scenesRes = await adminClient
       .from('script_scenes')
-      .select(
-        'id, project_id, script_id, scene_number, sort_order, slugline, int_ext, location_name, time_of_day, act_label, shoot_day, characters, page_eighths, synopsis, status, wrapped_at, updated_by, updated_at',
-      )
+      .select(scenesSelectFallback)
       .eq('project_id', projectId)
-      .order('sort_order', { ascending: true }),
-    adminClient
-      .from('scripts')
-      .select(
-        'id, project_id, uploaded_by, title, draft_label, revision_color, file_format, file_size_bytes, total_pages, total_scenes, is_active, is_locked, created_at',
-      )
-      .eq('project_id', projectId)
-      .eq('is_active', true)
-      .maybeSingle(),
-  ])
+      .order('sort_order', { ascending: true })
+  }
+
+  const activeScriptRes = await adminClient
+    .from('scripts')
+    .select(
+      'id, project_id, uploaded_by, title, draft_label, revision_color, file_format, file_size_bytes, total_pages, total_scenes, is_active, is_locked, created_at',
+    )
+    .eq('project_id', projectId)
+    .eq('is_active', true)
+    .maybeSingle()
 
   if (scenesRes.error) throw scenesRes.error
   if (activeScriptRes.error && !isMissingSchemaError(activeScriptRes.error)) throw activeScriptRes.error
@@ -524,14 +555,31 @@ export async function uploadProjectScript(params: {
       if (fallbackActErr) throw fallbackActErr
     }
 
-    // Revision-safe re-import: match existing scenes by scene_number or normalized slugline
-    const { data: existingRows, error: existingErr } = await adminClient
-      .from('script_scenes')
-      .select('id, scene_number, slugline, status, wrapped_at, shoot_day')
-      .eq('project_id', params.projectId)
-      .order('sort_order', { ascending: true })
+    // Replace mode clears pending AI proposals and resets scenes cleanly before inserting the fresh draft
+    if (params.input.importMode === 'replace') {
+      await adminClient
+        .from('ai_budget_proposals')
+        .delete()
+        .eq('project_id', params.projectId)
+        .eq('status', 'pending_review')
 
-    if (existingErr) throw existingErr
+      await adminClient
+        .from('script_scenes')
+        .delete()
+        .eq('project_id', params.projectId)
+    }
+
+    // Revision-safe re-import: match existing scenes by scene_number or normalized slugline
+    const existingRows =
+      params.input.importMode === 'replace'
+        ? []
+        : (
+            await adminClient
+              .from('script_scenes')
+              .select('id, scene_number, slugline, status, wrapped_at, shoot_day')
+              .eq('project_id', params.projectId)
+              .order('sort_order', { ascending: true })
+          ).data ?? []
 
     const existingScenes = (existingRows ?? []) as Array<{
       id: string

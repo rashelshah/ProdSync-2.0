@@ -6,6 +6,7 @@ import {
   canManageDirectorNotes,
   canManageScripts,
   canUpdateWorkingScene,
+  canViewBudget,
 } from '@/features/auth/role-capabilities'
 import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
@@ -48,13 +49,22 @@ export function useScreenplayData(explicitProjectId?: string | null) {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['screenplay-scenes', projectId] }),
       queryClient.invalidateQueries({ queryKey: ['screenplay-scripts', projectId] }),
+      queryClient.invalidateQueries({ queryKey: ['screenplay-ai-budget', projectId] }),
+      queryClient.invalidateQueries({ queryKey: ['screenplay-notes', projectId] }),
+      queryClient.invalidateQueries({ queryKey: ['screenplay-scene-detail', projectId] }),
+      queryClient.invalidateQueries({ queryKey: ['locations', projectId] }),
+      queryClient.invalidateQueries({ queryKey: ['project-planning', projectId] }),
     ])
   }, [projectId, queryClient])
 
+  const hasBudgetRole = isOwner || canViewBudget(projectUser)
   const fallbackPermissions: ScreenplayPermissions = {
     canManageScripts: isOwner || canManageScripts(projectUser),
     canUpdateWorkingScene: isOwner || canUpdateWorkingScene(projectUser),
     canManageDirectorNotes: isOwner || canManageDirectorNotes(projectUser),
+    canTriggerAiBudget:
+      isOwner || hasBudgetRole || projectUser?.projectRoleTitle === 'Director',
+    canManageBudgetProposals: isOwner || hasBudgetRole,
   }
 
   const serverPermissions = scenesQuery.data?.permissions ?? scriptsQuery.data?.permissions
@@ -66,7 +76,37 @@ export function useScreenplayData(explicitProjectId?: string | null) {
           isOwner || Boolean(serverPermissions?.canUpdateWorkingScene ?? fallbackPermissions.canUpdateWorkingScene),
         canManageDirectorNotes:
           isOwner || Boolean(serverPermissions?.canManageDirectorNotes ?? fallbackPermissions.canManageDirectorNotes),
+        canTriggerAiBudget:
+          isOwner || Boolean(serverPermissions?.canTriggerAiBudget ?? fallbackPermissions.canTriggerAiBudget),
+        canManageBudgetProposals:
+          isOwner || Boolean(serverPermissions?.canManageBudgetProposals ?? fallbackPermissions.canManageBudgetProposals),
       }
+
+  const dismissSceneRevisionOptimistic = useCallback(
+    async (sceneId: string) => {
+      if (!projectId) return
+      const cacheKey = ['screenplay-scenes', projectId] as const
+      const previous = queryClient.getQueryData<ScreenplayScenesResponse>(cacheKey)
+      if (previous) {
+        queryClient.setQueryData<ScreenplayScenesResponse>(cacheKey, {
+          ...previous,
+          scenes: previous.scenes.map(item =>
+            item.id === sceneId
+              ? { ...item, revisionState: 'unchanged', revisedAfterWrap: false }
+              : item,
+          ),
+        })
+      }
+      try {
+        await screenplayService.dismissSceneRevision(projectId, sceneId)
+        await queryClient.invalidateQueries({ queryKey: cacheKey })
+      } catch (error) {
+        if (previous) queryClient.setQueryData(cacheKey, previous)
+        showError(resolveErrorMessage(error, 'Could not dismiss revision notice.'))
+      }
+    },
+    [projectId, queryClient],
+  )
 
   const updateSceneStatusOptimistic = useCallback(
     async (
@@ -153,5 +193,6 @@ export function useScreenplayData(explicitProjectId?: string | null) {
     refetchScripts: scriptsQuery.refetch,
     invalidateScreenplay,
     updateSceneStatusOptimistic,
+    dismissSceneRevisionOptimistic,
   }
 }

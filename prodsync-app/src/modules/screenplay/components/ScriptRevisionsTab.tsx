@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type DragEvent } from 'react'
 import {
   AlertCircle,
@@ -10,18 +11,21 @@ import {
   Unlock,
   Upload,
 } from 'lucide-react'
-import { ConfirmAppModal } from '@/components/shared/AppModal'
+import { AppModal, ConfirmAppModal } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { AppTooltip } from '@/components/shared/AppTooltip'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
+import { ConflictResolutionModal } from '@/modules/screenplay/components/ConflictResolutionModal'
 import {
   REVISION_COLOR_META,
   type RevisionColor,
   type ScreenplayPermissions,
+  type ScriptDeleteImpact,
   type ScriptRevisionRecord,
+  type UploadPreviewResponse,
 } from '@/modules/screenplay/types'
 import { screenplayService } from '@/services/screenplay.service'
 import { cn } from '@/utils'
@@ -29,6 +33,7 @@ import { cn } from '@/utils'
 interface ScriptRevisionsTabProps {
   projectId: string | null
   scripts: ScriptRevisionRecord[]
+  existingScenesCount: number
   permissions: ScreenplayPermissions
   onOpenScriptReader: (scriptId: string) => void
   onRefresh: () => Promise<void>
@@ -57,23 +62,29 @@ const STEP_LABELS: Record<Exclude<UploadStep, 'idle'>, string> = {
 export function ScriptRevisionsTab({
   projectId,
   scripts,
+  existingScenesCount,
   permissions,
   onOpenScriptReader,
   onRefresh,
 }: ScriptRevisionsTabProps) {
   const { reducedMotion } = useTheme()
+  const queryClient = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [draftLabel, setDraftLabel] = useState('Draft 1')
   const [revisionColor, setRevisionColor] = useState<RevisionColor>('white')
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge')
   const [isDragging, setIsDragging] = useState(false)
   const [uploadStep, setUploadStep] = useState<UploadStep>('idle')
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const [previewData, setPreviewData] = useState<UploadPreviewResponse | null>(null)
   const [lockTarget, setLockTarget] = useState<ScriptRevisionRecord | null>(null)
   const [lockBusy, setLockBusy] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<ScriptRevisionRecord | null>(null)
-  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteImpact, setDeleteImpact] = useState<ScriptDeleteImpact | null>(null)
+  const [loadingImpact, setLoadingImpact] = useState(false)
+  const [deleteBusyMode, setDeleteBusyMode] = useState<'file_only' | 'reset_scenes' | null>(null)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
 
   const validateAndSelectFile = (file: File | null) => {
@@ -119,18 +130,76 @@ export function ScriptRevisionsTab({
     const stageTimer2 = window.setTimeout(() => setUploadStep(prev => (prev === 'extracting' ? 'syncing' : prev)), 1100)
 
     try {
+      const effectiveMode = existingScenesCount > 0 ? importMode : 'merge'
+
+      if (effectiveMode === 'merge' && existingScenesCount > 0) {
+        const preview = await screenplayService.previewUpload(projectId, {
+          file: selectedFile,
+          draftLabel: draftLabel.trim() || 'Draft 1',
+          revisionColor,
+          title: title.trim() || undefined,
+          importMode: 'merge',
+        })
+
+        window.clearTimeout(stageTimer1)
+        window.clearTimeout(stageTimer2)
+
+        const needsReview =
+          !preview.directCommitRecommended &&
+          preview.stagingId &&
+          (preview.summary.conflictsCount > 0 ||
+            preview.summary.newCount > 0 ||
+            preview.summary.missingCount > 0)
+
+        if (needsReview && preview.stagingId) {
+          setPreviewData(preview)
+          setUploadStep('idle')
+          return
+        }
+
+        if (preview.stagingId) {
+          const committed = await screenplayService.commitUpload(projectId, {
+            stagingId: preview.stagingId,
+            importMode: 'merge',
+            resolutions: {
+              conflicts: [],
+              newScenes: [],
+              missingScenes: preview.missingScenes.map(m => ({
+                sceneId: m.id,
+                action: 'mark_omitted',
+              })),
+            },
+          })
+          const colorLabel =
+            REVISION_COLOR_META[committed.script.revisionColor]?.label ?? committed.script.draftLabel
+          showSuccess(
+            `${colorLabel} synced: ${committed.summary.totalScenes} scenes matched cleanly.`,
+          )
+          setSelectedFile(null)
+          setTitle('')
+          if (fileInputRef.current) fileInputRef.current.value = ''
+          await onRefresh()
+          return
+        }
+      }
+
       const res = await screenplayService.uploadScript(projectId, {
         file: selectedFile,
         draftLabel: draftLabel.trim() || 'Draft 1',
         revisionColor,
         title: title.trim() || undefined,
+        importMode: effectiveMode,
       })
 
       window.clearTimeout(stageTimer1)
       window.clearTimeout(stageTimer2)
 
       const colorLabel = REVISION_COLOR_META[res.script.revisionColor]?.label ?? res.script.draftLabel
-      if (res.summary.isReimport) {
+      if (effectiveMode === 'replace' && existingScenesCount > 0) {
+        showSuccess(
+          `${colorLabel} replaced workspace scenes cleanly (${res.summary.totalScenes} scenes extracted).`,
+        )
+      } else if (res.summary.isReimport) {
         showSuccess(
           `${colorLabel} synced: ${res.summary.updatedCount} scenes updated, ${res.summary.addedCount} new scenes added, ${res.summary.omittedCount} omitted. All department links preserved.`,
         )
@@ -175,18 +244,52 @@ export function ScriptRevisionsTab({
     }
   }
 
-  const handleConfirmDelete = async () => {
-    if (!projectId || !deleteTarget || deleteBusy) return
-    setDeleteBusy(true)
+  const openSmartDeleteModal = async (script: ScriptRevisionRecord) => {
+    setDeleteTarget(script)
+    setDeleteImpact(null)
+    if (!projectId) return
+    setLoadingImpact(true)
     try {
-      await screenplayService.deleteScript(projectId, deleteTarget.id)
+      const res = await screenplayService.getScriptDeleteImpact(projectId, script.id)
+      setDeleteImpact(res.impact)
+    } catch {
+      setDeleteImpact({
+        isActive: script.isActive,
+        remainingScriptsCount: Math.max(0, scripts.length - 1),
+        sceneCount: script.isActive ? existingScenesCount : 0,
+        wrappedCount: 0,
+        shotNotesCount: 0,
+        pendingProposalsCount: 0,
+        linkedDepartmentItemsCount: 0,
+      })
+    } finally {
+      setLoadingImpact(false)
+    }
+  }
+
+  const handleConfirmDelete = async (mode: 'file_only' | 'reset_scenes') => {
+    if (!projectId || !deleteTarget || deleteBusyMode) return
+    setDeleteBusyMode(mode)
+    try {
+      await screenplayService.deleteScript(projectId, deleteTarget.id, mode)
+
+      if (mode === 'reset_scenes') {
+        queryClient.removeQueries({ queryKey: ['screenplay-notes', projectId] })
+        queryClient.removeQueries({ queryKey: ['screenplay-scene-detail', projectId] })
+      }
       await onRefresh()
-      showSuccess(`Removed "${deleteTarget.draftLabel}".`)
+
+      if (mode === 'reset_scenes') {
+        showSuccess('Script removed and workspace scenes cleared.')
+      } else {
+        showSuccess('Script file removed. Existing scenes and progress were kept.')
+      }
       setDeleteTarget(null)
+      setDeleteImpact(null)
     } catch (error) {
       showError(resolveErrorMessage(error, 'Could not remove screenplay revision.'))
     } finally {
-      setDeleteBusy(false)
+      setDeleteBusyMode(null)
     }
   }
 
@@ -307,6 +410,46 @@ export function ScriptRevisionsTab({
               />
             </div>
           </div>
+
+          {existingScenesCount > 0 ? (
+            <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setImportMode('merge')}
+                className={cn(
+                  'flex cursor-pointer flex-col gap-1 border-l-2 px-3.5 py-2.5 text-left transition-all duration-150 ease-out',
+                  importMode === 'merge'
+                    ? 'border-l-[color:var(--app-accent)] bg-[color:var(--app-accent-soft)]/60'
+                    : 'border-l-[color:var(--app-border)] hover:bg-[color:var(--app-surface-hover)]',
+                )}
+              >
+                <span className="text-[12.5px] font-semibold text-[color:var(--app-text)]">
+                  Merge as new revision (Recommended)
+                </span>
+                <span className="text-[11.5px] text-[color:var(--app-muted)]">
+                  Detect matching or conflicting scenes and let you decide how to merge, rename, or skip them.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setImportMode('replace')}
+                className={cn(
+                  'flex cursor-pointer flex-col gap-1 border-l-2 px-3.5 py-2.5 text-left transition-all duration-150 ease-out',
+                  importMode === 'replace'
+                    ? 'border-l-amber-500 bg-amber-500/[0.08]'
+                    : 'border-l-[color:var(--app-border)] hover:bg-[color:var(--app-surface-hover)]',
+                )}
+              >
+                <span className="text-[12.5px] font-semibold text-[color:var(--app-text)]">
+                  Replace all scenes
+                </span>
+                <span className="text-[11.5px] text-[color:var(--app-muted)]">
+                  Clears current scenes and pending AI proposals to start fresh.
+                </span>
+              </button>
+            </div>
+          ) : null}
 
           {uploadError ? (
             <div className="flex items-start gap-2 border-l-2 border-red-500 bg-red-50/70 px-3 py-2.5 text-[12.5px] text-red-700 dark:bg-red-500/10 dark:text-red-300">
@@ -462,7 +605,7 @@ export function ScriptRevisionsTab({
                           <AppTooltip content="Remove this revision from history.">
                             <button
                               type="button"
-                              onClick={() => setDeleteTarget(script)}
+                              onClick={() => void openSmartDeleteModal(script)}
                               className={cn(
                                 'inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-[color:var(--app-muted)] transition-all duration-150 ease-out hover:bg-[color:var(--app-surface-muted)] hover:text-red-500',
                                 !reducedMotion && 'active:scale-[0.98]',
@@ -503,15 +646,126 @@ export function ScriptRevisionsTab({
         onConfirm={() => void handleConfirmLock()}
       />
 
-      <ConfirmAppModal
+      <AppModal
         open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleteBusyMode) {
+            setDeleteTarget(null)
+            setDeleteImpact(null)
+          }
+        }}
+        kicker="Script Lifecycle"
         title={`Remove "${deleteTarget?.draftLabel ?? ''}"?`}
-        message="Deleting this revision removes the stored file from revision history. Extracted synced scenes remain intact."
-        confirmLabel="Remove Revision"
-        tone="danger"
-        isSubmitting={deleteBusy}
-        onClose={() => !deleteBusy && setDeleteTarget(null)}
-        onConfirm={() => void handleConfirmDelete()}
+        subtitle={
+          deleteTarget?.isActive
+            ? 'This is the active screenplay revision for the project.'
+            : 'Older draft revision cleanup.'
+        }
+        maxWidthClassName="max-w-lg"
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={Boolean(deleteBusyMode)}
+              onClick={() => {
+                setDeleteTarget(null)
+                setDeleteImpact(null)
+              }}
+              className={FORM_BTN_SECONDARY}
+            >
+              Cancel
+            </button>
+            {deleteImpact?.isActive && deleteImpact.sceneCount > 0 ? (
+              <>
+                <button
+                  type="button"
+                  disabled={Boolean(deleteBusyMode) || loadingImpact}
+                  onClick={() => void handleConfirmDelete('file_only')}
+                  className={cn(FORM_BTN_SECONDARY, 'cursor-pointer disabled:cursor-not-allowed')}
+                >
+                  {deleteBusyMode === 'file_only' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : null}
+                  <span>Remove Script File Only</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(deleteBusyMode) || loadingImpact}
+                  onClick={() => void handleConfirmDelete('reset_scenes')}
+                  className="inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg bg-red-600 px-3.5 text-[12.5px] font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {deleteBusyMode === 'reset_scenes' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : null}
+                  <span>Delete Script &amp; Clear Scenes</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={Boolean(deleteBusyMode) || loadingImpact}
+                onClick={() => void handleConfirmDelete('file_only')}
+                className="inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg bg-red-600 px-3.5 text-[12.5px] font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {deleteBusyMode ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : null}
+                <span>Remove Revision</span>
+              </button>
+            )}
+          </div>
+        }
+      >
+        {loadingImpact ? (
+          <div className="flex items-center gap-2.5 py-6 text-[13px] text-[color:var(--app-muted)]">
+            <Loader2 className="h-4 w-4 animate-spin text-[color:var(--app-accent)]" aria-hidden="true" />
+            <span>Checking linked scenes, shots, and pending AI proposals...</span>
+          </div>
+        ) : deleteImpact?.isActive && deleteImpact.sceneCount > 0 ? (
+          <div className="space-y-4 text-[13px]">
+            <p className="text-[color:var(--app-text)]">
+              Workspace impact: <span className="font-semibold">{deleteImpact.sceneCount} scenes</span>,{' '}
+              <span className="font-semibold">{deleteImpact.wrappedCount} wrapped</span>,{' '}
+              <span className="font-semibold">{deleteImpact.shotNotesCount} shots</span>, and{' '}
+              <span className="font-semibold">{deleteImpact.pendingProposalsCount} pending AI proposals</span>.
+            </p>
+            <div className="space-y-3 border-t border-[color:var(--app-hairline)] pt-3 text-[12.5px] text-[color:var(--app-muted)]">
+              <div>
+                <p className="font-semibold text-[color:var(--app-text)]">
+                  Delete script and clear extracted scenes
+                </p>
+                <p>
+                  Resets Working Timeline, Scenes, Shot List, and pending AI proposals. Linked Locations, Wardrobe, Transport, and approved Budget items stay safe, with only their scene tags unlinked.
+                </p>
+              </div>
+              <div>
+                <p className="font-semibold text-[color:var(--app-text)]">
+                  Remove script file only
+                </p>
+                <p>
+                  Removes the uploaded document from Revisions while keeping all scenes, progress, shots, and links intact.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-[13px] leading-relaxed text-[color:var(--app-muted)]">
+            Deleting this revision removes the stored file from revision history. Active scenes, shots, and department links remain untouched.
+          </p>
+        )}
+      </AppModal>
+
+      <ConflictResolutionModal
+        open={Boolean(previewData)}
+        projectId={projectId}
+        preview={previewData}
+        onClose={() => setPreviewData(null)}
+        onCommitted={async () => {
+          setSelectedFile(null)
+          setTitle('')
+          if (fileInputRef.current) fileInputRef.current.value = ''
+          await onRefresh()
+        }}
       />
     </div>
   )

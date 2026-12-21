@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import * as Tooltip from '@radix-ui/react-tooltip'
-import { Check, CircleHelp } from 'lucide-react'
+import { ArrowRight, Check, CircleHelp } from 'lucide-react'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { ScreenplayFilterBanner } from '@/components/shared/ScreenplayFilterBanner'
 import { Surface } from '@/components/shared/Surface'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { BudgetSheet } from '@/modules/projects/components/BudgetSheet'
 import { BudgetTopsheet } from '@/modules/projects/components/BudgetTopsheet'
 import { ExistingProjectBudgetImport } from '@/modules/projects/components/ExistingProjectBudgetImport'
@@ -33,6 +34,7 @@ import {
 } from '@/modules/projects/planningTemplates'
 import type { SheetColumn, SheetSection } from '@/modules/projects/utils/budgetSheetGrid'
 import { projectsService } from '@/services/projects.service'
+import { screenplayService } from '@/services/screenplay.service'
 import { cn, formatCurrency } from '@/utils'
 import type { PlanningSectionType, ProjectCurrency, ProjectPhase, ProjectPlanningSection, ProjectRecord, ProjectStage } from '@/types'
 
@@ -274,6 +276,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
   const fromScreenplay = searchParams.get('from') === 'screenplay'
   const queryClient = useQueryClient()
   const user = useAuthStore(state => state.user)
+  const projectUser = useProjectUser()
   const setActiveProject = useProjectsStore(state => state.setActiveProject)
   const [activeAction, setActiveAction] = useState<PlanningAction>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -300,6 +303,25 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
     enabled: Boolean(projectId) && !isDraftMode && (hydrated || savesInFlight === 0),
     staleTime: 0,
   })
+
+  const aiBudgetQ = useQuery({
+    queryKey: ['screenplay-ai-budget', projectId],
+    queryFn: () => screenplayService.listAiBudgetProposals(projectId),
+    enabled: Boolean(projectId) && !isDraftMode && Boolean(projectUser?.modules.includes('screenplay')),
+    staleTime: 30_000,
+    retry: false,
+  })
+
+  const pendingAiProposalsCount = useMemo(
+    () => (aiBudgetQ.data?.proposals ?? []).filter(item => item.status === 'pending_review').length,
+    [aiBudgetQ.data?.proposals],
+  )
+  const canReviewAiProposals = Boolean(
+    projectUser?.role === 'EP'
+      || projectUser?.role === 'LineProducer'
+      || projectUser?.projectRoleTitle === 'Executive Producer'
+      || projectUser?.projectRoleTitle === 'Line Producer',
+  )
 
   // Never start from a cached copy: saving it back would undo what others changed since.
   const planning = planningQ.isFetchedAfterMount ? planningQ.data : undefined
@@ -711,6 +733,34 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
           setSearchParams(next, { replace: true })
         }}
       />
+
+      {!isDraftMode && pendingAiProposalsCount > 0 ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+            <p className="text-[13px] font-medium text-[color:var(--app-text-secondary)]">
+              <span className="font-semibold tabular-nums text-[color:var(--app-text)]">
+                {pendingAiProposalsCount}
+              </span>{' '}
+              AI script budget {pendingAiProposalsCount === 1 ? 'proposal is' : 'proposals are'} waiting for review.
+            </p>
+            {canReviewAiProposals ? (
+              <button
+                type="button"
+                onClick={() => navigate(`/projects/${projectId}/screenplay?tab=budget`)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[13px] font-semibold text-[color:var(--app-accent)] transition-colors duration-150 ease-out hover:bg-[color:var(--app-accent-soft)]"
+              >
+                <span>Review in Screenplay</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : (
+              <span className="text-[12px] text-[color:var(--app-muted)]">
+                Awaiting Executive Producer or Line Producer verification
+              </span>
+            )}
+          </div>
+          <TaperedDivider />
+        </div>
+      ) : null}
 
       <Surface variant="raised" padding="none" className="sheet-book overflow-hidden rounded-[10px]">
         <SheetTabs

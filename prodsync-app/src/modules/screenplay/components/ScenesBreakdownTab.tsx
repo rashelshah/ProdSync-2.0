@@ -28,6 +28,7 @@ interface ScenesBreakdownTabProps {
   onOpenNotesTab: (sceneId: string) => void
   onNavigateDepartment: (path: string, sceneId: string) => void
   onUpdateSceneStatus: (scene: ScriptSceneRecord, nextStatus: SceneStatus) => Promise<boolean>
+  onDismissSceneRevision?: (sceneId: string) => Promise<void> | void
   onGoToUpload: () => void
   onOpenAddScene: () => void
 }
@@ -40,6 +41,8 @@ export function ScenesBreakdownTab({
   onOpenSceneReader,
   onOpenNotesTab,
   onNavigateDepartment,
+  onUpdateSceneStatus,
+  onDismissSceneRevision,
   onGoToUpload,
   onOpenAddScene,
 }: ScenesBreakdownTabProps) {
@@ -49,8 +52,14 @@ export function ScenesBreakdownTab({
   const [timeFilter, setTimeFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [characterFilter, setCharacterFilter] = useState('')
+  const [showOmitted, setShowOmitted] = useState(false)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = usePersistedPageSize('screenplay-scenes-page-size', 10)
+
+  const omittedCount = useMemo(
+    () => scenes.filter(scene => scene.status === 'omitted').length,
+    [scenes],
+  )
 
   const timeOptions = useMemo(() => {
     const unique = Array.from(
@@ -99,6 +108,7 @@ export function ScenesBreakdownTab({
   const filteredScenes = useMemo(() => {
     const q = search.trim().toLowerCase()
     return scenes.filter(scene => {
+      if (!showOmitted && statusFilter !== 'omitted' && scene.status === 'omitted') return false
       if (intExtFilter && scene.intExt !== intExtFilter) return false
       if (timeFilter && (scene.timeOfDay ?? '').toUpperCase() !== timeFilter) return false
       if (statusFilter && scene.status !== statusFilter) return false
@@ -112,7 +122,7 @@ export function ScenesBreakdownTab({
         || scene.characters.some(c => c.toLowerCase().includes(q))
       )
     })
-  }, [characterFilter, intExtFilter, scenes, search, statusFilter, timeFilter])
+  }, [characterFilter, intExtFilter, scenes, search, showOmitted, statusFilter, timeFilter])
 
   const totalPages = Math.max(1, Math.ceil(filteredScenes.length / pageSize))
   const safePage = Math.min(Math.max(1, page), totalPages)
@@ -217,7 +227,23 @@ export function ScenesBreakdownTab({
           />
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {omittedCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setShowOmitted(prev => !prev)
+                setPage(1)
+              }}
+              className={cn(
+                FORM_BTN_SECONDARY,
+                'cursor-pointer transition-all duration-150 ease-out',
+                showOmitted && 'border-[color:var(--app-accent)] text-[color:var(--app-accent)]',
+              )}
+            >
+              <span>{showOmitted ? `Hide omitted (${omittedCount})` : `Show omitted (${omittedCount})`}</span>
+            </button>
+          ) : null}
           {hasFilters ? (
             <button type="button" onClick={clearFilters} className={FORM_BTN_SECONDARY}>
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -317,6 +343,57 @@ export function ScenesBreakdownTab({
                               Location unassigned
                             </p>
                           ) : null}
+                          {scene.revisedAfterWrap ? (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
+                              <span>Script changed after wrap</span>
+                              {permissions.canUpdateWorkingScene || permissions.canManageScripts ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void onUpdateSceneStatus(scene, 'reshoot')}
+                                    className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-amber-900 dark:hover:text-amber-100"
+                                  >
+                                    Flag for Reshoot
+                                  </button>
+                                  {onDismissSceneRevision ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void onDismissSceneRevision(scene.id)}
+                                      className="cursor-pointer opacity-80 hover:opacity-100 hover:underline"
+                                    >
+                                      Dismiss
+                                    </button>
+                                  ) : null}
+                                </>
+                              ) : null}
+                            </div>
+                          ) : scene.revisionState === 'new' ? (
+                            <div className="inline-flex items-center gap-1 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
+                              <span>New</span>
+                              {onDismissSceneRevision && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void onDismissSceneRevision(scene.id)}
+                                  className="cursor-pointer opacity-75 hover:opacity-100 hover:underline"
+                                >
+                                  Dismiss
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : scene.revisionState === 'revised' ? (
+                            <div className="inline-flex items-center gap-1 text-[10.5px] font-medium text-sky-700 dark:text-sky-300">
+                              <span>Revised</span>
+                              {onDismissSceneRevision && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void onDismissSceneRevision(scene.id)}
+                                  className="cursor-pointer opacity-75 hover:opacity-100 hover:underline"
+                                >
+                                  Dismiss
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : null}
                         </div>
                       </td>
                       <td className="px-3 py-3.5 align-top">
@@ -413,6 +490,37 @@ export function ScenesBreakdownTab({
                     </div>
                     <StatusBadge variant={statusMeta.badgeVariant} label={statusMeta.label} />
                   </div>
+                  {scene.revisedAfterWrap || scene.revisionState === 'new' || scene.revisionState === 'revised' ? (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      {scene.revisedAfterWrap ? (
+                        <span className="font-medium text-amber-700 dark:text-amber-300">
+                          Script changed after wrap
+                        </span>
+                      ) : scene.revisionState === 'new' ? (
+                        <span className="font-medium text-emerald-700 dark:text-emerald-300">New</span>
+                      ) : (
+                        <span className="font-medium text-sky-700 dark:text-sky-300">Revised</span>
+                      )}
+                      {scene.revisedAfterWrap && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
+                        <button
+                          type="button"
+                          onClick={() => void onUpdateSceneStatus(scene, 'reshoot')}
+                          className="cursor-pointer text-amber-700 underline decoration-dotted dark:text-amber-300"
+                        >
+                          Flag for Reshoot
+                        </button>
+                      ) : null}
+                      {onDismissSceneRevision && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
+                        <button
+                          type="button"
+                          onClick={() => void onDismissSceneRevision(scene.id)}
+                          className="cursor-pointer text-[color:var(--app-muted)] hover:underline"
+                        >
+                          Dismiss
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {scene.synopsis ? (
                     <p className="text-[12px] text-[color:var(--app-text-secondary)]">{scene.synopsis}</p>
                   ) : null}

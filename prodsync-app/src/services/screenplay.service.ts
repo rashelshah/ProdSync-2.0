@@ -14,9 +14,12 @@ import type {
   SceneStatus,
   ScreenplayPermissions,
   ScreenplayScenesResponse,
+  ScriptDeleteImpact,
   ScriptRevisionRecord,
   ScriptSceneDetailRecord,
   ScriptSceneRecord,
+  UploadCommitPayload,
+  UploadPreviewResponse,
   UploadScriptResponse,
 } from '@/modules/screenplay/types'
 
@@ -33,6 +36,7 @@ export const screenplayService = {
       draftLabel: string
       revisionColor: RevisionColor
       title?: string
+      importMode?: 'merge' | 'replace'
     },
   ) {
     const formData = new FormData()
@@ -40,6 +44,9 @@ export const screenplayService = {
     formData.append('file', payload.file)
     formData.append('draftLabel', payload.draftLabel)
     formData.append('revisionColor', payload.revisionColor)
+    if (payload.importMode) {
+      formData.append('importMode', payload.importMode)
+    }
     if (payload.title?.trim()) {
       formData.append('title', payload.title.trim())
     }
@@ -51,6 +58,50 @@ export const screenplayService = {
     return readApiJson<UploadScriptResponse>(res)
   },
 
+  async previewUpload(
+    projectId: string,
+    payload: {
+      file: File
+      draftLabel: string
+      revisionColor: RevisionColor
+      title?: string
+      importMode?: 'merge' | 'replace'
+    },
+  ) {
+    const formData = new FormData()
+    formData.append('projectId', projectId)
+    formData.append('file', payload.file)
+    formData.append('draftLabel', payload.draftLabel)
+    formData.append('revisionColor', payload.revisionColor)
+    if (payload.importMode) {
+      formData.append('importMode', payload.importMode)
+    }
+    if (payload.title?.trim()) {
+      formData.append('title', payload.title.trim())
+    }
+
+    const res = await apiFetch(`/projects/${projectId}/screenplay/upload/preview`, {
+      method: 'POST',
+      body: formData,
+    })
+    return readApiJson<UploadPreviewResponse>(res)
+  },
+
+  async commitUpload(projectId: string, payload: UploadCommitPayload) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/upload/commit`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+    return readApiJson<UploadScriptResponse>(res)
+  },
+
+  async cancelStagingUpload(projectId: string, stagingId: string) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/upload/staging/${stagingId}`, {
+      method: 'DELETE',
+    })
+    return readApiJson<{ ok: boolean }>(res)
+  },
+
   async setScriptLock(projectId: string, scriptId: string, isLocked: boolean) {
     const res = await apiFetch(`/projects/${projectId}/screenplay/scripts/${scriptId}/lock`, {
       method: 'PATCH',
@@ -59,9 +110,33 @@ export const screenplayService = {
     return readApiJson<{ script: ScriptRevisionRecord }>(res)
   },
 
-  async deleteScript(projectId: string, scriptId: string) {
-    const res = await apiFetch(`/projects/${projectId}/screenplay/scripts/${scriptId}`, {
+  async getScriptDeleteImpact(projectId: string, scriptId: string) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/scripts/${scriptId}/delete-impact`)
+    return readApiJson<{ impact: ScriptDeleteImpact }>(res)
+  },
+
+  async deleteScript(
+    projectId: string,
+    scriptId: string,
+    mode: 'file_only' | 'reset_scenes' = 'file_only',
+  ) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/scripts/${scriptId}?mode=${mode}`, {
       method: 'DELETE',
+    })
+    return readApiJson<{
+      ok: boolean
+      mode: 'file_only' | 'reset_scenes'
+      wasActive: boolean
+      clearedScenesCount: number
+      clearedProposalsCount: number
+      promotedScriptId: string | null
+    }>(res)
+  },
+
+  async dismissSceneRevision(projectId: string, sceneId: string) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/scenes/${sceneId}/revision`, {
+      method: 'PATCH',
+      body: JSON.stringify({ revisionState: 'unchanged', revisedAfterWrap: false }),
     })
     return readApiJson<{ ok: boolean }>(res)
   },
