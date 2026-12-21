@@ -13,7 +13,7 @@ const db = {
 // Empty before dotenv runs, so a local .env key is never used: these tests call no model and cost nothing.
 process.env.GEMINI_API_KEY = ''
 const app = loadApp(db)
-const { checkApiCall, cooldownFor, fromLastTurns } = require(path.join(__dirname, '..', 'src', 'modules', 'assistant', 'assistant.routes.ts'))
+const { checkApiCall, cooldownFor, dropOldPhotos, fromLastTurns } = require(path.join(__dirname, '..', 'src', 'modules', 'assistant', 'assistant.routes.ts'))
 
 const P = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -113,4 +113,17 @@ test('a limited or failing model is rested for as long as Google says', () => {
   // Not the model's fault: switching would not help.
   assert.equal(cooldownFor(quota(400, 'invalid argument')), null)
   assert.equal(cooldownFor(new Error('missing GEMINI_API_KEY')), null)
+})
+
+test('only the newest photos are kept, and only for a few messages', () => {
+  const photo = data => ({ inlineData: { mimeType: 'image/jpeg', data } })
+  const typed = (...parts) => ({ role: 'user', parts: [{ text: 'hi' }, ...parts] })
+  const reply = { role: 'model', parts: [{ text: 'A red coat.' }] }
+  const kept = contents => dropOldPhotos(contents).flatMap(c => c.parts).filter(part => part.inlineData).map(part => part.inlineData.data)
+  const older = [typed(photo('1'), photo('2')), reply, typed(photo('3'), photo('4')), reply]
+  assert.deepEqual(kept(older), ['3', '4'])
+  assert.deepEqual(kept([...older, ...Array(4).fill(typed())]), ['3', '4'])
+  assert.deepEqual(kept([...older, ...Array(5).fill(typed())]), [])
+  assert.deepEqual(kept([typed(), reply]), [])
+  assert.equal(dropOldPhotos(older)[0].parts.length, 3)
 })
