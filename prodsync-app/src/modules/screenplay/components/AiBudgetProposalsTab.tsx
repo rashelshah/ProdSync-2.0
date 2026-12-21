@@ -926,7 +926,7 @@ export function AiBudgetProposalsTab({
 
                         <td className="px-3 py-3.5 align-top text-right whitespace-nowrap">
                           {proposal.status === 'pending_review' && permissions.canManageBudgetProposals ? (
-                            <div className="inline-flex items-center gap-1">
+                            <div className="inline-flex items-center gap-1.5">
                               <AppTooltip content="Approve and sync directly into the live project budget.">
                                 <button
                                   type="button"
@@ -934,7 +934,7 @@ export function AiBudgetProposalsTab({
                                   onClick={() => void handleApprove([proposal.id])}
                                   aria-label={`Approve ${proposal.itemName}`}
                                   className={cn(
-                                    'inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-emerald-600 transition-all duration-150 ease-out hover:bg-emerald-500/15 dark:text-emerald-400',
+                                    'inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-emerald-500/35 bg-emerald-500/[0.08] text-emerald-700 transition-all duration-150 ease-out hover:bg-emerald-500/15 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-300',
                                     !reducedMotion && 'active:scale-[0.98]',
                                   )}
                                 >
@@ -948,7 +948,7 @@ export function AiBudgetProposalsTab({
                                   onClick={() => void handleReject([proposal.id])}
                                   aria-label={`Reject ${proposal.itemName}`}
                                   className={cn(
-                                    'inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[color:var(--app-muted)] transition-all duration-150 ease-out hover:bg-red-500/15 hover:text-red-500',
+                                    'inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-red-500/25 text-red-600 transition-all duration-150 ease-out hover:border-red-500/45 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400',
                                     !reducedMotion && 'active:scale-[0.98]',
                                   )}
                                 >
