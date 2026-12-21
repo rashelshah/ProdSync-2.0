@@ -63,6 +63,52 @@ export const uploadScriptSchema = z.object({
   title: optionalText(160),
   draftLabel: z.string().trim().min(1, 'Draft label is required.').max(80),
   revisionColor: z.enum(revisionColorValues).default('white'),
+  importMode: z.enum(['merge', 'replace']).default('merge'),
+})
+
+export const deleteScriptQuerySchema = z.object({
+  mode: z.enum(['file_only', 'reset_scenes']).default('file_only'),
+})
+
+export const dismissSceneRevisionSchema = z.object({
+  revisionState: z.enum(['unchanged']).default('unchanged'),
+  revisedAfterWrap: z.boolean().default(false),
+})
+
+export const uploadCommitSchema = z.object({
+  stagingId: uuidSchema,
+  importMode: z.enum(['merge', 'replace']).default('merge'),
+  resolutions: z.object({
+    conflicts: z.array(
+      z.object({
+        conflictKey: z.string().min(1).max(160),
+        action: z.enum(['merge', 'add_separate', 'discard_incoming']),
+        editedSceneNumber: z.string().trim().min(1).max(24).optional(),
+        editedSlugline: z.string().trim().min(2).max(240).optional(),
+        editedLocationName: nullableText(160).optional(),
+        editedTimeOfDay: nullableText(60).optional(),
+      }),
+    ).default([]),
+    newScenes: z.array(
+      z.object({
+        tempKey: z.string().min(1).max(160),
+        action: z.enum(['add', 'skip']),
+        editedSceneNumber: z.string().trim().min(1).max(24).optional(),
+        editedSlugline: z.string().trim().min(2).max(240).optional(),
+      }),
+    ).default([]),
+    missingScenes: z.array(
+      z.object({
+        sceneId: uuidSchema,
+        action: z.enum(['mark_omitted', 'keep_active']),
+      }),
+    ).default([]),
+  }).default({ conflicts: [], newScenes: [], missingScenes: [] }),
+})
+
+export const stagingIdParamSchema = z.object({
+  projectId: uuidSchema,
+  stagingId: uuidSchema,
 })
 
 export const lockScriptSchema = z.object({

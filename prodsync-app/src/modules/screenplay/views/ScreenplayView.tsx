@@ -99,6 +99,7 @@ export function ScreenplayView() {
     refetchScenes,
     invalidateScreenplay,
     updateSceneStatusOptimistic,
+    dismissSceneRevisionOptimistic,
   } = useScreenplayData(routeProjectId ?? null)
 
   const [readerScriptId, setReaderScriptId] = useState<string | null>(null)
@@ -337,6 +338,7 @@ export function ScreenplayView() {
               scenes={scenes}
               permissions={permissions}
               onUpdateSceneStatus={updateSceneStatusOptimistic}
+              onDismissSceneRevision={dismissSceneRevisionOptimistic}
               onOpenSceneReader={openSceneDrawer}
               onOpenNotesTab={openNotesForScene}
               onNavigateDepartment={navigateToDepartment}
@@ -359,6 +361,7 @@ export function ScreenplayView() {
               onOpenNotesTab={openNotesForScene}
               onNavigateDepartment={navigateToDepartment}
               onUpdateSceneStatus={updateSceneStatusOptimistic}
+              onDismissSceneRevision={dismissSceneRevisionOptimistic}
               onGoToUpload={() => setTab('scripts')}
               onOpenAddScene={() => {
                 setEditingScene(null)
@@ -372,6 +375,7 @@ export function ScreenplayView() {
             <ScriptRevisionsTab
               projectId={projectId}
               scripts={scripts}
+              existingScenesCount={scenes.length}
               permissions={permissions}
               onOpenScriptReader={scriptId => setReaderScriptId(scriptId)}
               onRefresh={invalidateScreenplay}

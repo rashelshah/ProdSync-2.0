@@ -22,6 +22,8 @@ import {
   createDirectorNoteSchema,
   createManualProposalSchema,
   createSceneSchema,
+  deleteScriptQuerySchema,
+  dismissSceneRevisionSchema,
   lockScriptSchema,
   noteIdParamSchema,
   proposalIdsActionSchema,
@@ -29,10 +31,12 @@ import {
   sceneIdParamSchema,
   screenplayProjectParamSchema,
   scriptIdParamSchema,
+  stagingIdParamSchema,
   updateDirectorNoteSchema,
   updateProposalSchema,
   updateSceneSchema,
   updateSceneStatusSchema,
+  uploadCommitSchema,
   uploadScriptSchema,
 } from './screenplay.schemas'
 import {
@@ -52,7 +56,6 @@ import {
   createManualScene,
   createSceneDirectorNote,
   deleteSceneDirectorNote,
-  deleteScriptRevision,
   getProjectScenes,
   getSceneDetail,
   getScriptDownloadUrl,
@@ -65,6 +68,14 @@ import {
   updateWorkingSceneStatus,
   uploadProjectScript,
 } from './screenplay.service'
+import {
+  cancelStagedScriptUpload,
+  commitStagedScriptUpload,
+  deleteScriptRevisionSmart,
+  dismissSceneRevisionFlags,
+  getScriptDeleteImpact,
+  previewProjectScriptUpload,
+} from './screenplayLifecycle.service'
 
 export const screenplayRouter = Router({ mergeParams: true })
 
@@ -186,6 +197,66 @@ screenplayRouter.post(
   }),
 )
 
+screenplayRouter.post(
+  '/upload/preview',
+  scriptUploadRateLimiter,
+  ...gateUpload('screenplay', screenplayUpload.single('file'), requireCanManageScripts),
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+    if (!req.file) throw new HttpError(400, 'Please select a screenplay file to preview.')
+
+    const input = uploadScriptSchema.parse(req.body)
+    const preview = await previewProjectScriptUpload({
+      projectId,
+      userId,
+      file: req.file,
+      input,
+    })
+
+    res.json(preview)
+  }),
+)
+
+screenplayRouter.post(
+  '/upload/commit',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageScripts,
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    const payload = uploadCommitSchema.parse(req.body)
+    const result = await commitStagedScriptUpload({
+      projectId,
+      userId,
+      stagingId: payload.stagingId,
+      importMode: payload.importMode,
+      resolutions: payload.resolutions,
+    })
+
+    res.status(201).json(result)
+  }),
+)
+
+screenplayRouter.delete(
+  '/upload/staging/:stagingId',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageScripts,
+  asyncHandler(async (req, res) => {
+    const { projectId, stagingId } = stagingIdParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    await cancelStagedScriptUpload({ projectId, userId, stagingId })
+    res.json({ ok: true })
+  }),
+)
+
 screenplayRouter.get(
   '/scripts',
   projectAccessMiddleware,
@@ -194,6 +265,18 @@ screenplayRouter.get(
     const { projectId } = screenplayProjectParamSchema.parse(req.params)
     const scripts = await listProjectScripts(projectId)
     res.json({ scripts, permissions: getPermissions(req) })
+  }),
+)
+
+screenplayRouter.get(
+  '/scripts/:scriptId/delete-impact',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  requireCanManageScripts,
+  asyncHandler(async (req, res) => {
+    const { projectId, scriptId } = scriptIdParamSchema.parse(req.params)
+    const impact = await getScriptDeleteImpact({ projectId, scriptId })
+    res.json({ impact })
   }),
 )
 
@@ -223,8 +306,27 @@ screenplayRouter.delete(
     const userId = req.authUser?.id
     if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
 
-    await deleteScriptRevision({ projectId, scriptId, userId })
-    res.json({ ok: true })
+    const { mode } = deleteScriptQuerySchema.parse(req.query)
+    const result = await deleteScriptRevisionSmart({ projectId, scriptId, userId, mode })
+    res.json({ ok: true, ...result })
+  }),
+)
+
+screenplayRouter.patch(
+  '/scenes/:sceneId/revision',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    if (!canManageScripts(req) && !canUpdateWorkingScene(req)) {
+      throw new HttpError(403, 'You do not have permission to update scene revision badges.')
+    }
+    const { projectId, sceneId } = sceneIdParamSchema.parse(req.params)
+    const userId = req.authUser?.id
+    if (!userId) throw new HttpError(401, 'Authenticated user context is missing.')
+
+    dismissSceneRevisionSchema.parse(req.body ?? {})
+    const result = await dismissSceneRevisionFlags({ projectId, sceneId, userId })
+    res.json(result)
   }),
 )
 

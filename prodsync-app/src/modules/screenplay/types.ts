@@ -143,6 +143,8 @@ export interface SceneLinkedCounts {
   notes: number
 }
 
+export type SceneRevisionState = 'unchanged' | 'new' | 'revised' | 'omitted'
+
 export interface ScriptSceneRecord {
   id: string
   projectId: string
@@ -159,6 +161,9 @@ export interface ScriptSceneRecord {
   pageEighths: number
   synopsis: string | null
   status: SceneStatus
+  revisionState?: SceneRevisionState
+  lastRevisedDraft?: string | null
+  revisedAfterWrap?: boolean
   wrappedAt: string | null
   updatedBy: string | null
   updatedAt: string
@@ -200,6 +205,124 @@ export interface ScreenplayPermissions {
   canManageDirectorNotes: boolean
   canTriggerAiBudget?: boolean
   canManageBudgetProposals?: boolean
+}
+
+export interface ScriptDeleteImpact {
+  isActive: boolean
+  remainingScriptsCount: number
+  sceneCount: number
+  wrappedCount: number
+  shotNotesCount: number
+  pendingProposalsCount: number
+  linkedDepartmentItemsCount: number
+}
+
+export interface UploadPreviewConflictScene {
+  conflictKey: string
+  reason: 'modified' | 'duplicate_in_upload'
+  existing: {
+    id: string
+    sceneNumber: string
+    slugline: string
+    intExt: SceneIntExt
+    locationName: string | null
+    timeOfDay: string | null
+    characters: string[]
+    pageEighths: number
+    synopsis: string | null
+    status: SceneStatus
+    isWrapped: boolean
+    shotCount: number
+    linkedDeptCount: number
+  } | null
+  incoming: {
+    tempKey: string
+    sceneNumber: string
+    sortOrder: number
+    slugline: string
+    intExt: SceneIntExt
+    locationName: string | null
+    timeOfDay: string | null
+    actLabel: string | null
+    characters: string[]
+    pageEighths: number
+    synopsis: string | null
+    contentHash: string
+    diffHighlights: string[]
+  }
+  suggestedRenameNumber: string
+}
+
+export interface UploadPreviewNewScene {
+  tempKey: string
+  sceneNumber: string
+  sortOrder: number
+  slugline: string
+  intExt: SceneIntExt
+  locationName: string | null
+  timeOfDay: string | null
+  actLabel: string | null
+  characters: string[]
+  pageEighths: number
+  synopsis: string | null
+  contentHash: string
+}
+
+export interface UploadPreviewMissingScene {
+  id: string
+  sceneNumber: string
+  slugline: string
+  status: SceneStatus
+  shotCount: number
+  linkedDeptCount: number
+}
+
+export interface UploadPreviewResponse {
+  directCommitRecommended: boolean
+  stagingId: string | null
+  fileMeta: {
+    title: string
+    draftLabel: string
+    revisionColor: RevisionColor
+    fileFormat: ScriptFileFormat
+    totalPages: number
+    totalScenes: number
+  }
+  summary: {
+    unchangedCount: number
+    conflictsCount: number
+    newCount: number
+    missingCount: number
+  }
+  unchangedMatches: Array<{ existingId: string; sceneNumber: string; slugline: string }>
+  conflicts: UploadPreviewConflictScene[]
+  newScenes: UploadPreviewNewScene[]
+  missingScenes: UploadPreviewMissingScene[]
+}
+
+export interface UploadCommitPayload {
+  stagingId: string
+  importMode: 'merge' | 'replace'
+  resolutions: {
+    conflicts: Array<{
+      conflictKey: string
+      action: 'merge' | 'add_separate' | 'discard_incoming'
+      editedSceneNumber?: string
+      editedSlugline?: string
+      editedLocationName?: string | null
+      editedTimeOfDay?: string | null
+    }>
+    newScenes: Array<{
+      tempKey: string
+      action: 'add' | 'skip'
+      editedSceneNumber?: string
+      editedSlugline?: string
+    }>
+    missingScenes: Array<{
+      sceneId: string
+      action: 'mark_omitted' | 'keep_active'
+    }>
+  }
 }
 
 export interface ScreenplayScenesResponse {

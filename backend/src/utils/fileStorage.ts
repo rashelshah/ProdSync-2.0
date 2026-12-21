@@ -92,6 +92,39 @@ export async function storeFile(projectId: string, folder: string, file: { buffe
   return { storagePath, storedName }
 }
 
+/** Saves a file at an explicit storage path inside the private bucket (used for upload staging). */
+export async function storeFileAtPath(
+  storagePath: string,
+  file: { buffer?: Uint8Array; mimetype?: string },
+) {
+  if (!file.buffer) {
+    throw new Error('Uploaded file has no content.')
+  }
+  await ensureBucket()
+  const { error } = await adminClient.storage.from(BUCKET).upload(storagePath, file.buffer, {
+    contentType: file.mimetype || 'application/octet-stream',
+    upsert: true,
+  })
+  if (error) {
+    throw error
+  }
+  return storagePath
+}
+
+/** Moves an object inside the private bucket (staging -> permanent script path). */
+export async function moveStoredFile(fromPath: string, toPath: string) {
+  await ensureBucket()
+  const { error } = await adminClient.storage.from(BUCKET).move(fromPath, toPath)
+  if (error) {
+    const copied = await adminClient.storage.from(BUCKET).copy(fromPath, toPath)
+    if (copied.error) {
+      throw copied.error
+    }
+    await removeFile(fromPath, BUCKET)
+  }
+  return toPath
+}
+
 /** Best effort: a file that cannot be removed should not fail the request that no longer needs it. */
 export async function removeFile(storagePath: string | null | undefined, bucket: string = BUCKET) {
   if (!storagePath) return
