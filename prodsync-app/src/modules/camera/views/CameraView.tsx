@@ -1256,16 +1256,6 @@ export function CameraView() {
           subtitle="Plan gear wishlists, manage approvals, and track QR movements."
           actions={
             <>
-              {canManageWishlist ? (
-                <button
-                  type="button"
-                  onClick={openWishlistModal}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-white/[0.1] dark:text-neutral-200 dark:hover:bg-white/[0.05]"
-                >
-                  <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                  Add Wishlist
-                </button>
-              ) : null}
               {canCreateMovementLogs ? (
                 <button
                   type="button"
