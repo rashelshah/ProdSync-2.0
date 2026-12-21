@@ -5,14 +5,12 @@ import { projectAccessMiddleware } from '../../middleware/projectAccess.middlewa
 import { createRateLimiter } from '../../middleware/rateLimit.middleware'
 import { asyncHandler } from '../../utils/asyncHandler'
 import {
-  canManageAiBudgetProposals,
   canManageDirectorNotes,
   canManageScripts,
-  canTriggerAiBudget,
   canUpdateWorkingScene,
 } from '../../utils/departmentRoleAccess'
 import { HttpError } from '../../utils/httpError'
-import { requireModule } from '../../utils/projectRoles'
+import { requireBudgetAccess, requireModule, roleSeesBudget } from '../../utils/projectRoles'
 import { gateUpload } from '../../utils/uploadGate'
 import { detectRequestedScriptFormat, MAX_SCRIPT_FILE_BYTES } from './screenplay.parser'
 import {
@@ -29,6 +27,7 @@ import {
   proposalIdsActionSchema,
   rateCardUpsertSchema,
   sceneIdParamSchema,
+  scriptOutlineQuerySchema,
   screenplayProjectParamSchema,
   scriptIdParamSchema,
   stagingIdParamSchema,
@@ -61,6 +60,7 @@ import {
   getProjectScenes,
   getSceneDetail,
   getScriptDownloadUrl,
+  getScriptOutline,
   listProjectScripts,
   listSceneDirectorNotes,
   readScriptForViewer,
@@ -141,28 +141,8 @@ function requireCanManageDirectorNotes(req: Request, _res: Response, next: NextF
   return next()
 }
 
-function requireCanTriggerAiBudget(req: Request, _res: Response, next: NextFunction) {
-  if (!canTriggerAiBudget(req)) {
-    return next(
-      new HttpError(
-        403,
-        'Only the Project Owner, Executive Producer, Line Producer, or Director can run AI script budget breakdowns.',
-      ),
-    )
-  }
-  return next()
-}
-
-function requireCanManageBudgetProposals(req: Request, _res: Response, next: NextFunction) {
-  if (!canManageAiBudgetProposals(req)) {
-    return next(
-      new HttpError(
-        403,
-        'Only the Project Owner, Executive Producer, or Line Producer can edit rate cards or approve budget proposals.',
-      ),
-    )
-  }
-  return next()
+function seesBudget(req: Request) {
+  return roleSeesBudget(req.projectAccess?.projectRole)
 }
 
 function getPermissions(req: Request) {
@@ -170,8 +150,8 @@ function getPermissions(req: Request) {
     canManageScripts: canManageScripts(req),
     canUpdateWorkingScene: canUpdateWorkingScene(req),
     canManageDirectorNotes: canManageDirectorNotes(req),
-    canTriggerAiBudget: canTriggerAiBudget(req),
-    canManageBudgetProposals: canManageAiBudgetProposals(req),
+    canTriggerAiBudget: seesBudget(req),
+    canManageBudgetProposals: seesBudget(req),
   }
 }
 
@@ -213,6 +193,7 @@ screenplayRouter.post(
     const preview = await previewProjectScriptUpload({
       projectId,
       userId,
+      seesBudget: seesBudget(req),
       file: req.file,
       input,
     })
@@ -275,7 +256,7 @@ screenplayRouter.get(
   requireCanManageScripts,
   asyncHandler(async (req, res) => {
     const { projectId, scriptId } = scriptIdParamSchema.parse(req.params)
-    const impact = await getScriptDeleteImpact({ projectId, scriptId })
+    const impact = await getScriptDeleteImpact({ projectId, scriptId, seesBudget: seesBudget(req) })
     res.json({ impact })
   }),
 )
@@ -375,13 +356,25 @@ screenplayRouter.get(
   }),
 )
 
+// The script in brief, small enough for the assistant to read. Opens nothing the scene list and scene reader do not.
+screenplayRouter.get(
+  '/outline',
+  projectAccessMiddleware,
+  requireModule('screenplay'),
+  asyncHandler(async (req, res) => {
+    const { projectId } = screenplayProjectParamSchema.parse(req.params)
+    const filters = scriptOutlineQuerySchema.parse(req.query)
+    res.json(await getScriptOutline(projectId, getPermissions(req), filters))
+  }),
+)
+
 screenplayRouter.get(
   '/scenes/:sceneId/read',
   projectAccessMiddleware,
   requireModule('screenplay'),
   asyncHandler(async (req, res) => {
     const { projectId, sceneId } = sceneIdParamSchema.parse(req.params)
-    const scene = await getSceneDetail(projectId, sceneId)
+    const scene = await getSceneDetail(projectId, sceneId, req.projectAccess?.projectRole)
     res.json({ scene })
   }),
 )
@@ -503,12 +496,12 @@ screenplayRouter.delete(
   }),
 )
 
-// Phase 2: Gemini AI Script-to-Budget & Rate Card Endpoints
+// AI budget and rate card. Like the rest of the budget, only the Executive Producer and Line Producer get any of it.
 screenplayRouter.post(
   '/ai-budget/run',
   projectAccessMiddleware,
   requireModule('screenplay'),
-  requireCanTriggerAiBudget,
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId } = screenplayProjectParamSchema.parse(req.params)
     const userId = req.authUser?.id
@@ -523,7 +516,7 @@ screenplayRouter.post(
   '/ai-budget/scene/:sceneId/retry',
   projectAccessMiddleware,
   requireModule('screenplay'),
-  requireCanTriggerAiBudget,
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId, sceneId } = sceneIdParamSchema.parse(req.params)
     const userId = req.authUser?.id
@@ -538,6 +531,7 @@ screenplayRouter.get(
   '/ai-budget/jobs/:jobId',
   projectAccessMiddleware,
   requireModule('screenplay'),
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId, jobId } = aiBudgetJobParamSchema.parse(req.params)
     const job = await getAiBudgetJobStatus(projectId, jobId)
@@ -549,6 +543,7 @@ screenplayRouter.get(
   '/ai-budget/proposals',
   projectAccessMiddleware,
   requireModule('screenplay'),
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId } = screenplayProjectParamSchema.parse(req.params)
     const summary = await listAiBudgetProposals(projectId)
@@ -560,10 +555,11 @@ screenplayRouter.get(
   '/ai-budget/pending-count',
   projectAccessMiddleware,
   requireModule('screenplay'),
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId } = screenplayProjectParamSchema.parse(req.params)
     const pendingCount = await countPendingBudgetProposals(projectId)
-    res.json({ pendingCount, canReview: canManageAiBudgetProposals(req) })
+    res.json({ pendingCount, canReview: true })
   }),
 )
 
@@ -571,7 +567,7 @@ screenplayRouter.post(
   '/ai-budget/proposals',
   projectAccessMiddleware,
   requireModule('screenplay'),
-  requireCanManageBudgetProposals,
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId } = screenplayProjectParamSchema.parse(req.params)
     const userId = req.authUser?.id
@@ -587,7 +583,7 @@ screenplayRouter.patch(
   '/ai-budget/proposals/:proposalId',
   projectAccessMiddleware,
   requireModule('screenplay'),
-  requireCanManageBudgetProposals,
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId, proposalId } = aiBudgetProposalParamSchema.parse(req.params)
     const userId = req.authUser?.id
@@ -603,7 +599,7 @@ screenplayRouter.post(
   '/ai-budget/proposals/approve',
   projectAccessMiddleware,
   requireModule('screenplay'),
-  requireCanManageBudgetProposals,
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId } = screenplayProjectParamSchema.parse(req.params)
     const userId = req.authUser?.id
@@ -619,7 +615,7 @@ screenplayRouter.post(
   '/ai-budget/proposals/reject',
   projectAccessMiddleware,
   requireModule('screenplay'),
-  requireCanManageBudgetProposals,
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId } = screenplayProjectParamSchema.parse(req.params)
     const userId = req.authUser?.id
@@ -635,6 +631,7 @@ screenplayRouter.get(
   '/rate-card',
   projectAccessMiddleware,
   requireModule('screenplay'),
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId } = screenplayProjectParamSchema.parse(req.params)
     const items = await ensureProjectRateCard(projectId, req.authUser?.id ?? null)
@@ -646,7 +643,7 @@ screenplayRouter.put(
   '/rate-card',
   projectAccessMiddleware,
   requireModule('screenplay'),
-  requireCanManageBudgetProposals,
+  requireBudgetAccess,
   asyncHandler(async (req, res) => {
     const { projectId } = screenplayProjectParamSchema.parse(req.params)
     const userId = req.authUser?.id

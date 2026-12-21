@@ -244,3 +244,58 @@ test('input that cannot be right is refused', async () => {
   db.script_scenes = []
   assert.equal((await api('POST', '/ai-budget/run')).status, 400)
 })
+
+test('the outline finds scenes by their text and lists shots', async () => {
+  db.scene_director_notes = [{ id: 'n', project_id: P, scene_id: uid(1), shot_number: '1A', shot_type: 'Wide', encrypted_note: 'Crane over the yard', created_at: '1' }]
+  Object.assign(db.script_scenes[0], { status: 'wrapped', characters: ['MAYA'] })
+  db.script_scenes.push(scene(4, 'Cut.', { status: 'omitted', characters: ['GHOST'] }))
+  const get = async query => (await api('GET', `/outline${query}`, undefined, 'writer')).body
+  const all = await get('?shots=true')
+  assert.deepEqual([all.totals.scenes, all.totals.pages, all.totals.byStatus, all.totals.scenesPerCharacter], [3, '6/8', { wrapped: 1, drafted: 2, omitted: 1 }, { MAYA: 1 }])
+  assert.equal(all.scenes[0].shots[0].note, 'Crane over the yard')
+  const march = await get('?search=EXTRAS%20march')
+  assert.deepEqual(march.scenes.map(s => s.scene), ['3'])
+  assert.match(march.scenes[0].text, /20 extras march in/)
+  assert.equal((await get('?search=dragon')).matching, 0)
+  assert.deepEqual((await get('?status=wrapped')).scenes.map(s => s.scene), ['1'])
+})
+
+test('a long script comes in pages that fit the chatbot', async () => {
+  db.script_scenes = Array.from({ length: 95 }, (_, i) => scene(i + 1, 'Talk.', { synopsis: 's'.repeat(280), characters: ['MAYA', 'ARJUN', 'THE OLD KING'] }))
+  await cache.deleteCacheKey(`project:${P}:scenes`)
+  const pages = await Promise.all([1, 2, 3].map(async page => (await api('GET', `/outline?page=${page}`)).body))
+  assert.deepEqual(pages.map(p => [p.scenes.length, p.morePages]), [[40, true], [40, true], [15, false]])
+  assert.ok(JSON.stringify(pages[0]).length < 40_000)
+})
+
+/** Lets the scripted model make these calls, then returns what the chatbot was given back. */
+const chat = async (as, ...requests) => {
+  let step = 0
+  answer = request => {
+    if (step++ > 0) return { text: 'Done.', candidates: [{ content: { role: 'model', parts: [{ text: 'Done.' }] } }] }
+    const functionCalls = requests.map(args => ({ name: 'api_request', args }))
+    return { functionCalls, candidates: [{ content: { role: 'model', parts: functionCalls.map(functionCall => ({ functionCall })) } }] }
+  }
+  const res = await fetch(`${new URL(base).origin}/api/assistant/chat`, {
+    method: 'POST', headers: { authorization: `Bearer ${as}`, 'content-type': 'application/json' }, body: JSON.stringify({ projectId: P, message: 'Tell me about the script' }),
+  })
+  assert.equal(res.status, 200)
+  const results = calls.at(-1).contents.filter(content => content.parts.some(part => part.functionResponse)).at(-1)
+  return results.parts.map(part => JSON.stringify(part.functionResponse.response))
+}
+
+test('the chatbot reads the script for everyone, and budget figures for producers only', async () => {
+  db.assistant_conversations = []
+  await run()
+  const S = `/api/projects/${P}/screenplay`
+  const asked = [{ method: 'GET', path: `${S}/outline`, query: { search: 'march' } }, { method: 'GET', path: `${S}/scenes/${uid(3)}/read` }, { method: 'GET', path: `${S}/ai-budget/proposals` }, { method: 'GET', path: `/api/projects/${P}/planning` }]
+  const [outline, body, money, planning] = await chat('writer', ...asked)
+  assert.match(outline, /20 extras march in/)
+  assert.match(body, /20 extras march in/)
+  assert.match(money, /Only the Executive Producer and Line Producer/)
+  assert.match(planning, /403/)
+  assert.doesNotMatch([outline, body, money, planning].join(), /1800|126000/)
+  assert.match((await chat('line', asked[2]))[0], /126000/)
+  const { systemInstruction } = calls.at(-1).config
+  assert.match(systemInstruction, /Direction & Screenplay/)
+})

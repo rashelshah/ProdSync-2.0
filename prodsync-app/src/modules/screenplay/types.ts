@@ -215,7 +215,8 @@ export interface ScriptDeleteImpact {
   manualSceneCount: number
   wrappedCount: number
   shotNotesCount: number
-  pendingProposalsCount: number
+  /** Null for roles that do not see the budget. */
+  pendingProposalsCount: number | null
   linkedDepartmentItemsCount: number
 }
 

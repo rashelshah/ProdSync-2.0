@@ -8,6 +8,8 @@ import { useModalAccessibility } from '@/components/shared/AppModal'
 import { useIsModalOpen } from '@/hooks/useScrollLock'
 import { useProject } from '@/context/ProjectContext'
 import { invalidateProjectData } from '@/context/project-sync'
+import { canAccessRoute } from '@/features/auth/access-rules'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useProjectsStore } from '@/features/projects/projects.store'
 import { projectsService } from '@/services/projects.service'
@@ -54,7 +56,13 @@ const assistantFrame = 'bottom-5 left-[var(--page-center)] -translate-x-1/2'
 const iconButton = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[color:var(--app-nav-text)] transition-colors hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)] disabled:opacity-40'
 const promptButton = 'rounded-[12px] border border-[color:var(--app-border)] bg-[color:var(--app-surface-recessed)] px-3.5 py-2.5 text-left text-[13.5px] transition-colors hover:border-[color:var(--app-border-strong)] hover:bg-[color:var(--app-surface-hover)] disabled:opacity-50'
 
-const PROJECT_PROMPTS = ['What is pending approval?', 'Summarise today’s crew attendance', 'How much of the budget has been spent?']
+// Each prompt is offered to roles that can open its page.
+const PROJECT_PROMPTS = [
+  { route: 'screenplay', text: 'Which scenes are left to shoot?' },
+  { route: 'approvals', text: 'What is pending approval?' },
+  { route: 'crew', text: 'Summarise today’s crew attendance' },
+  { route: 'budget', text: 'How much of the budget has been spent?' },
+] as const
 const HUB_PROMPTS = ['Which projects am I part of?', 'What can you help me with?']
 
 /** Replies are plain text except for **bold**, `code` and "- " lists. Dates are kept on one line. */
@@ -127,6 +135,7 @@ export function AssistantWidget() {
   const user = useAuthStore(state => state.user)
   const setActiveProject = useProjectsStore(state => state.setActiveProject)
   const { activeProject } = useProject()
+  const projectUser = useProjectUser()
 
   // Same rule as the sidebar: on the Projects hub no project is open.
   const planningProjectId = pathname.match(/^\/projects\/([^/]+)\/planning/)?.[1]
@@ -340,7 +349,7 @@ export function AssistantWidget() {
                 <h3 className="mt-4 text-lg font-semibold">How can I help?</h3>
                 <p className="mt-1 max-w-sm text-[13.5px] text-[color:var(--app-text-secondary)]">Ask a question or tell me what to change. I can only do what your role on this project allows.</p>
                 <div className="mt-6 grid w-full max-w-md gap-2">
-                  {(projectId ? PROJECT_PROMPTS : HUB_PROMPTS).map(prompt => (
+                  {(projectId ? PROJECT_PROMPTS.filter(prompt => canAccessRoute(projectUser, prompt.route)).map(prompt => prompt.text) : HUB_PROMPTS).map(prompt => (
                     <button key={prompt} type="button" disabled={Boolean(busy)} onClick={() => void send(prompt)} className={promptButton}>{prompt}</button>
                   ))}
                   <button type="button" onClick={() => fileInput.current?.click()} className={promptButton}>Create a project from a budget sheet (.xlsx, .csv)</button>

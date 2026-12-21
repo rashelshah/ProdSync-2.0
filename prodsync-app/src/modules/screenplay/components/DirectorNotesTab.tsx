@@ -21,6 +21,8 @@ import {
   formatSceneShortCode,
 } from '@/modules/screenplay/types'
 import { screenplayService } from '@/services/screenplay.service'
+import { canAccessDepartmentPath } from '@/features/auth/access-rules'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { cn } from '@/utils'
 
 interface DirectorNotesTabProps {
@@ -55,6 +57,7 @@ export function DirectorNotesTab({
   onOpenSceneReader,
   onNavigateDepartment,
 }: DirectorNotesTabProps) {
+  const projectUser = useProjectUser()
   const { reducedMotion } = useTheme()
   const queryClient = useQueryClient()
   const nonOmittedScenes = useMemo(
@@ -244,7 +247,7 @@ export function DirectorNotesTab({
 
         {defaultScene ? (
           <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[color:var(--app-muted)]">
-            {sceneContextQuery.data?.scene.linkedItems.locations.length ? (
+            {!canAccessDepartmentPath(projectUser, '/locations') ? null : sceneContextQuery.data?.scene.linkedItems.locations.length ? (
               <button
                 type="button"
                 onClick={() => onNavigateDepartment?.('/locations', defaultScene.id)}
@@ -266,7 +269,7 @@ export function DirectorNotesTab({
               </button>
             )}
 
-            {sceneContextQuery.data?.scene.linkedItems.wardrobe.length ? (
+            {canAccessDepartmentPath(projectUser, '/wardrobe') && sceneContextQuery.data?.scene.linkedItems.wardrobe.length ? (
               <button
                 type="button"
                 onClick={() => onNavigateDepartment?.('/wardrobe', defaultScene.id)}

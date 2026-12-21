@@ -37,6 +37,8 @@ import {
   formatSceneShortCode,
 } from '@/modules/screenplay/types'
 import { screenplayService } from '@/services/screenplay.service'
+import { canAccessDepartmentPath } from '@/features/auth/access-rules'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { cn } from '@/utils'
 
 type GroupingMode = 'order' | 'status' | 'act'
@@ -82,6 +84,7 @@ export function WorkingTimelineTab({
   onGoToUpload,
   onOpenAddScene,
 }: WorkingTimelineTabProps) {
+  const projectUser = useProjectUser()
   const { reducedMotion } = useTheme()
   const queryClient = useQueryClient()
   const [groupBy, setGroupBy] = useState<GroupingMode>('order')
@@ -766,7 +769,8 @@ export function WorkingTimelineTab({
                     scene.linkedCounts.budget > 0
                       ? { label: `${scene.linkedCounts.budget} Budget`, path: '/budget', dept: 'Budget' }
                       : null,
-                  ].filter((item): item is { label: string; path: string; dept: string } => Boolean(item))
+                  ].filter((item): item is { label: string; path: string; dept: string } =>
+                    Boolean(item && canAccessDepartmentPath(projectUser, item.path)))
 
                   return (
                     <div

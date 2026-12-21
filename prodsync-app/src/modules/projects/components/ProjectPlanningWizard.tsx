@@ -309,7 +309,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
   const pendingAiProposalsQ = useQuery({
     queryKey: ['screenplay-ai-budget', projectId, 'pending-count'],
     queryFn: () => screenplayService.countPendingAiBudgetProposals(projectId),
-    enabled: Boolean(projectId) && !isDraftMode && Boolean(projectUser?.modules.includes('screenplay')),
+    enabled: Boolean(projectId) && !isDraftMode && canViewBudget(projectUser),
     staleTime: 30_000,
     retry: false,
   })

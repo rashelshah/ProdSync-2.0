@@ -55,9 +55,8 @@ export function useScreenplayData(explicitProjectId?: string | null) {
     canManageScripts: isOwner || canManageScripts(projectUser),
     canUpdateWorkingScene: isOwner || canUpdateWorkingScene(projectUser),
     canManageDirectorNotes: isOwner || canManageDirectorNotes(projectUser),
-    canTriggerAiBudget:
-      isOwner || hasBudgetRole || projectUser?.projectRoleTitle === 'Director',
-    canManageBudgetProposals: isOwner || hasBudgetRole,
+    canTriggerAiBudget: hasBudgetRole,
+    canManageBudgetProposals: hasBudgetRole,
   }
 
   const serverPermissions = scenesQuery.data?.permissions ?? scriptsQuery.data?.permissions

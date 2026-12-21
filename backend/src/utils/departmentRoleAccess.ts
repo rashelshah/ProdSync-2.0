@@ -181,24 +181,3 @@ export function canManageDirectorNotes(req: Request) {
       || projectRole(req) === 'DOP',
   )
 }
-
-export function canTriggerAiBudget(req: Request) {
-  return Boolean(
-    req.projectAccess?.isOwner
-      || membershipRole(req) === 'EP'
-      || membershipRole(req) === 'LINE_PRODUCER'
-      || projectRole(req) === 'EXECUTIVE_PRODUCER'
-      || projectRole(req) === 'LINE_PRODUCER'
-      || projectRole(req) === 'DIRECTOR',
-  )
-}
-
-export function canManageAiBudgetProposals(req: Request) {
-  return Boolean(
-    req.projectAccess?.isOwner
-      || membershipRole(req) === 'EP'
-      || membershipRole(req) === 'LINE_PRODUCER'
-      || projectRole(req) === 'EXECUTIVE_PRODUCER'
-      || projectRole(req) === 'LINE_PRODUCER',
-  )
-}

@@ -21,6 +21,7 @@ import {
   invalidateAllScreenplayAndAiCaches,
   invalidateProjectScenesCache,
   loadUserNames,
+  limitLinkedCounts,
   logScriptAudit,
   mapScriptRow,
   normalizeSluglineKey,
@@ -161,6 +162,7 @@ function scriptTitle(input: { title?: string }, originalName: string) {
 export async function getScriptDeleteImpact(params: {
   projectId: string
   scriptId: string
+  seesBudget: boolean
 }): Promise<ScriptDeleteImpact> {
   const [scriptsRes, scenesRes, proposalsRes] = await Promise.all([
     adminClient.from('scripts').select('id, is_active').eq('project_id', params.projectId),
@@ -183,7 +185,7 @@ export async function getScriptDeleteImpact(params: {
     params.projectId,
     extracted.map(row => ({ id: String(row.id), sceneNumber: asString(row.scene_number) ?? '' })),
   )
-  const counts = [...countsMap.values()]
+  const counts = [...countsMap.values()].map(item => limitLinkedCounts(item, params.seesBudget))
 
   return {
     isActive: Boolean(script.is_active),
@@ -192,7 +194,7 @@ export async function getScriptDeleteImpact(params: {
     manualSceneCount: allScenes.length - extracted.length,
     wrappedCount: extracted.filter(row => row.status === 'wrapped').length,
     shotNotesCount: counts.reduce((sum, item) => sum + item.notes, 0),
-    pendingProposalsCount: (proposalsRes.data ?? []).length,
+    pendingProposalsCount: params.seesBudget ? (proposalsRes.data ?? []).length : null,
     linkedDepartmentItemsCount: counts.reduce((sum, item) => sum + linkedDepartmentTotal(item), 0),
   }
 }
@@ -414,6 +416,7 @@ async function sweepStaleStagedFiles(projectId: string) {
 export async function previewProjectScriptUpload(params: {
   projectId: string
   userId: string
+  seesBudget: boolean
   file: ScriptFile
   input: UploadScriptInput
 }): Promise<UploadPreviewResponse> {
@@ -493,7 +496,7 @@ export async function previewProjectScriptUpload(params: {
     existing.map(item => ({ id: item.scene.id, sceneNumber: item.scene.sceneNumber })),
   )
   const links = (sceneId: string) => {
-    const linkedCounts = countsMap.get(sceneId) ?? emptyLinkedCounts()
+    const linkedCounts = limitLinkedCounts(countsMap.get(sceneId) ?? emptyLinkedCounts(), params.seesBudget)
     return { shotCount: linkedCounts.notes, linkedDeptCount: linkedDepartmentTotal(linkedCounts), linkedCounts }
   }
   // The suffix the parser gave an unmatched repeat is only a placeholder, so it stays available as a suggestion.

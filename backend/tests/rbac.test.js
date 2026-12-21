@@ -35,6 +35,8 @@ const EXPECTED = {
 
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
+const SCENE = '33333333-3333-4333-8333-333333333333'
+const SCRIPT = '55555555-5555-4555-8555-555555555555'
 
 // What each module's screen loads first.
 const SCREENS = {
@@ -71,6 +73,15 @@ const db = {
     member(A, 'bogus', 'made_up_role', { access_role: 'EP', department: 'production' }),
   ],
   project_join_requests: [{ id: 'old', project_id: A, user_id: 'removed', role_requested: 'executive_producer', status: 'approved' }],
+  script_scenes: [{ id: SCENE, project_id: A, scene_number: '1', sort_order: 1, slugline: 'INT. HALL - DAY', characters: [], page_eighths: 4, encrypted_body: 'x', status: 'drafted', script_id: SCRIPT }],
+  scripts: [{ id: SCRIPT, project_id: A, title: 'Film', draft_label: 'White', is_active: true }],
+  ai_budget_proposals: [{ id: 'prop', project_id: A, status: 'pending_review', item_name: 'Crane', quantity: 1, unit_price: 987654, scene_ids: [SCENE], department: 'Equipment & Grip' }],
+  project_planning_sections: [{ project_id: A, section_type: 'crew_planning', payload: { departments: [{ name: 'Camera', roles: [{ id: 'r', role: 'DOP', estimatedCount: 1, shootDays: 10, dailyWage: 98765, sceneId: SCENE }] }] } }],
+  costumes: [{ id: 'w', project_id: A, title: 'Royal coat', scene_id: SCENE }],
+  locations: [{ id: 'l', project_id: A, name: 'Old palace', scene_id: SCENE }],
+  trips: [{ id: 't', project_id: A, purpose: 'Night move', scene_id: SCENE }],
+  call_sheets: [{ id: 'c', project_id: A, shoot_date: '2027-01-02', scene_id: SCENE }],
+  set_construction: [{ id: 's', project_id: A, set_name: 'Throne room', scene_id: SCENE }],
   alerts: ['system', 'transport', 'camera', 'approvals'].map(source => ({ id: source, project_id: A, source, status: 'open', severity: 'info' })),
 }
 
@@ -190,6 +201,7 @@ const budgetRoutes = p => [
   `/api/projects/${p}/budget-allocation`,
   `/api/art/budget?projectId=${p}`,
   ...['summary', 'departments', 'burn-chart', 'alerts', 'export'].map(name => `/api/reports/${name}?projectId=${p}`),
+  ...['ai-budget/proposals', 'ai-budget/pending-count', `ai-budget/jobs/${B}`, 'rate-card'].map(name => `/api/projects/${p}/screenplay/${name}`),
 ]
 
 for (const role of roles) {
@@ -221,6 +233,10 @@ for (const role of roles) {
       const section = { sectionType: 'expense_planning', payload: {}, isCompleted: false, isSkipped: false }
       assert.equal((await call(role, `/api/projects/${A}/planning`, 'PUT', section)).status, 403)
       assert.equal((await call(role, `/api/projects/${A}/budget-allocation`, 'POST', { allocations: [] })).status, 403)
+      for (const [method, name] of [
+        ['POST', 'ai-budget/run'], ['POST', `ai-budget/scene/${SCENE}/retry`], ['POST', 'ai-budget/proposals'], ['PATCH', `ai-budget/proposals/${B}`],
+        ['POST', 'ai-budget/proposals/approve'], ['POST', 'ai-budget/proposals/reject'], ['PUT', 'rate-card'],
+      ]) assert.equal((await call(role, `/api/projects/${A}/screenplay/${name}`, method, {})).status, 403, `${role} must not ${method} ${name}`)
     }
   })
 }
@@ -241,4 +257,55 @@ test('the invite preview shows no budget-derived progress', async () => {
   const { body } = await call('outsider', '/api/projects/preview/CODE1')
   assert.equal(body.project.progressPercent, 0)
   assert.equal(body.project.budgetUSD, undefined)
+})
+
+// The Direction module links to other departments. A scene must not become a way around their rules.
+const LINKS = { wardrobe: 'wardrobe', locations: 'locations', transport: 'transport', actors: 'actors', art: 'expenses' }
+
+for (const role of roles) {
+  test(`${role} sees only their own departments' records on a scene`, async () => {
+    const base = `/api/projects/${A}/screenplay`
+    const { scene } = (await call(role, `${base}/scenes/${SCENE}/read`)).body
+    const seesBudget = BUDGET_ROLES.includes(role)
+    for (const [group, module] of Object.entries(LINKS)) assert.equal(scene.linkedItems[group].length > 0, EXPECTED[role].includes(module), group)
+    assert.equal(scene.linkedItems.budget.length > 0, seesBudget)
+    // The list is cached for the whole project; the cache must not carry a producer's view to anyone else.
+    const { scenes, permissions } = (await call(role, `${base}/scenes`)).body
+    assert.equal(scenes[0].linkedCounts.budget, seesBudget ? 1 : 0)
+    assert.equal(scene.linkedCounts.budget, seesBudget ? 1 : 0)
+    assert.deepEqual([permissions.canTriggerAiBudget, permissions.canManageBudgetProposals], [seesBudget, seesBudget])
+    const outline = (await call(role, `${base}/outline?search=hall`)).body
+    assert.equal(outline.matching, 1)
+    assert.equal(outline.scenes[0].linked.budget, seesBudget ? 1 : undefined)
+    if (!seesBudget) assert.doesNotMatch(JSON.stringify([scene, scenes, outline]), /98765|987654/)
+  })
+}
+
+test('each Direction action is open to exactly its roles', async () => {
+  const base = `/api/projects/${A}/screenplay`
+  const EP = 'executive_producer'
+  for (const [method, url, allowed] of [
+    ['POST', '/scenes', [EP, 'director', 'writer']],
+    ['PATCH', `/scenes/${B}`, [EP, 'director', 'writer']],
+    ['PATCH', `/scripts/${B}/lock`, [EP, 'director', 'writer']],
+    ['DELETE', `/scripts/${B}`, [EP, 'director', 'writer']],
+    ['POST', '/upload/commit', [EP, 'director', 'writer']],
+    ['PATCH', `/scenes/${B}/status`, [EP, 'director', 'first_ad']],
+    ['PATCH', `/scenes/${B}/revision`, [EP, 'director', 'writer', 'first_ad']],
+    ['POST', `/scenes/${B}/notes`, [EP, 'director', 'first_ad', 'dop']],
+    ['DELETE', `/scenes/${B}/notes/${B}`, [EP, 'director', 'first_ad', 'dop']],
+  ]) {
+    // An empty body or unknown id fails later on, so nothing is changed: only the permission is tested.
+    const opened = []
+    for (const role of roles) if ((await call(role, base + url, method, { status: 'nope' })).status !== 403) opened.push(role)
+    assert.deepEqual(opened.sort(), [...allowed].sort(), `${method} ${url}`)
+  }
+  for (const as of ['outsider', 'removed']) assert.equal((await call(as, `${base}/outline`)).status, 403)
+})
+
+test('a writer deleting a script is not told about budget proposals', async () => {
+  const url = `/api/projects/${A}/screenplay/scripts/${SCRIPT}/delete-impact`
+  const [writer, producer] = [(await call('writer', url)).body.impact, (await call('owner', url)).body.impact]
+  assert.deepEqual([writer.pendingProposalsCount, producer.pendingProposalsCount], [null, 1])
+  assert.equal(producer.linkedDepartmentItemsCount - writer.linkedDepartmentItemsCount, 1)
 })

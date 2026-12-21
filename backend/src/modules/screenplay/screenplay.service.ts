@@ -3,6 +3,7 @@ import { adminClient } from '../../config/supabaseClient'
 import { emitDepartmentEvent, emitProjectEvent } from '../../realtime/socket'
 import { deleteCacheKey, getCacheJson, setCacheJson } from '../../services/cache.service'
 import { HttpError } from '../../utils/httpError'
+import { roleHasModule, roleSeesBudget, type ModuleId } from '../../utils/projectRoles'
 import { normalizeSceneNumberKey, parseSluglineFields, sanitizeScreenplayText } from './screenplay.parser'
 import type {
   CreateDirectorNoteInput,
@@ -138,6 +139,29 @@ export function mapScriptRow(row: DbRow, userNames: Map<string, string>): Script
     isLocked: Boolean(row.is_locked),
     createdAt: String(row.created_at),
   }
+}
+
+/** How many budget lines a scene has is budget information too. */
+export function limitLinkedCounts(counts: SceneLinkedCounts, seesBudget: boolean): SceneLinkedCounts {
+  return seesBudget ? counts : { ...counts, budget: 0 }
+}
+
+// Records of another department only go to roles that can open that department's module.
+const LINKED_ITEM_MODULES: Record<Exclude<keyof SceneLinkedItems, 'budget'>, ModuleId> = {
+  wardrobe: 'wardrobe',
+  locations: 'locations',
+  transport: 'transport',
+  actors: 'actors',
+  art: 'expenses',
+  camera: 'camera',
+}
+
+function limitLinkedItems(items: SceneLinkedItems, projectRole: string | null | undefined): SceneLinkedItems {
+  const limited: SceneLinkedItems = { ...items, budget: roleSeesBudget(projectRole) ? items.budget : [] }
+  for (const [key, module] of Object.entries(LINKED_ITEM_MODULES) as Array<[keyof typeof LINKED_ITEM_MODULES, ModuleId]>) {
+    if (!roleHasModule(projectRole, module)) limited[key] = []
+  }
+  return limited
 }
 
 export function mapSceneRow(row: DbRow, counts?: SceneLinkedCounts): ScriptSceneRecord {
@@ -395,11 +419,14 @@ export async function getProjectScenes(
   projectId: string,
   permissions: ScreenplayPermissions,
 ): Promise<ScreenplayScenesResponse> {
+  // The cache is shared by everyone on the project, so what a role may see is decided after reading it.
+  const limit = (scenes: ScriptSceneRecord[]) =>
+    scenes.map(scene => ({ ...scene, linkedCounts: limitLinkedCounts(scene.linkedCounts, permissions.canManageBudgetProposals) }))
   const cacheKey = projectScenesCacheKey(projectId)
   const cached = await getCacheJson<{ scenes: ScriptSceneRecord[]; activeScript: ScriptRevisionRecord | null }>(cacheKey)
   if (cached) {
     return {
-      scenes: cached.scenes,
+      scenes: limit(cached.scenes),
       activeScript: cached.activeScript,
       permissions,
     }
@@ -454,9 +481,101 @@ export async function getProjectScenes(
   await setCacheJson(cacheKey, { scenes, activeScript }, SCENES_CACHE_TTL_SECONDS)
 
   return {
-    scenes,
+    scenes: limit(scenes),
     activeScript,
     permissions,
+  }
+}
+
+const OUTLINE_PAGE_SIZE = 40
+
+function formatPages(eighths: number) {
+  const whole = Math.floor(eighths / 8)
+  return [whole || '', eighths % 8 ? `${eighths % 8}/8` : ''].filter(Boolean).join(' ')
+}
+
+/** The whole script in brief: totals, then one short entry per scene. A search also looks through the scene text. */
+export async function getScriptOutline(
+  projectId: string,
+  permissions: ScreenplayPermissions,
+  filters: { search?: string; status?: SceneStatus; shots?: 'true' | 'false'; page: number },
+) {
+  const { scenes, activeScript } = await getProjectScenes(projectId, permissions)
+  const inScript = scenes.filter(scene => scene.status !== 'omitted')
+  const terms = (filters.search ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+
+  const bodies = new Map<string, string>()
+  if (terms.length > 0) {
+    const { data, error } = await adminClient.from('script_scenes').select('id, encrypted_body').eq('project_id', projectId)
+    if (error) throw error
+    for (const row of (data ?? []) as DbRow[]) bodies.set(String(row.id), String(row.encrypted_body ?? '').replace(/\s+/g, ' '))
+  }
+
+  const found = scenes.filter(scene => {
+    if (filters.status && scene.status !== filters.status) return false
+    const text = [`scene ${scene.sceneNumber} sc ${scene.sceneNumber}`, scene.slugline, scene.characters.join(' '), scene.synopsis, bodies.get(scene.id)]
+      .join(' ')
+      .toLowerCase()
+    return terms.every(term => text.includes(term))
+  })
+  const shown = found.slice((filters.page - 1) * OUTLINE_PAGE_SIZE, filters.page * OUTLINE_PAGE_SIZE)
+
+  const shotsByScene = new Map<string, unknown[]>()
+  if (filters.shots === 'true' && shown.length > 0) {
+    const { data, error } = await adminClient
+      .from('scene_director_notes')
+      .select('scene_id, shot_number, shot_type, lens_notes, encrypted_note, is_completed')
+      .eq('project_id', projectId)
+      .in('scene_id', shown.map(scene => scene.id))
+      .order('created_at', { ascending: true })
+    if (error) throw error
+    for (const row of (data ?? []) as DbRow[]) {
+      const key = String(row.scene_id)
+      shotsByScene.set(key, [...(shotsByScene.get(key) ?? []), {
+        shot: asString(row.shot_number) ?? undefined,
+        type: asString(row.shot_type) ?? undefined,
+        lens: asString(row.lens_notes) ?? undefined,
+        note: String(row.encrypted_note ?? '').slice(0, 300),
+        done: Boolean(row.is_completed),
+      }])
+    }
+  }
+
+  const byStatus: Record<string, number> = {}
+  for (const scene of scenes) byStatus[scene.status] = (byStatus[scene.status] ?? 0) + 1
+  const castScenes = new Map<string, number>()
+  for (const name of inScript.flatMap(scene => scene.characters)) castScenes.set(name, (castScenes.get(name) ?? 0) + 1)
+
+  return {
+    script: activeScript && { title: activeScript.title, draft: activeScript.draftLabel, uploadedAt: activeScript.createdAt, locked: activeScript.isLocked },
+    totals: {
+      scenes: inScript.length,
+      pages: formatPages(inScript.reduce((sum, scene) => sum + scene.pageEighths, 0)),
+      byStatus,
+      scenesPerCharacter: Object.fromEntries([...castScenes].sort((a, b) => b[1] - a[1]).slice(0, 40)),
+    },
+    matching: found.length,
+    page: filters.page,
+    morePages: found.length > filters.page * OUTLINE_PAGE_SIZE,
+    scenes: shown.map(scene => {
+      const body = bodies.get(scene.id) ?? ''
+      const at = terms.length > 0 ? body.toLowerCase().indexOf(terms[0]) : -1
+      return {
+        id: scene.id,
+        scene: scene.sceneNumber,
+        slugline: scene.slugline,
+        status: scene.status,
+        shootDay: scene.shootDay ?? undefined,
+        act: scene.actLabel ?? undefined,
+        pages: formatPages(scene.pageEighths),
+        cast: scene.characters,
+        synopsis: scene.synopsis ?? undefined,
+        revision: scene.revisedAfterWrap ? 'changed after wrap' : scene.revisionState === 'unchanged' ? undefined : scene.revisionState,
+        linked: Object.fromEntries(Object.entries(scene.linkedCounts).filter(([, count]) => count > 0)),
+        text: at >= 0 ? body.slice(Math.max(0, at - 100), at + 160) : undefined,
+        shots: filters.shots === 'true' ? shotsByScene.get(scene.id) ?? [] : undefined,
+      }
+    }),
   }
 }
 
@@ -626,6 +745,7 @@ export async function getScriptDownloadUrl(params: {
 export async function getSceneDetail(
   projectId: string,
   sceneId: string,
+  projectRole: string | null | undefined,
 ): Promise<ScriptSceneDetailRecord> {
   const { data: row, error } = await adminClient
     .from('script_scenes')
@@ -815,7 +935,7 @@ export async function getSceneDetail(
 
   const notesCount = noteRows.filter(r => asString(r.scene_id) === sceneId).length
 
-  const base = mapSceneRow(sceneRow, {
+  const base = mapSceneRow(sceneRow, limitLinkedCounts({
     wardrobe: linkedItems.wardrobe.length,
     locations: linkedItems.locations.length,
     transport: linkedItems.transport.length,
@@ -824,12 +944,12 @@ export async function getSceneDetail(
     art: linkedItems.art.length,
     camera: linkedItems.camera.length,
     notes: notesCount,
-  })
+  }, roleSeesBudget(projectRole)))
 
   return {
     ...base,
     body: String(sceneRow.encrypted_body ?? ''),
-    linkedItems,
+    linkedItems: limitLinkedItems(linkedItems, projectRole),
   }
 }
 
