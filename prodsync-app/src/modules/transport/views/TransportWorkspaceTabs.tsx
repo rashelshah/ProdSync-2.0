@@ -695,11 +695,6 @@ export function LiveMapAndFleetTab({
               ))}
             </div>
           </div>
-
-          <button type="button" onClick={onAddVehicle} className={FORM_BTN_SECONDARY}>
-            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>Add Vehicle</span>
-          </button>
         </div>
 
         {filteredRoster.length === 0 ? (
