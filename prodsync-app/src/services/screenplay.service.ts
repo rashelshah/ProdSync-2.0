@@ -319,6 +319,11 @@ export const screenplayService = {
     return readApiJson<AiBudgetSummaryResponse>(res)
   },
 
+  async countPendingAiBudgetProposals(projectId: string) {
+    const res = await apiFetch(`/projects/${projectId}/screenplay/ai-budget/pending-count`)
+    return readApiJson<{ pendingCount: number; canReview: boolean }>(res)
+  },
+
   async createManualProposal(
     projectId: string,
     payload: {

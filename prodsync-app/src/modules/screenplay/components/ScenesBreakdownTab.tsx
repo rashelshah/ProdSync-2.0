@@ -9,6 +9,7 @@ import { usePersistedPageSize } from '@/hooks/usePersistedPageSize'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
 import { useTheme } from '@/components/theme/ThemeProvider'
+import { SceneRevisionBadge } from '@/modules/screenplay/components/SceneRevisionBadge'
 import {
   SCENE_STATUS_META,
   type SceneStatus,
@@ -145,7 +146,7 @@ export function ScenesBreakdownTab({
                   No Scenes Extracted Yet
                 </h2>
                 <p className="text-[13px] leading-relaxed text-[color:var(--app-muted)]">
-                  No script uploaded yet. Upload a .pdf, .fdx, .fountain, or .docx screenplay to extract scenes and sync them across every department.
+                  No scenes yet. Upload a .pdf, .fdx, .fountain, or .docx screenplay to extract scenes and sync them across every department.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -336,64 +337,19 @@ export function ScenesBreakdownTab({
                         {formatPageEighths(scene.pageEighths)}
                       </td>
                       <td className="px-3 py-3.5 align-top">
-                        <div className="space-y-1">
+                        <div className="flex flex-col items-start gap-1">
                           <StatusBadge variant={statusMeta.badgeVariant} label={statusMeta.label} />
                           {missingLocation ? (
                             <p className="text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
                               Location unassigned
                             </p>
                           ) : null}
-                          {scene.revisedAfterWrap ? (
-                            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
-                              <span>Script changed after wrap</span>
-                              {permissions.canUpdateWorkingScene || permissions.canManageScripts ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => void onUpdateSceneStatus(scene, 'reshoot')}
-                                    className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-amber-900 dark:hover:text-amber-100"
-                                  >
-                                    Flag for Reshoot
-                                  </button>
-                                  {onDismissSceneRevision ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => void onDismissSceneRevision(scene.id)}
-                                      className="cursor-pointer opacity-80 hover:opacity-100 hover:underline"
-                                    >
-                                      Dismiss
-                                    </button>
-                                  ) : null}
-                                </>
-                              ) : null}
-                            </div>
-                          ) : scene.revisionState === 'new' ? (
-                            <div className="inline-flex items-center gap-1 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
-                              <span>New</span>
-                              {onDismissSceneRevision && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
-                                <button
-                                  type="button"
-                                  onClick={() => void onDismissSceneRevision(scene.id)}
-                                  className="cursor-pointer opacity-75 hover:opacity-100 hover:underline"
-                                >
-                                  Dismiss
-                                </button>
-                              ) : null}
-                            </div>
-                          ) : scene.revisionState === 'revised' ? (
-                            <div className="inline-flex items-center gap-1 text-[10.5px] font-medium text-sky-700 dark:text-sky-300">
-                              <span>Revised</span>
-                              {onDismissSceneRevision && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
-                                <button
-                                  type="button"
-                                  onClick={() => void onDismissSceneRevision(scene.id)}
-                                  className="cursor-pointer opacity-75 hover:opacity-100 hover:underline"
-                                >
-                                  Dismiss
-                                </button>
-                              ) : null}
-                            </div>
-                          ) : null}
+                          <SceneRevisionBadge
+                            scene={scene}
+                            permissions={permissions}
+                            onUpdateSceneStatus={onUpdateSceneStatus}
+                            onDismiss={onDismissSceneRevision}
+                          />
                         </div>
                       </td>
                       <td className="px-3 py-3.5 align-top">
@@ -490,37 +446,12 @@ export function ScenesBreakdownTab({
                     </div>
                     <StatusBadge variant={statusMeta.badgeVariant} label={statusMeta.label} />
                   </div>
-                  {scene.revisedAfterWrap || scene.revisionState === 'new' || scene.revisionState === 'revised' ? (
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      {scene.revisedAfterWrap ? (
-                        <span className="font-medium text-amber-700 dark:text-amber-300">
-                          Script changed after wrap
-                        </span>
-                      ) : scene.revisionState === 'new' ? (
-                        <span className="font-medium text-emerald-700 dark:text-emerald-300">New</span>
-                      ) : (
-                        <span className="font-medium text-sky-700 dark:text-sky-300">Revised</span>
-                      )}
-                      {scene.revisedAfterWrap && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
-                        <button
-                          type="button"
-                          onClick={() => void onUpdateSceneStatus(scene, 'reshoot')}
-                          className="cursor-pointer text-amber-700 underline decoration-dotted dark:text-amber-300"
-                        >
-                          Flag for Reshoot
-                        </button>
-                      ) : null}
-                      {onDismissSceneRevision && (permissions.canUpdateWorkingScene || permissions.canManageScripts) ? (
-                        <button
-                          type="button"
-                          onClick={() => void onDismissSceneRevision(scene.id)}
-                          className="cursor-pointer text-[color:var(--app-muted)] hover:underline"
-                        >
-                          Dismiss
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
+                  <SceneRevisionBadge
+                    scene={scene}
+                    permissions={permissions}
+                    onUpdateSceneStatus={onUpdateSceneStatus}
+                    onDismiss={onDismissSceneRevision}
+                  />
                   {scene.synopsis ? (
                     <p className="text-[12px] text-[color:var(--app-text-secondary)]">{scene.synopsis}</p>
                   ) : null}
