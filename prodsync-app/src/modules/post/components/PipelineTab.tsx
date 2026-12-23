@@ -9,8 +9,8 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { TablePagination } from '@/components/shared/TablePagination'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage, showError } from '@/lib/toast'
-import { FormModal, Heading, LogLine, SearchInput, SectionLabel, SMALL_BUTTON } from '@/modules/post/components/parts'
-import { changedFields, isWebLink, parseCodes, showDate, today, when } from '@/modules/post/format'
+import { ActionButtons, ChangedMeanwhile, Facts, FileLocation, FormModal, Heading, LogLine, SearchInput, SectionLabel, VersionForm } from '@/modules/post/components/parts'
+import { changedFields, parseCodes, showDate, today, when } from '@/modules/post/format'
 import { usePostAction } from '@/modules/post/usePostAction'
 import type { PostOverview } from '@/services/post.service'
 import { postPipelineService, type PipelineFilters, type PipelineOptions, type PipelinePage, type PostStage, type PostTask, type TaskEvent, type TaskFields, type TaskStatus } from '@/services/postWork.service'
@@ -194,6 +194,7 @@ type Action = 'version' | 'status' | 'note' | 'edit'
 function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId: string; onClose: () => void }) {
   const detail = useQuery({ queryKey: ['post', projectId, 'task', taskId], queryFn: () => postPipelineService.detail(projectId, taskId) })
   const [action, setAction] = useState<Action | null>(null)
+  const { run, busy } = usePostAction(projectId)
   const done = () => setAction(null)
   if (!detail.data) {
     return <AppDrawer open onClose={onClose} title="Pipeline">{detail.isError ? <ErrorState message={resolveErrorMessage(detail.error)} retry={() => void detail.refetch()} /> : <p className="text-[13px] text-[color:var(--app-muted)]">Loading...</p>}</AppDrawer>
@@ -218,17 +219,13 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
     <AppDrawer open onClose={onClose} kicker={task.kindTitle} title={task.code} subtitle={task.title || undefined}>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center gap-2"><StatusBadge {...STATUS[task.status]} />{task.version ? <span className="text-[13px] text-[color:var(--app-muted)]">Version {task.version}</span> : null}</div>
-        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-          {facts.map(([label, value]) => <div key={label}><dt className="text-[12px] text-[color:var(--app-muted)]">{label}</dt><dd className="text-[13.5px] text-[color:var(--app-text)]">{value}</dd></div>)}
-        </dl>
+        <Facts facts={facts} />
         {task.brief ? <section className="space-y-1.5"><SectionLabel>Brief</SectionLabel><p className="whitespace-pre-wrap break-words text-[13.5px] text-[color:var(--app-text-secondary)]">{task.brief}</p></section> : null}
 
         {actions.length > 0 ? (
           <div className="space-y-4 border-y border-[color:var(--app-border)] py-4">
-            <div className="flex flex-wrap gap-2">
-              {actions.map(([value, label]) => <button key={value} type="button" aria-pressed={action === value} className={`${SMALL_BUTTON} ${action === value ? '!border-[color:var(--app-accent)] !text-[color:var(--app-accent)]' : ''}`} onClick={() => setAction(action === value ? null : value)}>{label}</button>)}
-            </div>
-            {action === 'version' ? <VersionForm projectId={projectId} task={task} onDone={done} /> : null}
+            <ActionButtons actions={actions} active={action} onPick={setAction} />
+            {action === 'version' ? <VersionForm submitLabel="Submit for review" busy={busy} onSubmit={version => run(() => postPipelineService.submitVersion(projectId, task.id, version), `${task.code} is in review.`, done)} /> : null}
             {action === 'status' ? <StatusForm projectId={projectId} task={task} vendorSees={canShare} onDone={done} /> : null}
             {action === 'note' ? <NoteForm projectId={projectId} task={task} canShare={canShare} onDone={done} /> : null}
             {action === 'edit' ? <EditWork projectId={projectId} task={task} onDone={done} /> : null}
@@ -254,29 +251,13 @@ function EventLine({ event }: { event: TaskEvent }) {
       </>}
       note={`${event.author.name}${event.author.role ? `, ${event.author.role}` : ''}. ${when(event.createdAt)}`}
     >
-      {event.link ? (isWebLink(event.link)
-        ? <a href={event.link} target="_blank" rel="noopener noreferrer" className="block break-all text-[13px] text-[color:var(--app-accent)] hover:underline">{event.link}</a>
-        : <p className="break-all font-mono text-[12px] text-[color:var(--app-text-secondary)]">{event.link}</p>) : null}
-      {event.checksum ? <p className="break-all font-mono text-[12px] text-[color:var(--app-muted)]">Checksum {event.checksum}</p> : null}
+      <FileLocation link={event.link} checksum={event.checksum} />
       {event.body ? <p className="whitespace-pre-wrap break-words text-[13px] text-[color:var(--app-text-secondary)]">{event.body}</p> : null}
     </LogLine>
   )
 }
 
 interface ActionProps { projectId: string; task: PostTask; onDone: () => void }
-
-function VersionForm({ projectId, task, onDone }: ActionProps) {
-  const { run, busy } = usePostAction(projectId)
-  const [form, setForm] = useState({ link: '', checksum: '', note: '' })
-  return (
-    <form className="space-y-4" onSubmit={event => { event.preventDefault(); run(() => postPipelineService.submitVersion(projectId, task.id, form), `${task.code} is in review.`, onDone) }}>
-      <FormField label="Link or file location" required hint="The file stays where it is"><input aria-label="Link or file location" required maxLength={2000} placeholder="https://" className={FORM_INPUT_CLASS} value={form.link} onChange={event => setForm({ ...form, link: event.target.value })} /></FormField>
-      <FormField label="Checksum" hint="Optional"><input aria-label="Checksum" maxLength={128} className={`${FORM_INPUT_CLASS} font-mono`} value={form.checksum} onChange={event => setForm({ ...form, checksum: event.target.value })} /></FormField>
-      <FormField label="Note" hint="Optional"><textarea aria-label="Note" maxLength={4000} className={FORM_TEXTAREA_CLASS} value={form.note} onChange={event => setForm({ ...form, note: event.target.value })} /></FormField>
-      <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Submitting...' : 'Submit for review'}</button>
-    </form>
-  )
-}
 
 function StatusForm({ projectId, task, vendorSees, onDone }: ActionProps & { vendorSees: boolean }) {
   const { run, busy } = usePostAction(projectId)
@@ -286,14 +267,7 @@ function StatusForm({ projectId, task, vendorSees, onDone }: ActionProps & { ven
   const [seen] = useState(task)
   const changed = seen.status !== task.status || seen.version !== task.version
   const required = status === 'changes_requested'
-  if (changed) {
-    return (
-      <div className="space-y-3">
-        <p role="alert" className="text-[13px] text-[color:var(--app-text)]">This changed while you had it open. Look at the latest version in the history, then decide.</p>
-        <button type="button" className={FORM_BTN_SECONDARY} onClick={onDone}>OK</button>
-      </div>
-    )
-  }
+  if (changed) return <ChangedMeanwhile onDone={onDone} />
   return (
     <form className="space-y-4" onSubmit={event => { event.preventDefault(); run(() => postPipelineService.setStatus(projectId, seen, status, note), `${task.code}: ${STATUS[status].label.toLowerCase()}.`, onDone) }}>
       <FormField label="New status"><AppSelect ariaLabel="New status" value={status} options={task.nextStatuses.map(value => ({ value, label: STATUS[value].label }))} onChange={value => setStatus(value as TaskStatus)} /></FormField>

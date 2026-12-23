@@ -17,9 +17,11 @@ import {
 } from '../../utils/postRoles'
 import { getRoleDefinition, resolveProjectRole } from '../../utils/projectRoles'
 import { assertProjectSlot } from '../projects/projects.routes'
+import { deliveryRouter } from './post.delivery.routes'
+import { legalRouter } from './post.legal.routes'
 import { mediaRouter } from './post.media.routes'
 import { pipelineRouter } from './post.pipeline.routes'
-import { actorOf, audit, dateSchema, loadMembers, loadPostVendor, loadVendors, requirePost, unitLabel, userNames } from './post.shared'
+import { actorOf, audit, dateSchema, toCsv, loadMembers, loadPostVendor, loadVendors, requirePost, unitLabel, userNames } from './post.shared'
 
 const INVITE_DAYS = 7
 const AUDIT_PAGE = 100
@@ -134,6 +136,8 @@ export const postRouter = Router({ mergeParams: true })
 postRouter.use(authMiddleware, postAccessMiddleware)
 postRouter.use('/media', mediaRouter)
 postRouter.use('/pipeline', pipelineRouter)
+postRouter.use('/deliverables', deliveryRouter)
+postRouter.use('/legal', legalRouter)
 
 postRouter.get('/', asyncHandler(async (req, res) => {
   const { post, projectId } = actorOf(req)
@@ -224,10 +228,16 @@ postRouter.patch('/units/:unitId', requirePost('setup', 'manage'), asyncHandler(
 postRouter.delete('/units/:unitId', requirePost('setup', 'manage'), asyncHandler(async (req, res) => {
   const actor = actorOf(req)
   const unit = await loadUnit(actor.projectId, String(req.params.unitId))
-  const { count, error: countError } = await adminClient.from('post_tasks').select('id', { count: 'exact', head: true })
-    .eq('project_id', actor.projectId).eq('unit_id', unit.id).neq('status', 'omitted')
-  if (countError) throw countError
-  if (count) throw new HttpError(409, `${count === 1 ? '1 item' : `${count} items`} in the pipeline still ${count === 1 ? 'belongs' : 'belong'} to this. Move or omit ${count === 1 ? 'it' : 'them'} first.`)
+  const inUse = (await Promise.all([
+    adminClient.from('post_tasks').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).neq('status', 'omitted'),
+    adminClient.from('post_deliverables').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).is('deleted_at', null),
+    adminClient.from('post_clearances').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).is('deleted_at', null),
+    adminClient.from('post_cues').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id),
+  ])).flatMap(({ count, error }, index) => {
+    if (error) throw error
+    return count ? [`${count} ${['pipeline', 'delivery checklist', 'clearance', 'music cue'][index]} ${count === 1 ? 'item' : 'items'}`] : []
+  })
+  if (inUse.length > 0) throw new HttpError(409, `This still has ${inUse.join(', ')}. Move, omit or remove them first.`)
   const { data, error } = await adminClient.from('post_units')
     .update({ deleted_at: new Date().toISOString() }).eq('project_id', actor.projectId).eq('id', unit.id).is('deleted_at', null).select('id')
   if (error) throw error
@@ -497,12 +507,6 @@ postRouter.get('/audit', requirePost('audit', 'read'), asyncHandler(async (req, 
   })
 }))
 
-// Quoted, and never starting with a character a spreadsheet would run as a formula.
-function csvCell(value: unknown) {
-  const text = typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value)
-  return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`
-}
-
 postRouter.get('/audit/export', requirePost('audit', 'export'), asyncHandler(async (req, res) => {
   const actor = actorOf(req)
   const { area } = auditQuerySchema.parse(req.query)
@@ -523,7 +527,7 @@ postRouter.get('/audit/export', requirePost('audit', 'export'), asyncHandler(asy
   ]
   res.setHeader('Content-Type', 'text/csv; charset=utf-8')
   res.setHeader('Content-Disposition', 'attachment; filename="post-audit-trail.csv"')
-  res.send(`\uFEFF${lines.map(line => line.map(csvCell).join(',')).join('\r\n')}`)
+  res.send(toCsv(lines))
 }))
 
 function canSeeFlags(post: PostAccess) {

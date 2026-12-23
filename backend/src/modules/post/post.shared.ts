@@ -24,7 +24,7 @@ export function requirePost(area: PostArea, action: PostAction) {
 
 // Reads as a sentence: who, action, label ("Asha removed Episode 3").
 // ponytail: written right after the change, not in one transaction, so a crash in between loses the entry.
-// Move the QC decisions, sign-offs and payments of later phases into a database function if that matters there.
+// Move the payments of the finance phase into a database function if that matters there.
 export async function audit(
   actor: { post: Pick<PostAccess, 'title'>; userId: string; name: string; projectId: string },
   entry: { area: PostArea; action: string; entity: string; entityId?: string | null; label: string; department?: string | null; details?: Record<string, unknown> },
@@ -47,6 +47,13 @@ export async function audit(
 
 export function unitLabel(unit: { kind: string; number: number; title: string }) {
   return `${unit.kind === 'episode' ? 'Episode' : 'Reel'} ${unit.number}${unit.title ? `: ${unit.title}` : ''}`
+}
+
+/** Episodes and reels, in order. */
+export async function loadUnits(projectId: string) {
+  const { data, error } = await adminClient.from('post_units').select('id, kind, number, title').eq('project_id', projectId).is('deleted_at', null).order('kind').order('number')
+  if (error) throw error
+  return ((data ?? []) as Array<{ id: string; kind: string; number: number; title: string }>).map(unit => ({ id: unit.id, label: unitLabel(unit) }))
 }
 
 interface MemberRow {
@@ -108,4 +115,19 @@ export async function fetchAll<T>(page: (from: number, to: number) => PromiseLik
     all.push(...rows)
     if (rows.length < 1000) return all
   }
+}
+
+// Quoted, and never starting with a character a spreadsheet would run as a formula.
+function csvCell(value: unknown) {
+  const text = typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value)
+  return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`
+}
+
+/** Opens with a mark that makes Excel read it as UTF-8. */
+export const toCsv = (lines: unknown[][]) => `\uFEFF${lines.map(line => line.map(csvCell).join(',')).join('\r\n')}`
+
+/** A rule the database itself enforces (errcode PT409) was broken by someone acting at the same moment. */
+export function throwConflict(error: { code?: string; message?: string }): never {
+  if (error.code === 'PT409') throw new HttpError(409, error.message || 'Someone else just changed this. Reload and try again.')
+  throw error
 }

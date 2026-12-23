@@ -91,7 +91,8 @@ const TIER_ACCESS: Record<PostTier, AreaAccess> = {
     setup: ['read', 'manage', 'team'],
     media: ['read', 'write', 'manage'],
     pipeline: ['read', 'write', 'manage'],
-    deliverables: ['read', 'write', 'submit', 'approve', 'sign_off', 'manage'],
+    // Everything but the final sign-off, which is the executives' alone.
+    deliverables: ['read', 'write', 'submit', 'approve', 'manage'],
     legal: ['read', 'write', 'approve', 'manage'],
     finance: ['read', 'write', 'submit', 'verify', 'approve', 'manage'],
     overheads: ['read', 'approve', 'lock'],

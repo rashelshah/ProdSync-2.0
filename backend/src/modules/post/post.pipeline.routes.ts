@@ -6,7 +6,7 @@ import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
 import { canPost, getPostRole, hidesPeople, isNetworkRole, visibleAuthor, type PostAccess } from '../../utils/postRoles'
 import { getTaskKind, managesTask, nextStatuses, POST_STAGES, TASK_KINDS, TASK_STATUSES, worksOnTask, type PostStage, type TaskStatus } from '../../utils/postTasks'
-import { actorOf, audit, dateSchema, fetchAll, loadMembers, loadVendors, requirePost, unitLabel, userNames } from './post.shared'
+import { actorOf, audit, dateSchema, fetchAll, loadMembers, loadUnits, loadVendors, requirePost, userNames } from './post.shared'
 
 // Editorial, VFX, DI and Sound: /api/projects/:projectId/post/pipeline
 export const pipelineRouter = Router({ mergeParams: true })
@@ -102,12 +102,6 @@ async function loadTask(projectId: string, post: PostAccess, taskId: unknown) {
   const task = data as TaskRow | null
   if (!task || (post.tier === 'vendor' && task.vendor_id !== post.vendorId)) throw new HttpError(404, 'That item was not found.')
   return task
-}
-
-async function loadUnits(projectId: string) {
-  const { data, error } = await adminClient.from('post_units').select('id, kind, number, title').eq('project_id', projectId).is('deleted_at', null).order('kind').order('number')
-  if (error) throw error
-  return ((data ?? []) as Array<{ id: string; kind: string; number: number; title: string }>).map(unit => ({ id: unit.id, label: unitLabel(unit) }))
 }
 
 interface SceneRow { id: string; scene_number: string; slugline: string; status: string }
