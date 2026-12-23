@@ -14,6 +14,7 @@ export const ENCRYPTED_COLUMNS: Record<string, Record<string, 'text' | 'json'>> 
   vendor_payments: { vendor_contact: 'json', payment_reference: 'text' },
   project_vendors: { phone: 'text', gstin: 'text', bank_upi_ref: 'text' },
   vendor_settlements: { utr_reference: 'text' },
+  post_invoices: { payment_reference: 'text' },
   hotels: { contact_person: 'text', contact_number: 'text', phone: 'text' },
   food_beverage_vendors: { contact_name: 'text', email: 'text', phone: 'text' },
   food_beverage_dietary_profiles: { contact_name: 'text', contact_phone: 'text', allergen_notes: 'text' },

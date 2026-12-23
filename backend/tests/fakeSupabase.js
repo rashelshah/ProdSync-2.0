@@ -45,6 +45,7 @@ function createFakeSupabase(db) {
           else if (name === 'neq') filters.push(row => row[column] !== value)
           else if (name === 'is') filters.push(row => (row[column] ?? null) === value)
           else if (name === 'gt') filters.push(row => row[column] > value)
+          else if (name === 'gte') filters.push(row => row[column] >= value)
           else if (name === 'lte') filters.push(row => row[column] <= value)
           else if (name === 'in') filters.push(row => value.includes(row[column]))
           else if (name === 'or') {

@@ -2,7 +2,7 @@ import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { canAccessRoute, getDefaultAuthorizedPath, isPostOnly, rememberInvitePath, toProjectUser } from '../src/features/auth/access-rules.ts'
 import { postTabsFor } from '../src/modules/post/tabs.ts'
-import { awaitsSignature, changedFields, fileSize, isWebLink, optionalNumber, parseCodes, storageLevel, today, USUAL_DELIVERABLES } from '../src/modules/post/format.ts'
+import { awaitsSignature, changedFields, fileSize, isWebLink, money, optionalNumber, parseCodes, recentMonths, storageLevel, today, USUAL_DELIVERABLES } from '../src/modules/post/format.ts'
 import { DELIVERABLE_KINDS } from '../../backend/src/utils/postDelivery.ts'
 import { POST_ROLES, resolvePostAccess } from '../../backend/src/utils/postRoles.ts'
 
@@ -29,14 +29,15 @@ test('crew who also work in Post are not treated as Post-only, nor is someone wi
 
 test('each role sees exactly its own tabs', () => {
   const work = ['overview', 'units', 'pipeline', 'media', 'delivery', 'legal']
+  const money = ['finance', 'claims']
   const expected = {
-    admin: [...work, 'team', 'vendors', 'audit', 'flags'],
-    executive: [...work, 'team', 'vendors', 'audit'],
-    auditor: [...work, 'team', 'vendors', 'audit', 'flags'],
-    dept_head: [...work, 'team', 'audit'],
-    crew: work.filter(tab => tab !== 'legal'),
+    admin: [...work, ...money, 'team', 'vendors', 'audit', 'flags'],
+    executive: [...work, ...money, 'team', 'vendors', 'audit'],
+    auditor: [...work, ...money, 'team', 'vendors', 'audit', 'flags'],
+    dept_head: [...work, ...money, 'team', 'audit'],
+    crew: [...work.filter(tab => tab !== 'legal'), 'claims'],
     qc: [...work, 'audit'],
-    vendor: ['pipeline', 'media', 'delivery', 'legal'],
+    vendor: ['pipeline', 'media', 'delivery', 'legal', 'finance', 'claims'],
   }
   for (const [key, role] of Object.entries(POST_ROLES)) {
     const projectRole = ['executive_producer', 'line_producer'].includes(key) ? key : 'post_member'
@@ -109,4 +110,16 @@ test('the usual delivery list is one the server accepts as it is', () => {
   assert.ok(USUAL_DELIVERABLES.every(item => item.kind in DELIVERABLE_KINDS))
   assert.equal(new Set(USUAL_DELIVERABLES.map(item => item.name.toLowerCase())).size, USUAL_DELIVERABLES.length)
   assert.deepEqual([fileSize(10), fileSize(2048), fileSize(1.5 * 1024 * 1024)], ['1 KB', '2 KB', '1.5 MB'])
+})
+
+test('amounts show paise only when there are any', () => {
+  assert.match(money(1500), /1,500$/)
+  assert.match(money(1500.5), /1,500\.50$/)
+  assert.match(money(0), /0$/)
+})
+
+test('the month list crosses the new year and never skips a short month', () => {
+  const months = recentMonths(new Date(2026, 2, 31)).map(month => month.value)
+  assert.equal(months.length, 12)
+  assert.deepEqual([months[0], months[1], months[2], months[3], months[11]], ['2026-03', '2026-02', '2026-01', '2025-12', '2025-04'])
 })

@@ -241,8 +241,9 @@ export function isNetworkRole(title: string) {
   return Object.values(POST_ROLES).some(definition => definition.tier === 'executive' && definition.external && definition.title === title)
 }
 
+export const isVendorTitle = (title: string) => Object.values(POST_ROLES).some(definition => definition.tier === 'vendor' && definition.title === title)
+
 /** The name on a log line, as this person may see it. Lines keep the writer's role title, which tells vendors apart. */
 export function visibleAuthor(post: PostAccess, author: { name: string; role: string }) {
-  const isVendor = Object.values(POST_ROLES).some(definition => definition.tier === 'vendor' && definition.title === author.role)
-  return hidesPeople(post) && isVendor ? { name: 'An outside vendor', role: '' } : author
+  return hidesPeople(post) && isVendorTitle(author.role) ? { name: 'An outside vendor', role: '' } : author
 }
