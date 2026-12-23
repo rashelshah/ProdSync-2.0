@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { Router, type NextFunction, type Request, type Response } from 'express'
+import { Router } from 'express'
 import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
 import { authMiddleware } from '../../middleware/auth.middleware'
@@ -12,11 +12,14 @@ import { asyncHandler } from '../../utils/asyncHandler'
 import { withExportGuard } from '../../utils/exportGuard'
 import { HttpError } from '../../utils/httpError'
 import {
-  canAssignPostRole, canPost, countsTowardProjectLimit, getPostRole, POST_AREAS, POST_ROLES, postCan, resolvePostAccess,
+  canAssignPostRole, canPost, countsTowardProjectLimit, getPostRole, hidesPeople, visibleAuthor, POST_AREAS, POST_ROLES, postCan, resolvePostAccess,
   type PostAccess, type PostAction, type PostArea,
 } from '../../utils/postRoles'
 import { getRoleDefinition, resolveProjectRole } from '../../utils/projectRoles'
 import { assertProjectSlot } from '../projects/projects.routes'
+import { mediaRouter } from './post.media.routes'
+import { pipelineRouter } from './post.pipeline.routes'
+import { actorOf, audit, dateSchema, loadMembers, loadPostVendor, loadVendors, requirePost, unitLabel, userNames } from './post.shared'
 
 const INVITE_DAYS = 7
 const AUDIT_PAGE = 100
@@ -25,10 +28,6 @@ const AREAS = Object.keys(POST_AREAS) as [PostArea, ...PostArea[]]
 const areaSchema = z.enum(AREAS)
 const roleKeySchema = z.string().refine(key => Boolean(getPostRole(key)), 'Choose a Post Production role.')
 const vendorTypeSchema = roleKeySchema.refine(key => getPostRole(key)?.tier === 'vendor', 'Choose a vendor type.')
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a valid date.')
-  // Date.parse alone turns 31 February into 3 March.
-  .refine(value => !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value), 'Use a valid date.').nullable()
-
 const unitFields = {
   kind: z.enum(['episode', 'reel']),
   number: z.coerce.number().int().min(1).max(999),
@@ -70,14 +69,6 @@ interface UnitRow {
   delivery_date: string | null
 }
 
-interface MemberRow {
-  id: string
-  user_id: string
-  role: string
-  post_role: string | null
-  vendor_id: string | null
-}
-
 interface AuditRow {
   id: string
   actor_name: string
@@ -98,42 +89,6 @@ const UNIT_FIELD_COLUMNS = {
 const UNIT_COLUMNS = 'id, kind, number, title, picture_lock_date, finishing_date, delivery_date'
 const AUDIT_COLUMNS = 'id, actor_name, actor_role, area, department, action, entity, entity_label, details, created_at'
 
-function actorOf(req: Request) {
-  const post = req.projectAccess?.post
-  const userId = req.authUser?.id
-  if (!post || !userId) throw new HttpError(403, 'You are not part of Post Production on this project.')
-  return { post, userId, name: req.authUser?.fullName || 'ProdSync User', projectId: req.projectAccess!.projectId }
-}
-
-function requirePost(area: PostArea, action: PostAction) {
-  return (req: Request, _res: Response, next: NextFunction) => {
-    next(postCan(req, area, action) ? undefined : new HttpError(403, 'Your Post Production role does not allow this.'))
-  }
-}
-
-// Reads as a sentence: who, action, label ("Asha removed Episode 3").
-// ponytail: written right after the change, not in one transaction, so a crash in between loses the entry.
-// Move the QC decisions, sign-offs and payments of later phases into a database function if that matters there.
-async function audit(
-  actor: { post: Pick<PostAccess, 'title'>; userId: string; name: string; projectId: string },
-  entry: { area: PostArea; action: string; entity: string; entityId?: string | null; label: string; department?: string | null; details?: Record<string, unknown> },
-) {
-  const { error } = await adminClient.from('post_audit_logs').insert({
-    project_id: actor.projectId,
-    actor_id: actor.userId,
-    actor_name: actor.name,
-    actor_role: actor.post.title,
-    area: entry.area,
-    department: entry.department ?? null,
-    action: entry.action,
-    entity: entry.entity,
-    entity_id: entry.entityId ?? null,
-    entity_label: entry.label,
-    details: entry.details ?? {},
-  })
-  if (error) throw error
-}
-
 function toUnit(row: UnitRow) {
   return {
     id: row.id,
@@ -144,10 +99,6 @@ function toUnit(row: UnitRow) {
     finishingDate: row.finishing_date,
     deliveryDate: row.delivery_date,
   }
-}
-
-function unitLabel(unit: { kind: string; number: number; title: string }) {
-  return `${unit.kind === 'episode' ? 'Episode' : 'Reel'} ${unit.number}${unit.title ? `: ${unit.title}` : ''}`
 }
 
 const DATES_OUT_OF_ORDER = 'Dates must run in order: picture lock, finishing, then delivery.'
@@ -177,51 +128,12 @@ async function loadUnit(projectId: string, unitId: string) {
   return toUnit(data as UnitRow)
 }
 
-async function userNames(ids: string[]) {
-  if (ids.length === 0) return new Map<string, string>()
-  const { data, error } = await adminClient.from('users').select('id, full_name').in('id', ids)
-  if (error) throw error
-  return new Map(((data ?? []) as Array<{ id: string; full_name: string | null }>).map(user => [user.id, user.full_name || 'ProdSync User']))
-}
-
-async function loadMembers(projectId: string) {
-  const [{ data: rows, error }, { data: project, error: projectError }] = await Promise.all([
-    adminClient.from('project_members').select('id, user_id, role, post_role, vendor_id').eq('project_id', projectId).eq('status', 'active'),
-    adminClient.from('projects').select('owner_id').eq('id', projectId).maybeSingle(),
-  ])
-  if (error || projectError) throw error ?? projectError
-
-  return ((rows ?? []) as MemberRow[]).map(row => {
-    const isOwner = project?.owner_id === row.user_id
-    const projectRole = resolveProjectRole(row.role, isOwner)
-    return {
-      userId: row.user_id,
-      projectRole,
-      post: resolvePostAccess({ projectRole, postRole: row.post_role, vendorId: row.vendor_id, isOwner }),
-    }
-  })
-}
-
-/** Post vendors only. Their phone, bank details and rates stay with the producers' vendor ledger. */
-async function loadVendors(projectId: string) {
-  const { data, error } = await adminClient
-    .from('project_vendors').select('id, name, post_vendor_type')
-    .eq('project_id', projectId).is('deleted_at', null).order('name', { ascending: true })
-  if (error) throw error
-  return ((data ?? []) as Array<{ id: string; name: string; post_vendor_type: string | null }>)
-    .map(row => ({ id: row.id, name: row.name, type: row.post_vendor_type }))
-}
-
-async function loadPostVendor(projectId: string, vendorId: string) {
-  const vendor = (await loadVendors(projectId)).find(item => item.id === vendorId)
-  if (!vendor) throw new HttpError(404, 'That vendor is not on this project.')
-  return vendor
-}
-
 // ─── Project routes: /api/projects/:projectId/post ───────────────────────────
 
 export const postRouter = Router({ mergeParams: true })
 postRouter.use(authMiddleware, postAccessMiddleware)
+postRouter.use('/media', mediaRouter)
+postRouter.use('/pipeline', pipelineRouter)
 
 postRouter.get('/', asyncHandler(async (req, res) => {
   const { post, projectId } = actorOf(req)
@@ -250,7 +162,7 @@ postRouter.get('/', asyncHandler(async (req, res) => {
   })
 }))
 
-// Milestones are shown to everyone in-house and to OTT executives. Vendors get them with their assigned work (Phase 2).
+// Milestones are for the production and OTT executives. A vendor's dates come with its own work, in the pipeline.
 postRouter.get('/units', requirePost('pipeline', 'read'), asyncHandler(async (req, res) => {
   const { post, projectId } = actorOf(req)
   if (post.tier === 'vendor') return res.json({ units: [] })
@@ -312,6 +224,10 @@ postRouter.patch('/units/:unitId', requirePost('setup', 'manage'), asyncHandler(
 postRouter.delete('/units/:unitId', requirePost('setup', 'manage'), asyncHandler(async (req, res) => {
   const actor = actorOf(req)
   const unit = await loadUnit(actor.projectId, String(req.params.unitId))
+  const { count, error: countError } = await adminClient.from('post_tasks').select('id', { count: 'exact', head: true })
+    .eq('project_id', actor.projectId).eq('unit_id', unit.id).neq('status', 'omitted')
+  if (countError) throw countError
+  if (count) throw new HttpError(409, `${count === 1 ? '1 item' : `${count} items`} in the pipeline still ${count === 1 ? 'belongs' : 'belong'} to this. Move or omit ${count === 1 ? 'it' : 'them'} first.`)
   const { data, error } = await adminClient.from('post_units')
     .update({ deleted_at: new Date().toISOString() }).eq('project_id', actor.projectId).eq('id', unit.id).is('deleted_at', null).select('id')
   if (error) throw error
@@ -552,7 +468,11 @@ async function readAudit(projectId: string, post: PostAccess, options: { area?: 
   // By position: the log only grows, so a new entry can repeat one across pages (callers drop those) but never hide one.
   const { data, error } = await query.order('created_at', { ascending: false }).order('id').range(options.offset, options.offset + options.limit - 1)
   if (error) throw error
-  return (data ?? []) as AuditRow[]
+  // The details name vendors and people, which an OTT executive is not shown.
+  return ((data ?? []) as AuditRow[]).map(row => {
+    const author = visibleAuthor(post, { name: row.actor_name, role: row.actor_role })
+    return { ...row, actor_name: author.name, actor_role: author.role, ...(hidesPeople(post) && { details: {} }) }
+  })
 }
 
 postRouter.get('/audit', requirePost('audit', 'read'), asyncHandler(async (req, res) => {

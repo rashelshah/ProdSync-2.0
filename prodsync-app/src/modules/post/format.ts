@@ -1,0 +1,29 @@
+import { formatDate } from '@/utils'
+
+export const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+// Midday, so the day stays the same in every time zone.
+export const showDate = (date: string | null) => (date ? formatDate(`${date}T12:00:00`) : 'Not set')
+
+/** Only what was changed in a form, so saving it does not undo someone else's edit. */
+export const changedFields = <T extends object>(before: T, after: T) =>
+  Object.fromEntries(Object.entries(after).filter(([key, value]) => before[key as keyof T] !== value)) as Partial<T>
+
+/** An empty number field is unknown, not zero. */
+export const optionalNumber = (value: string) => (value.trim() === '' ? null : Number(value))
+
+/** Today where the user is, as a date field writes it. */
+export const today = () => {
+  const now = new Date()
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-')
+}
+
+/** Links come from other people, so only real web addresses become clickable. */
+export const isWebLink = (link: string) => /^https?:\/\//i.test(link)
+
+export const parseCodes = (text: string) => text.split(/[\n,]/).map(code => code.trim()).filter(Boolean)
+
+export const storageLevel = (usedTb: number, capacityTb: number) => {
+  const percent = capacityTb > 0 ? (usedTb / capacityTb) * 100 : 0
+  return { percent, tone: percent >= 95 ? 'full' as const : percent >= 85 ? 'low' as const : 'ok' as const }
+}

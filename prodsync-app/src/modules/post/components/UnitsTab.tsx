@@ -7,16 +7,14 @@ import { DataTable } from '@/components/shared/DataTable'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage } from '@/lib/toast'
+import { showDate } from '@/modules/post/format'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { postService, type PostUnit } from '@/services/post.service'
-import { formatDate } from '@/utils'
 
 const KINDS = [{ value: 'episode', label: 'Episode' }, { value: 'reel', label: 'Reel' }]
 const DATES = [['pictureLockDate', 'Picture lock'], ['finishingDate', 'Finishing'], ['deliveryDate', 'Final delivery']] as const
 
 const unitName = (unit: PostUnit) => `${unit.kind === 'episode' ? 'Episode' : 'Reel'} ${unit.number}`
-// Midday, so the day stays the same in every time zone.
-const showDate = (date: string | null) => (date ? formatDate(`${date}T12:00:00`) : 'Not set')
 
 export function UnitsTab({ projectId, canManage }: { projectId: string; canManage: boolean }) {
   const units = useQuery({ queryKey: ['post', projectId, 'units'], queryFn: () => postService.units(projectId) })

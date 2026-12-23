@@ -114,11 +114,11 @@ export interface PostInvitePreview {
   expiresAt: string
 }
 
-async function send<T>(path: string, method = 'GET', body?: unknown) {
+export async function send<T>(path: string, method = 'GET', body?: unknown) {
   return readApiJson<T>(await apiFetch(path, { method, ...(body !== undefined && { body: JSON.stringify(body) }) }))
 }
 
-const base = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/post`
+export const base = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/post`
 
 export const postService = {
   overview: (projectId: string) => send<PostOverview>(base(projectId)),

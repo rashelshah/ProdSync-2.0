@@ -1,45 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
 import { Copy, Link2, UserPlus, X } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { AppModal, ConfirmAppModal, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
+import { Heading, Row, SMALL_BUTTON } from '@/modules/post/components/parts'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { POST_TIER_LABELS, postService, type PostOverview, type PostTeam, type PostTeamMember, type PostTier } from '@/services/post.service'
 import { formatDate } from '@/utils'
 
 const NEW_PERSON = 'new'
-const SMALL_BUTTON = `${FORM_BTN_SECONDARY} !h-8 text-[12px]`
 
 function usePostTeam(projectId: string) {
   return useQuery({ queryKey: ['post', projectId, 'team'], queryFn: () => postService.team(projectId) })
-}
-
-function Row({ title, note, children }: { title: ReactNode; note: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-2 py-3">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold text-[color:var(--app-text)]">{title}</div>
-        <div className="text-[12px] text-[color:var(--app-muted)]">{note}</div>
-      </div>
-      {children ? <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div> : null}
-    </div>
-  )
-}
-
-function Heading({ title, note, children }: { title: string; note: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h2 className="text-[15px] font-semibold text-[color:var(--app-text)]">{title}</h2>
-        <p className="text-[12.5px] text-[color:var(--app-muted)]">{note}</p>
-      </div>
-      {children}
-    </div>
-  )
 }
 
 /** The link is shown once: the server keeps only a hash of it. */
