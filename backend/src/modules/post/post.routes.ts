@@ -15,6 +15,7 @@ import {
   canAssignPostRole, canPost, countsTowardProjectLimit, getPostRole, hidesPeople, visibleAuthor, POST_AREAS, POST_ROLES, postCan, resolvePostAccess,
   type PostAccess, type PostAction, type PostArea,
 } from '../../utils/postRoles'
+import { getPostFormatMeta, PRODUCTION_FORMATS } from '../../utils/postFormats'
 import { getRoleDefinition, resolveProjectRole } from '../../utils/projectRoles'
 import { assertProjectSlot } from '../projects/projects.routes'
 import { postCache, postChanged } from './post.cache'
@@ -24,7 +25,9 @@ import { legalRouter } from './post.legal.routes'
 import { mediaRouter } from './post.media.routes'
 import { overheadsRouter } from './post.overheads.routes'
 import { pipelineRouter } from './post.pipeline.routes'
-import { actorOf, audit, dateSchema, toCsv, loadMembers, loadPostVendor, loadVendors, requirePost, unitLabel, userNames } from './post.shared'
+import { actorOf, audit, dateSchema, fetchAll, toCsv, loadMembers, loadPostVendor, loadProjectFormat, loadVendors, requirePost, unitLabel, userNames } from './post.shared'
+import { sumMoney } from '../../utils/money'
+import { LIVE_INVOICES } from '../../utils/postFinance'
 
 const INVITE_DAYS = 7
 const AUDIT_PAGE = 100
@@ -62,6 +65,7 @@ const flagSchema = z.object({
   note: z.string().trim().min(3, 'Describe the discrepancy.').max(2000),
 }).refine(value => value.area || value.auditLogId, 'Choose what this flag is about.')
 const resolveSchema = z.object({ note: z.string().trim().min(3, 'Say how it was resolved.').max(2000) })
+const formatSchema = z.object({ productionFormat: z.enum(PRODUCTION_FORMATS) })
 const auditQuerySchema = z.object({ area: areaSchema.optional(), offset: z.coerce.number().int().min(0).default(0) })
 
 interface UnitRow {
@@ -146,11 +150,12 @@ postRouter.use('/overheads', overheadsRouter)
 
 postRouter.get('/', asyncHandler(async (req, res) => {
   const { post, projectId } = actorOf(req)
-  const [vendor, flags] = await Promise.all([
+  const [vendor, flags, productionFormat] = await Promise.all([
     post.vendorId ? loadPostVendor(projectId, post.vendorId) : null,
     canPost(post, 'setup', 'manage')
       ? adminClient.from('post_flags').select('id', { count: 'exact', head: true }).eq('project_id', projectId).eq('status', 'open')
       : null,
+    loadProjectFormat(projectId),
   ])
   if (flags?.error) throw flags.error
 
@@ -163,12 +168,41 @@ postRouter.get('/', asyncHandler(async (req, res) => {
       external: post.external,
       vendorName: vendor?.name ?? null,
       areas: post.areas,
+      isOwner: post.isOwner,
     },
+    productionFormat,
     openFlags: flags?.count ?? 0,
     assignableRoles: Object.entries(POST_ROLES)
       .filter(([key]) => canAssignPostRole(post, key))
       .map(([key, definition]) => ({ key, ...definition })),
   })
+}))
+
+postRouter.patch('/format', asyncHandler(async (req, res) => {
+  const actor = actorOf(req)
+  const allowed = actor.post.isOwner || actor.post.tier === 'admin' || actor.post.role === 'executive_producer'
+  if (!allowed) throw new HttpError(403, 'Only the Project Owner, Executive Producer, or a Post Admin can change the production format.')
+  const { productionFormat } = formatSchema.parse(req.body)
+  const before = await loadProjectFormat(actor.projectId)
+  if (before === productionFormat) return res.json({ productionFormat })
+
+  const { error } = await adminClient
+    .from('projects')
+    .update({ production_format: productionFormat })
+    .eq('id', actor.projectId)
+  if (error) throw error
+
+  const meta = getPostFormatMeta(productionFormat)
+  await audit(actor, {
+    area: 'setup',
+    action: 'changed production format to',
+    entity: 'project',
+    entityId: actor.projectId,
+    label: meta.label,
+    details: { from: getPostFormatMeta(before).label, to: meta.label },
+  })
+  await postChanged(actor.projectId)
+  res.json({ productionFormat })
 }))
 
 // Milestones are for the production and OTT executives. A vendor's dates come with its own work, in the pipeline.
@@ -486,6 +520,58 @@ postRouter.delete('/vendors/:vendorId', requirePost('setup', 'manage'), asyncHan
     department: getPostRole(vendor.type)?.department, details: { peopleRemoved: people.length },
   })
   res.json({ ok: true })
+}))
+
+postRouter.get('/vendors/:vendorId/summary', asyncHandler(async (req, res) => {
+  const { post, projectId } = actorOf(req)
+  if (post.tier === 'vendor' || hidesPeople(post) || post.tier === 'crew' || post.tier === 'qc') {
+    throw new HttpError(403, 'Your Post Production role does not allow this.')
+  }
+  const vendorId = z.string().uuid().parse(req.params.vendorId)
+  const vendor = await loadPostVendor(projectId, vendorId)
+  if (!vendor.type) throw new HttpError(404, 'That vendor is not in Post Production.')
+  const vendorRole = getPostRole(vendor.type)
+  if (post.tier === 'dept_head' && vendorRole?.department !== post.department) {
+    throw new HttpError(403, 'You can only view summaries for your own department\'s vendors.')
+  }
+
+  const [members, tasks, deliverables, orders, invoices] = await Promise.all([
+    loadMembers(projectId),
+    fetchAll<{ id: string; status: string }>((from, to) => adminClient
+      .from('post_tasks').select('id, status').eq('project_id', projectId).eq('vendor_id', vendorId).order('id').range(from, to)),
+    fetchAll<{ id: string; status: string }>((from, to) => adminClient
+      .from('post_deliverables').select('id, status').eq('project_id', projectId).eq('vendor_id', vendorId).is('deleted_at', null).order('id').range(from, to)),
+    fetchAll<{ id: string; status: string; amount: number | string | null }>((from, to) => adminClient
+      .from('post_orders').select('id, status, amount').eq('project_id', projectId).eq('vendor_id', vendorId).order('id').range(from, to)),
+    fetchAll<{ id: string; status: string; amount: number | string; gst: number | string }>((from, to) => adminClient
+      .from('post_invoices').select('id, status, amount, gst').eq('project_id', projectId).eq('vendor_id', vendorId).order('id').range(from, to)),
+  ])
+
+  const liveOrders = orders.filter(order => ['requested', 'quoted', 'pending', 'approved'].includes(order.status))
+  const openOrdersCount = orders.filter(order => ['requested', 'quoted', 'pending'].includes(order.status)).length
+  const totalCommitted = sumMoney(liveOrders.filter(order => order.status === 'approved').map(order => order.amount))
+  const liveBills = invoices.filter(inv => LIVE_INVOICES.includes(inv.status as typeof LIVE_INVOICES[number]))
+  const totalBilled = sumMoney(liveBills.flatMap(inv => [inv.amount, inv.gst]))
+  const totalPaid = sumMoney(invoices.filter(inv => inv.status === 'paid').flatMap(inv => [inv.amount, inv.gst]))
+
+  res.json({
+    vendor: {
+      id: vendor.id,
+      name: vendor.name,
+      type: vendor.type,
+      typeTitle: vendorRole?.title ?? 'Vendor',
+      department: vendorRole?.department ?? null,
+    },
+    peopleCount: members.filter(member => member.post?.vendorId === vendorId).length,
+    tasksCount: tasks.filter(task => task.status !== 'omitted').length,
+    tasksApprovedCount: tasks.filter(task => task.status === 'approved').length,
+    deliverablesCount: deliverables.length,
+    deliverablesPassedCount: deliverables.filter(item => item.status === 'passed').length,
+    openOrdersCount,
+    totalCommitted,
+    totalBilled,
+    totalPaid,
+  })
 }))
 
 /** The entries this person may read: areas their role can open, QC logs only for QC, own department for heads. */

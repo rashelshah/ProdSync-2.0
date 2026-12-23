@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { AppDrawer, ConfirmAppModal, FormField } from '@/components/shared/AppModal'
@@ -161,6 +161,7 @@ function ClaimDrawer({ projectId, claimId, kinds, canFlag, onClose }: { projectI
   const [action, setAction] = useState<Action | null>(null)
   const [removing, setRemoving] = useState(false)
   const { run, busy } = usePostAction(projectId)
+  const queryClient = useQueryClient()
   const done = () => setAction(null)
   if (!detail.data) return <AppDrawer open onClose={onClose} title="Claim">{detail.isError ? <ErrorState message={resolveErrorMessage(detail.error)} retry={() => void detail.refetch()} /> : <p className="text-[13px] text-[color:var(--app-muted)]">Loading...</p>}</AppDrawer>
 
@@ -204,8 +205,45 @@ function ClaimDrawer({ projectId, claimId, kinds, canFlag, onClose }: { projectI
             {!claim.canEdit && claim.canRemove ? removeButton : null}
             {active === 'flag' ? <DecisionForm seen="flag" label="Raise flag" noteLabel="What looks wrong?" noteRequired noteMax={1400} busy={busy} onDone={done} onSubmit={note => run(() => postService.raiseFlag(projectId, { area: 'overheads', note: `${claim.description} (${claim.submittedBy}, ${showDate(claim.claimedOn)}): ${note}` }), 'Flag raised for the Post admins.', done)} /> : null}
             {decision ? (DECISIONS[decision].noteRequired
-              ? <DecisionForm key={decision} seen={`${claim.status} ${claim.version}`} {...DECISIONS[decision]} noteMax={2000} busy={busy} onDone={done} onSubmit={note => run(() => postClaimsService.decide(projectId, claim, decision, note), DECISIONS[decision].done, done)} />
-              : <button type="button" className={FORM_BTN_PRIMARY} disabled={busy} onClick={() => run(() => postClaimsService.decide(projectId, claim, decision, ''), DECISIONS[decision].done, done)}>{busy ? 'Saving...' : DECISIONS[decision].label}</button>) : null}
+              ? <DecisionForm
+                  key={decision}
+                  seen={`${claim.status} ${claim.version}`}
+                  {...DECISIONS[decision]}
+                  noteMax={2000}
+                  busy={busy}
+                  onDone={done}
+                  onSubmit={note =>
+                    run(async () => {
+                      await postClaimsService.decide(projectId, claim, decision, note)
+                      if (decision === 'unlock') {
+                        await Promise.all([
+                          queryClient.invalidateQueries({ queryKey: ['project-planning', projectId] }),
+                          queryClient.invalidateQueries({ queryKey: ['reports-summary', projectId] }),
+                          queryClient.invalidateQueries({ queryKey: ['projects'] }),
+                        ])
+                      }
+                    }, DECISIONS[decision].done, done)
+                  }
+                />
+              : <button
+                  type="button"
+                  className={FORM_BTN_PRIMARY}
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await postClaimsService.decide(projectId, claim, decision, '')
+                      if (decision === 'lock') {
+                        await Promise.all([
+                          queryClient.invalidateQueries({ queryKey: ['project-planning', projectId] }),
+                          queryClient.invalidateQueries({ queryKey: ['reports-summary', projectId] }),
+                          queryClient.invalidateQueries({ queryKey: ['projects'] }),
+                        ])
+                      }
+                    }, DECISIONS[decision].done, done)
+                  }
+                >
+                  {busy ? 'Saving...' : DECISIONS[decision].label}
+                </button>) : null}
           </div>
         ) : null}
       </div>

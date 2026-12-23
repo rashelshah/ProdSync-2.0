@@ -8,8 +8,11 @@ import {
   deliverableRights, DELIVERABLE_KINDS, DELIVERABLE_OPEN, isExpired, known, MILESTONES, readMilestones,
   type DeliverableStatus, type Milestone, type SignOffRow,
 } from '../../utils/postDelivery'
+import { getPostFormatMeta } from '../../utils/postFormats'
+import { isProducer } from '../../utils/postFinance'
 import { canPost, hidesPeople, visibleAuthor, type PostAccess } from '../../utils/postRoles'
-import { actorOf, audit, dateSchema, fetchAll, loadUnits, loadVendors, requirePost, throwConflict, unitLabel } from './post.shared'
+import { postChanged } from './post.cache'
+import { actorOf, audit, dateSchema, fetchAll, isPostSchemaError, loadProjectFormat, loadUnits, loadVendors, requirePost, throwConflict, unitLabel } from './post.shared'
 
 // Delivery checklist, QC and executive sign-off: /api/projects/:projectId/post/deliverables
 export const deliveryRouter = Router({ mergeParams: true })
@@ -17,6 +20,7 @@ deliveryRouter.use(requirePost('deliverables', 'read'))
 
 const MAX_NEW = 500
 const SEVERITIES = ['critical', 'major', 'minor'] as const
+const ISSUE_CATEGORIES = ['Video', 'Audio', 'Subtitles', 'Sync', 'S&P', 'Other'] as const
 type Severity = (typeof SEVERITIES)[number]
 
 const id = z.string().uuid()
@@ -37,8 +41,10 @@ const issueSchema = z.object({
   version: versionNumber,
   timecode: z.string().trim().regex(/^\d{2}:[0-5]\d:[0-5]\d([:;]\d{2})?$/, 'Write the timecode as HH:MM:SS, or HH:MM:SS:FF with frames.'),
   severity: z.enum(SEVERITIES),
+  category: z.enum(ISSUE_CATEGORIES).nullish(),
   note: text(2000).min(1, 'Describe the issue.'),
 })
+const seedPresetSchema = z.object({ unitId: id })
 const closeSchema = z.object({ note: text(2000).default('') })
 const signOffSchema = z.object({
   unitId: id,
@@ -61,6 +67,7 @@ interface DeliverableRow {
   version: number
   uploaded_by: string | null
   submitted_by: string | null
+  source_pipeline_item_id?: string | null
 }
 interface IssueRow {
   id: string
@@ -68,6 +75,7 @@ interface IssueRow {
   version: number
   timecode: string
   severity: Severity
+  category?: string | null
   note: string
   logged_by_name: string
   created_at: string
@@ -88,22 +96,33 @@ interface EventRow {
   created_at: string
 }
 
-const COLUMNS = 'id, unit_id, kind, name, spec, due_date, vendor_id, status, version, uploaded_by, submitted_by'
-const ISSUE_COLUMNS = 'id, deliverable_id, version, timecode, severity, note, logged_by_name, created_at, closed_at, closed_by_name, closed_version, close_note'
+const COLUMNS = 'id, unit_id, kind, name, spec, due_date, vendor_id, status, version, uploaded_by, submitted_by, source_pipeline_item_id'
+const COLUMNS_FALLBACK = 'id, unit_id, kind, name, spec, due_date, vendor_id, status, version, uploaded_by, submitted_by'
+const ISSUE_COLUMNS = 'id, deliverable_id, version, timecode, severity, category, note, logged_by_name, created_at, closed_at, closed_by_name, closed_version, close_note'
+const ISSUE_COLUMNS_FALLBACK = 'id, deliverable_id, version, timecode, severity, note, logged_by_name, created_at, closed_at, closed_by_name, closed_version, close_note'
 const EVENT_COLUMNS = 'id, kind, version, body, link, checksum, author_name, author_role, created_at'
 const FIELD_COLUMNS = { unitId: 'unit_id', kind: 'kind', name: 'name', spec: 'spec', dueDate: 'due_date', vendorId: 'vendor_id' } as const
 
-const loadDeliverables = (projectId: string, vendorId: string | null = null) => fetchAll<DeliverableRow>((from, to) => {
-  const query = adminClient.from('post_deliverables').select(COLUMNS).eq('project_id', projectId).is('deleted_at', null)
-  return (vendorId ? query.eq('vendor_id', vendorId) : query).order('created_at').order('id').range(from, to)
+const loadDeliverables = (projectId: string, vendorId: string | null = null) => fetchAll<DeliverableRow>(async (from, to) => {
+  const build = (cols: string) => {
+    const query = adminClient.from('post_deliverables').select(cols).eq('project_id', projectId).is('deleted_at', null)
+    return (vendorId ? query.eq('vendor_id', vendorId) : query).order('created_at').order('id').range(from, to)
+  }
+  const res = await build(COLUMNS)
+  return res.error && isPostSchemaError(res.error) ? build(COLUMNS_FALLBACK) : res
 })
 
 /** An item this person may see. For a vendor, someone else's does not exist. */
 async function loadDeliverable(projectId: string, post: PostAccess, itemId: unknown) {
-  const { data, error } = await adminClient.from('post_deliverables').select(COLUMNS)
-    .eq('project_id', projectId).eq('id', id.parse(itemId)).is('deleted_at', null).maybeSingle()
-  if (error) throw error
-  const item = data as DeliverableRow | null
+  const parsedId = id.parse(itemId)
+  let res = await adminClient.from('post_deliverables').select(COLUMNS)
+    .eq('project_id', projectId).eq('id', parsedId).is('deleted_at', null).maybeSingle()
+  if (res.error && isPostSchemaError(res.error)) {
+    res = await adminClient.from('post_deliverables').select(COLUMNS_FALLBACK)
+      .eq('project_id', projectId).eq('id', parsedId).is('deleted_at', null).maybeSingle()
+  }
+  if (res.error) throw res.error
+  const item = res.data as DeliverableRow | null
   if (!item || (post.tier === 'vendor' && item.vendor_id !== post.vendorId)) throw new HttpError(404, 'That deliverable was not found.')
   return item
 }
@@ -146,6 +165,7 @@ function present(post: PostAccess, userId: string, items: DeliverableRow[], { un
     dueDate: item.due_date,
     status: item.status,
     version: item.version,
+    sourcePipelineItemId: item.source_pipeline_item_id ?? null,
     openIssues: issues.get(item.id) ?? { critical: 0, major: 0, minor: 0 },
     ...(!hidden && { vendorId: item.vendor_id, vendorName: item.vendor_id ? vendorNames.get(item.vendor_id) ?? 'Former vendor' : null }),
     ...deliverableRights(post, userId, item),
@@ -178,40 +198,48 @@ deliveryRouter.get('/', asyncHandler(async (req, res) => {
 
 type TaskItem = { id: string; unit_id: string | null; kind: string; code: string; status: string; version: number }
 type ClearanceItem = { id: string; unit_id: string | null; status: string; version: number; expires_on: string | null }
+type CueItem = { id: string; unit_id: string; clearance_id: string | null }
 
 /** Every episode and reel with what its three milestones depend on, and the open work that belongs to none of them. */
 async function loadProgress(projectId: string) {
-  const [units, tasks, deliverables, clearances, signOffs] = await Promise.all([
+  const [format, units, tasks, deliverables, clearances, cues, signOffs] = await Promise.all([
+    loadProjectFormat(projectId),
     adminClient.from('post_units').select('id, kind, number, title, picture_lock_date, finishing_date, delivery_date').eq('project_id', projectId).is('deleted_at', null).order('kind').order('number'),
     fetchAll<TaskItem>((from, to) => adminClient.from('post_tasks').select('id, unit_id, kind, code, status, version')
       .eq('project_id', projectId).neq('status', 'omitted').order('id').range(from, to)),
     loadDeliverables(projectId),
     fetchAll<ClearanceItem>((from, to) => adminClient.from('post_clearances').select('id, unit_id, status, version, expires_on')
       .eq('project_id', projectId).is('deleted_at', null).order('id').range(from, to)),
+    fetchAll<CueItem>(async (from, to) => {
+      const res = await adminClient.from('post_cues').select('id, unit_id, clearance_id').eq('project_id', projectId).order('id').range(from, to)
+      return res.error && isPostSchemaError(res.error) ? { data: [], error: null } : res
+    }),
     fetchAll<SignOffRow & { unit_id: string }>((from, to) => adminClient.from('post_sign_offs')
       .select('unit_id, milestone, decision, network, state, note, author_name, author_role, created_at')
       .eq('project_id', projectId).order('seq', { ascending: false }).range(from, to)),
   ])
   if (units.error) throw units.error
   const rows = (units.data ?? []) as Array<{ id: string; kind: string; number: number; title: string; picture_lock_date: string | null; finishing_date: string | null; delivery_date: string | null }>
+  const milestoneTitles = getPostFormatMeta(format).milestones
 
   const progress = rows.map(unit => {
-    const of = <T extends { unit_id: string | null }>(rows: T[]) => rows.filter(row => row.unit_id === unit.id)
+    const of = <T extends { unit_id: string | null }>(items: T[]) => items.filter(row => row.unit_id === unit.id)
     const own = {
       tasks: of(tasks),
       deliverables: of(deliverables),
       // One for the whole project holds back every episode.
       clearances: clearances.filter(row => !row.unit_id || row.unit_id === unit.id),
+      cues: of(cues),
     }
     const targets = { picture_lock: unit.picture_lock_date, finishing: unit.finishing_date, final_delivery: unit.delivery_date }
     return {
       ...own,
       id: unit.id,
       label: unitLabel(unit),
-      milestones: readMilestones({ ...own, signOffs: of(signOffs) }).map(item => ({ ...item, targetDate: targets[item.milestone] })),
+      milestones: readMilestones({ ...own, signOffs: of(signOffs), milestoneTitles }).map(item => ({ ...item, targetDate: targets[item.milestone] })),
     }
   })
-  return { units: progress, unplaced: tasks.filter(task => !task.unit_id && task.status !== 'approved').length }
+  return { format, units: progress, unplaced: tasks.filter(task => !task.unit_id && task.status !== 'approved').length }
 }
 
 /** The latest cut of each edit that is up for viewing. */
@@ -231,10 +259,11 @@ async function loadScreeners(projectId: string, tasks: TaskItem[]) {
 deliveryRouter.get('/progress', asyncHandler(async (req, res) => {
   const { post, projectId } = actorOf(req)
   if (post.tier === 'vendor') throw new HttpError(403, 'Your Post Production role does not allow this.')
-  const { units, unplaced } = await loadProgress(projectId)
+  const { format, units, unplaced } = await loadProgress(projectId)
   const screeners = await loadScreeners(projectId, units.flatMap(unit => unit.tasks))
   const done = (rows: Array<{ status: string }>, status: string) => ({ done: rows.filter(row => row.status === status).length, total: rows.length })
   res.json({
+    productionFormat: format,
     signsAs: canPost(post, 'deliverables', 'sign_off') ? (hidesPeople(post) ? 'network' : 'production') : null,
     unplaced,
     units: units.map(unit => ({
@@ -324,6 +353,65 @@ deliveryRouter.post('/', requirePost('deliverables', 'manage'), requireIdempoten
   res.status(201).json({ ids })
 }))
 
+deliveryRouter.post('/seed-preset', requirePost('deliverables', 'manage'), requireIdempotency('post:deliverables:seed'), asyncHandler(async (req, res) => {
+  const actor = actorOf(req)
+  const allowed = actor.post.isOwner || actor.post.tier === 'admin' || isProducer(actor.post)
+  if (!allowed) throw new HttpError(403, 'Only the Project Owner, Executive Producer, or a Post Admin can seed format deliverables.')
+  const { unitId } = seedPresetSchema.parse(req.body)
+  const [format, units, existing] = await Promise.all([
+    loadProjectFormat(actor.projectId),
+    loadUnits(actor.projectId),
+    loadDeliverables(actor.projectId),
+  ])
+  const unit = units.find(item => item.id === unitId)
+  if (!unit) throw new HttpError(404, 'That episode or reel no longer exists.')
+
+  const meta = getPostFormatMeta(format)
+  const existingNames = new Set(existing.filter(item => item.unit_id === unitId).map(item => item.name.trim().toLowerCase()))
+  const toInsert = meta.presets.filter(preset => !existingNames.has(preset.name.toLowerCase()))
+  if (toInsert.length === 0) {
+    return res.json({ addedCount: 0, skippedCount: meta.presets.length, productionFormat: format, ids: [] })
+  }
+
+  const { data, error } = await adminClient
+    .from('post_deliverables')
+    .insert(
+      toInsert.map(item => ({
+        project_id: actor.projectId,
+        unit_id: unitId,
+        kind: item.kind,
+        name: item.name,
+        spec: item.spec,
+        due_date: null,
+        vendor_id: null,
+        status: 'waiting',
+        version: 0,
+        uploaded_by: null,
+        submitted_by: null,
+        created_by: actor.userId,
+      })),
+    )
+    .select('id')
+  if (error) throwNameTaken(error)
+
+  const ids = ((data ?? []) as Array<{ id: string }>).map(r => r.id)
+  await audit(actor, {
+    area: 'deliverables',
+    action: 'seeded preset deliverables for',
+    entity: 'deliverable',
+    entityId: ids.length === 1 ? ids[0] : null,
+    label: unit.label,
+    details: { format: meta.label, added: toInsert.map(i => i.name).join(', ') },
+  })
+  await postChanged(actor.projectId)
+  res.status(201).json({
+    addedCount: ids.length,
+    skippedCount: meta.presets.length - toInsert.length,
+    productionFormat: format,
+    ids,
+  })
+}))
+
 deliveryRouter.get('/:itemId', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
   const itemId = id.parse(req.params.itemId)
@@ -336,8 +424,14 @@ deliveryRouter.get('/:itemId', asyncHandler(async (req, res) => {
       // Only what happened while this vendor had it.
       return (post.vendorId ? query.eq('vendor_id', post.vendorId) : query).order('seq', { ascending: false }).range(from, to)
     }),
-    fetchAll<IssueRow>((from, to) => adminClient.from('post_qc_issues').select(ISSUE_COLUMNS)
-      .eq('project_id', projectId).eq('deliverable_id', itemId).order('seq', { ascending: false }).range(from, to)),
+    fetchAll<IssueRow>(async (from, to) => {
+      const res = await adminClient.from('post_qc_issues').select(ISSUE_COLUMNS)
+        .eq('project_id', projectId).eq('deliverable_id', itemId).order('seq', { ascending: false }).range(from, to)
+      return res.error && isPostSchemaError(res.error)
+        ? adminClient.from('post_qc_issues').select(ISSUE_COLUMNS_FALLBACK)
+          .eq('project_id', projectId).eq('deliverable_id', itemId).order('seq', { ascending: false }).range(from, to)
+        : res
+    }),
   ])
   // What is still open has to be fixed by whoever has the item now; what was settled before a vendor got it is not theirs.
   const own = new Set(events.map(event => event.version))
@@ -348,7 +442,7 @@ deliveryRouter.get('/:itemId', asyncHandler(async (req, res) => {
       author: visibleAuthor(post, { name: event.author_name, role: event.author_role }),
     })),
     issues: issues.filter(issue => post.tier !== 'vendor' || !issue.closed_at || own.has(issue.version)).map(issue => ({
-      id: issue.id, version: issue.version, timecode: issue.timecode, severity: issue.severity, note: issue.note, loggedBy: issue.logged_by_name, createdAt: issue.created_at,
+      id: issue.id, version: issue.version, timecode: issue.timecode, severity: issue.severity, category: issue.category ?? null, note: issue.note, loggedBy: issue.logged_by_name, createdAt: issue.created_at,
       closed: issue.closed_at ? { by: issue.closed_by_name, at: issue.closed_at, version: issue.closed_version, note: issue.close_note } : null,
     })),
   })
@@ -492,10 +586,18 @@ deliveryRouter.post('/:itemId/issues', requireIdempotency('post:qc-issues:create
   const payload = issueSchema.parse(req.body)
   const item = await loadForQc(actor, req.params.itemId)
   if (payload.version !== item.version) throw new HttpError(409, 'A newer version came in. Look at that one instead.')
-  const { data, error } = await adminClient.from('post_qc_issues').insert({
+  const baseIssue = {
     project_id: actor.projectId, deliverable_id: item.id, version: item.version, timecode: payload.timecode, severity: payload.severity, note: payload.note,
     logged_by: actor.userId, logged_by_name: actor.name,
+  }
+  let insertIssue = await adminClient.from('post_qc_issues').insert({
+    ...baseIssue,
+    ...(payload.category ? { category: payload.category } : {}),
   }).select('id').single()
+  if (insertIssue.error && isPostSchemaError(insertIssue.error)) {
+    insertIssue = await adminClient.from('post_qc_issues').insert(baseIssue).select('id').single()
+  }
+  const { data, error } = insertIssue
   if (error) throwConflict(error)
   await audit(actor, {
     area: 'deliverables', department: DELIVERABLE_KINDS[item.kind]?.department, action: `logged a ${payload.severity} issue on`, entity: 'QC issue', entityId: data!.id, label: await labelOf(actor.projectId, item),

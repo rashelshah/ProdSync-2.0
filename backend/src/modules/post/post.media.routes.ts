@@ -2,10 +2,11 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
 import { requireIdempotency } from '../../middleware/idempotency.middleware'
+import { invalidateProjectScenesCache } from '../screenplay/screenplay.service'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
 import { canPost, hidesPeople, managesMedia, type PostAccess } from '../../utils/postRoles'
-import { actorOf, audit, dateSchema, fetchAll, loadMembers, loadVendors, requirePost, userNames } from './post.shared'
+import { actorOf, audit, dateSchema, fetchAll, isPostSchemaError, loadMembers, loadVendors, requirePost, userNames } from './post.shared'
 
 // Camera reports, shuttle drives and SAN storage: /api/projects/:projectId/post/media
 export const mediaRouter = Router({ mergeParams: true })
@@ -55,6 +56,8 @@ const rollFields = {
   sizeGb: size.nullable(),
   notes: text(2000),
   driveId: id.nullable(),
+  sceneId: id.nullable(),
+  sceneIds: z.array(id).max(50),
 }
 const createRollSchema = z.object({
   ...rollFields,
@@ -64,9 +67,14 @@ const createRollSchema = z.object({
   sizeGb: rollFields.sizeGb.default(null),
   notes: rollFields.notes.default(''),
   driveId: rollFields.driveId.default(null),
+  sceneId: rollFields.sceneId.optional().default(null),
+  sceneIds: rollFields.sceneIds.optional().default([]),
   check: z.object(checksumFields).optional(),
 })
-const updateRollSchema = z.object({ ...rollFields, proxyStatus: z.enum(['not_started', 'in_progress', 'done', 'failed']) }).partial()
+const updateRollSchema = z.object({
+  ...rollFields,
+  proxyStatus: z.enum(['not_started', 'in_progress', 'done', 'failed']),
+}).partial()
 const checkSchema = z.object({
   target: z.enum(['set', 'san', 'lto']),
   ...checksumFields,
@@ -103,6 +111,8 @@ interface RollRow {
   shoot_date: string
   camera: string
   scenes: string
+  scene_id?: string | null
+  scene_ids?: string[] | null
   clip_count: number | null
   size_gb: number | string | null
   notes: string
@@ -123,7 +133,8 @@ interface CheckRow {
 
 const DRIVE_COLUMNS = 'id, label, serial, capacity_tb'
 const MOVE_COLUMNS = 'drive_id, number, kind, from_name, to_user_id, to_vendor_id, to_name, confirmed, location, condition, note, logged_by_name, created_at'
-const ROLL_COLUMNS = 'id, roll, shoot_date, camera, scenes, clip_count, size_gb, notes, drive_id, proxy_status, created_by_name'
+const ROLL_COLUMNS = 'id, roll, shoot_date, camera, scenes, scene_id, scene_ids, clip_count, size_gb, notes, drive_id, proxy_status, created_by_name'
+const ROLL_COLUMNS_FALLBACK = 'id, roll, shoot_date, camera, scenes, clip_count, size_gb, notes, drive_id, proxy_status, created_by_name'
 const CHECK_COLUMNS = 'roll_id, target, copy_label, algorithm, checksum, matched, logged_by_name, created_at'
 const STORAGE_COLUMNS = 'id, name, capacity_tb, used_tb, read_at, read_by_name'
 
@@ -152,8 +163,15 @@ const loadCustody = (projectId: string) => fetchAll<MoveRow>((from, to) => admin
 // ponytail: loads all of a project's rolls; fine for the few thousand a series has. Filter in the database if one outgrows that.
 async function loadRolls(projectId: string) {
   const [rows, checks] = await Promise.all([
-    fetchAll<RollRow>((from, to) => adminClient.from('post_rolls').select(ROLL_COLUMNS).eq('project_id', projectId).is('deleted_at', null)
-      .order('shoot_date', { ascending: false }).order('roll').order('id').range(from, to)),
+    fetchAll<RollRow>(async (from, to) => {
+      const res = await adminClient.from('post_rolls').select(ROLL_COLUMNS).eq('project_id', projectId).is('deleted_at', null)
+        .order('shoot_date', { ascending: false }).order('roll').order('id').range(from, to)
+      if (res.error && isPostSchemaError(res.error)) {
+        return adminClient.from('post_rolls').select(ROLL_COLUMNS_FALLBACK).eq('project_id', projectId).is('deleted_at', null)
+          .order('shoot_date', { ascending: false }).order('roll').order('id').range(from, to)
+      }
+      return res
+    }),
     fetchAll<CheckRow>((from, to) => adminClient.from('post_roll_checks_latest').select(CHECK_COLUMNS).eq('project_id', projectId)
       .order('roll_id').order('target').range(from, to)),
   ])
@@ -167,12 +185,15 @@ async function loadRolls(projectId: string) {
         ? { state: check.algorithm === set?.algorithm && check.checksum === set.checksum ? 'verified' as const : 'mismatch' as const, where: check.copy_label, at: check.created_at }
         : { state: 'none' as const, where: null, at: null }
     }
+    const sceneIds = [...new Set([...(Array.isArray(row.scene_ids) ? row.scene_ids : []), ...(row.scene_id ? [row.scene_id] : [])])]
     return {
       id: row.id,
       roll: row.roll,
       shootDate: row.shoot_date,
       camera: row.camera,
       scenes: row.scenes,
+      sceneId: row.scene_id ?? sceneIds[0] ?? null,
+      sceneIds,
       clipCount: row.clip_count,
       sizeGb: number(row.size_gb),
       notes: row.notes,
@@ -190,11 +211,15 @@ type Roll = Awaited<ReturnType<typeof loadRolls>>[number]
 const needsAttention = (roll: Roll) => roll.san.state === 'mismatch' || roll.lto.state === 'mismatch' || roll.proxyStatus === 'failed'
 
 async function loadRoll(projectId: string, rollId: string) {
-  const { data, error } = await adminClient.from('post_rolls').select(ROLL_COLUMNS)
+  let res = await adminClient.from('post_rolls').select(ROLL_COLUMNS)
     .eq('project_id', projectId).eq('id', id.parse(rollId)).is('deleted_at', null).maybeSingle()
-  if (error) throw error
-  if (!data) throw new HttpError(404, 'That camera report line no longer exists.')
-  return data as RollRow
+  if (res.error && isPostSchemaError(res.error)) {
+    res = await adminClient.from('post_rolls').select(ROLL_COLUMNS_FALLBACK)
+      .eq('project_id', projectId).eq('id', id.parse(rollId)).is('deleted_at', null).maybeSingle()
+  }
+  if (res.error) throw res.error
+  if (!res.data) throw new HttpError(404, 'That camera report line no longer exists.')
+  return res.data as RollRow
 }
 
 async function loadDrive(projectId: string, driveId: string) {
@@ -423,6 +448,80 @@ async function resolveRecipient(projectId: string, to: NonNullable<z.infer<typeo
 
 // ─── Camera reports ──────────────────────────────────────────────────────────
 
+const normalizeSceneToken = (value: string) => value.trim().toUpperCase().replace(/^SC\s*/i, '')
+
+async function resolveRollScenes(projectId: string, sceneId: string | null | undefined, sceneIds: string[] | undefined) {
+  const unique = [...new Set([...(sceneIds ?? []), ...(sceneId ? [sceneId] : [])])]
+  if (unique.length === 0) return { sceneId: null as string | null, sceneIds: [] as string[], labels: [] as string[] }
+  const { data, error } = await adminClient
+    .from('script_scenes')
+    .select('id, scene_number')
+    .eq('project_id', projectId)
+    .in('id', unique)
+  if (error) throw error
+  const found = (data ?? []) as Array<{ id: string; scene_number: string }>
+  if (found.length !== unique.length) throw new HttpError(400, 'One of the linked script scenes no longer exists.')
+  return {
+    sceneId: unique[0] ?? null,
+    sceneIds: unique,
+    labels: found.map(item => item.scene_number),
+  }
+}
+
+mediaRouter.get('/awaiting-ingest', asyncHandler(async (req, res) => {
+  const { post, projectId } = actorOf(req)
+  if (post.vendorId) return res.json({ scenes: [] })
+
+  const [scenesRes, rolls] = await Promise.all([
+    adminClient
+      .from('script_scenes')
+      .select('id, scene_number, slugline, int_ext, location_name, time_of_day, page_eighths, wrapped_at')
+      .eq('project_id', projectId)
+      .eq('status', 'wrapped')
+      .order('wrapped_at', { ascending: false }),
+    loadRolls(projectId),
+  ])
+  if (scenesRes.error) {
+    if (isPostSchemaError(scenesRes.error)) return res.json({ scenes: [] })
+    throw scenesRes.error
+  }
+
+  const coveredIds = new Set<string>()
+  const coveredNumbers = new Set<string>()
+  for (const roll of rolls) {
+    if (roll.sceneId) coveredIds.add(roll.sceneId)
+    for (const sid of roll.sceneIds) coveredIds.add(sid)
+    for (const token of roll.scenes.split(/[,\s]+/)) {
+      const normalized = normalizeSceneToken(token)
+      if (normalized) coveredNumbers.add(normalized)
+    }
+  }
+
+  const awaiting = ((scenesRes.data ?? []) as Array<{
+    id: string
+    scene_number: string
+    slugline: string
+    int_ext: string
+    location_name: string | null
+    time_of_day: string | null
+    page_eighths: number | null
+    wrapped_at: string | null
+  }>)
+    .filter(scene => !coveredIds.has(scene.id) && !coveredNumbers.has(normalizeSceneToken(scene.scene_number)))
+    .map(scene => ({
+      id: scene.id,
+      sceneNumber: scene.scene_number,
+      slugline: scene.slugline,
+      intExt: scene.int_ext,
+      locationName: scene.location_name,
+      timeOfDay: scene.time_of_day,
+      pageEighths: Math.max(1, Number(scene.page_eighths ?? 1)),
+      wrappedAt: scene.wrapped_at,
+    }))
+
+  res.json({ scenes: awaiting })
+}))
+
 mediaRouter.get('/rolls', asyncHandler(async (req, res) => {
   const { post, projectId } = actorOf(req)
   if (post.vendorId) throw new HttpError(403, 'Camera reports are only for the production.')
@@ -440,19 +539,31 @@ mediaRouter.get('/rolls', asyncHandler(async (req, res) => {
 
 mediaRouter.post('/rolls', requirePost('media', 'write'), requireIdempotency('post:rolls:create'), asyncHandler(async (req, res) => {
   const actor = actorOf(req)
-  const { check, ...payload } = createRollSchema.parse(req.body)
+  const { check, sceneId, sceneIds, ...payload } = createRollSchema.parse(req.body)
   if (check) assertChecksum(check.algorithm, check.checksum)
   await assertDriveInUse(actor.projectId, payload.driveId)
+  const linked = await resolveRollScenes(actor.projectId, sceneId, sceneIds)
+  const scenesText = payload.scenes || linked.labels.join(', ')
 
-  const { data, error } = await adminClient.from('post_rolls').insert({
-    project_id: actor.projectId, roll: payload.roll, shoot_date: payload.shootDate, camera: payload.camera, scenes: payload.scenes,
+  const baseInsert = {
+    project_id: actor.projectId, roll: payload.roll, shoot_date: payload.shootDate, camera: payload.camera, scenes: scenesText,
     clip_count: payload.clipCount, size_gb: payload.sizeGb, notes: payload.notes, drive_id: payload.driveId,
     proxy_status: 'not_started', created_by: actor.userId, created_by_name: actor.name,
-  }).select('id').single()
-  if (error) throwDuplicate(error, 'That card or roll is already logged on this project.')
+  }
+  let insertRes = await adminClient
+    .from('post_rolls')
+    .insert({ ...baseInsert, scene_id: linked.sceneId, scene_ids: linked.sceneIds })
+    .select('id')
+    .single()
+  if (insertRes.error && isPostSchemaError(insertRes.error)) {
+    insertRes = await adminClient.from('post_rolls').insert(baseInsert).select('id').single()
+  }
+  const { data, error } = insertRes
+  if (error || !data) throwDuplicate(error ?? {}, 'That card or roll is already logged on this project.')
 
   if (check) await logCheck(actor, data.id, { target: 'set', copy_label: '', matched: null, ...check })
   await audit(actor, { ...DATA, action: 'logged roll', entity: 'roll', entityId: data.id, label: payload.roll, details: { shootDate: payload.shootDate, ...(check && { checksum: `${check.algorithm.toUpperCase()} ${check.checksum}` }) } })
+  if (linked.sceneIds.length > 0) await invalidateProjectScenesCache(actor.projectId)
   res.status(201).json({ id: data.id })
 }))
 
@@ -466,11 +577,31 @@ mediaRouter.patch('/rolls/:rollId', requirePost('media', 'write'), asyncHandler(
   const payload = updateRollSchema.parse(req.body)
   const current = (key: keyof typeof ROLL_FIELD_COLUMNS) => (key === 'sizeGb' ? number(before.size_gb) : before[ROLL_FIELD_COLUMNS[key]])
   const changed = (Object.keys(ROLL_FIELD_COLUMNS) as Array<keyof typeof ROLL_FIELD_COLUMNS>).filter(key => payload[key] !== undefined && payload[key] !== current(key))
-  if (changed.length === 0) return res.json({ ok: true })
+  const scenesChanged = payload.sceneId !== undefined || payload.sceneIds !== undefined
+  if (changed.length === 0 && !scenesChanged) return res.json({ ok: true })
   if (changed.includes('driveId')) await assertDriveInUse(actor.projectId, payload.driveId)
 
-  const { data, error } = await adminClient.from('post_rolls').update(Object.fromEntries(changed.map(key => [ROLL_FIELD_COLUMNS[key], payload[key]])))
+  const linked = scenesChanged
+    ? await resolveRollScenes(actor.projectId, payload.sceneId !== undefined ? payload.sceneId : before.scene_id, payload.sceneIds !== undefined ? payload.sceneIds : before.scene_ids ?? [])
+    : null
+  const updateBody: Record<string, unknown> = Object.fromEntries(changed.map(key => [ROLL_FIELD_COLUMNS[key], payload[key]]))
+  if (linked) {
+    updateBody.scene_id = linked.sceneId
+    updateBody.scene_ids = linked.sceneIds
+    if (payload.scenes === undefined && !before.scenes && linked.labels.length > 0) {
+      updateBody.scenes = linked.labels.join(', ')
+    }
+  }
+
+  let updateRes = await adminClient.from('post_rolls').update(updateBody)
     .eq('project_id', actor.projectId).eq('id', before.id).is('deleted_at', null).select('id')
+  if (updateRes.error && isPostSchemaError(updateRes.error) && linked) {
+    delete updateBody.scene_id
+    delete updateBody.scene_ids
+    updateRes = await adminClient.from('post_rolls').update(updateBody)
+      .eq('project_id', actor.projectId).eq('id', before.id).is('deleted_at', null).select('id')
+  }
+  const { data, error } = updateRes
   if (error) throwDuplicate(error, 'That card or roll is already logged on this project.')
   if (!data?.length) throw new HttpError(404, 'That camera report line no longer exists.')
 
@@ -479,6 +610,7 @@ mediaRouter.patch('/rolls/:rollId', requirePost('media', 'write'), asyncHandler(
     ? ['drive', { from: await driveLabel(before.drive_id), to: await driveLabel(payload.driveId) }]
     : [key, { from: current(key), to: payload[key] }]))))
   await audit(actor, { ...DATA, action: 'updated roll', entity: 'roll', entityId: before.id, label: payload.roll ?? before.roll, details })
+  if (scenesChanged) await invalidateProjectScenesCache(actor.projectId)
   res.json({ ok: true })
 }))
 

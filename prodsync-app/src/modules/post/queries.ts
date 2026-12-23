@@ -20,6 +20,7 @@ export const postQueries = {
     ...KEPT, queryKey: ['post', projectId, 'pipeline', filters, page], queryFn: () => postPipelineService.list(projectId, filters, (page - 1) * PAGE),
   }),
   media: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'media'], queryFn: () => postMediaService.overview(projectId) }),
+  awaitingIngest: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'awaiting-ingest'], queryFn: () => postMediaService.awaitingIngest(projectId) }),
   rolls: (projectId: string, state = '', search = '', page = 1) => queryOptions({
     ...KEPT, queryKey: ['post', projectId, 'rolls', state, search, page], queryFn: () => postMediaService.rolls(projectId, { state, search }, (page - 1) * PAGE),
   }),
@@ -43,8 +44,13 @@ const LOAD: Record<PostTabId, (client: QueryClient, projectId: string) => Promis
   units: (client, id) => client.prefetchQuery(postQueries.units(id)),
   pipeline: (client, id) => client.prefetchQuery(postQueries.pipeline(id)),
   media: async (client, id) => {
-    // A vendor has drives, but no camera reports to ask for.
-    if ((await client.fetchQuery(postQueries.media(id)).catch(() => null))?.summary) await client.prefetchQuery(postQueries.rolls(id))
+    // A vendor has drives, but no camera reports or script ingest queue to ask for.
+    if ((await client.fetchQuery(postQueries.media(id)).catch(() => null))?.summary) {
+      await Promise.all([
+        client.prefetchQuery(postQueries.rolls(id)),
+        client.prefetchQuery(postQueries.awaitingIngest(id)),
+      ])
+    }
   },
   delivery: (client, id) => client.prefetchQuery(postQueries.deliverables(id)),
   legal: async (client, id) => {

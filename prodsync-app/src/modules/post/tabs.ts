@@ -24,10 +24,10 @@ export function postTabsFor(me: PostAreas): PostTabId[] {
 export const TAB_LABELS: Record<PostTabId, string> = {
   overview: 'Overview',
   units: 'Episodes & Reels',
-  pipeline: 'Pipeline',
-  media: 'Media & Drives',
+  pipeline: 'Edit & Finishing',
+  media: 'Footage & Drives',
   delivery: 'Delivery & QC',
-  legal: 'Legal & Music',
+  legal: 'Rights & Music',
   finance: 'POs & Invoices',
   claims: 'Claims & Shifts',
   team: 'Team',
@@ -38,15 +38,15 @@ export const TAB_LABELS: Record<PostTabId, string> = {
 
 export type PostModuleId = 'post-overview' | 'post-pipeline' | 'post-media' | 'post-delivery' | 'post-legal' | 'post-finance' | 'post-team'
 
-/** Post Production's places in the sidebar, and the tabs on each page. */
+/** Post Production's places in the sidebar (in chronological studio workflow order), and the tabs on each page. */
 export const POST_MODULES: { routeId: PostModuleId; path: string; label: string; icon: string; exact: true; tabs: PostTabId[] }[] = [
   { routeId: 'post-overview', path: '/post', label: 'Post Overview', icon: 'speed', exact: true, tabs: ['overview', 'units'] },
-  { routeId: 'post-pipeline', path: '/post/pipeline', label: 'Pipeline', icon: 'movie_edit', exact: true, tabs: ['pipeline'] },
-  { routeId: 'post-media', path: '/post/media', label: 'Media & Drives', icon: 'hard_drive', exact: true, tabs: ['media'] },
+  { routeId: 'post-media', path: '/post/media', label: 'Footage & Drives', icon: 'hard_drive', exact: true, tabs: ['media'] },
+  { routeId: 'post-pipeline', path: '/post/pipeline', label: 'Edit & Finishing', icon: 'movie_edit', exact: true, tabs: ['pipeline'] },
   { routeId: 'post-delivery', path: '/post/delivery', label: 'Delivery & QC', icon: 'inventory', exact: true, tabs: ['delivery'] },
-  { routeId: 'post-legal', path: '/post/legal', label: 'Legal & Music', icon: 'balance', exact: true, tabs: ['legal'] },
+  { routeId: 'post-legal', path: '/post/legal', label: 'Rights & Music', icon: 'balance', exact: true, tabs: ['legal'] },
   { routeId: 'post-finance', path: '/post/finance', label: 'Post Finance', icon: 'receipt_long', exact: true, tabs: ['finance', 'claims'] },
-  { routeId: 'post-team', path: '/post/team', label: 'Post Team', icon: 'groups', exact: true, tabs: ['team', 'vendors', 'audit', 'flags'] },
+  { routeId: 'post-team', path: '/post/team', label: 'Crew & Vendors', icon: 'groups', exact: true, tabs: ['team', 'vendors', 'audit', 'flags'] },
 ]
 
 /** One module as this person has it, or null when it holds nothing for them. With a single tab it goes by that tab's name. */

@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { AppDrawer, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
+import { AppTooltip } from '@/components/shared/AppTooltip'
 import { DataTable } from '@/components/shared/DataTable'
+import { SceneSelect } from '@/components/shared/SceneSelect'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { TablePagination } from '@/components/shared/TablePagination'
@@ -104,9 +106,22 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
               },
               {
                 key: 'scene', label: 'Belongs to', className: 'w-[17%]', render: task => (
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-0.5">
                     {task.unitLabel || !task.sceneNumber ? <p className="truncate">{task.unitLabel ?? '-'}</p> : null}
-                    {task.sceneNumber ? <p className="truncate text-[12px] text-[color:var(--app-muted)]">Scene {task.sceneNumber}{task.sceneGone ? ', cut from script' : ''}</p> : null}
+                    {task.sceneNumber ? (
+                      <p className="truncate text-[12px] text-[color:var(--app-muted)]">
+                        Scene {task.sceneNumber}
+                        {task.sceneGone ? ', cut from script' : task.scene?.status === 'reshoot' ? ' · Reshoot' : ''}
+                      </p>
+                    ) : null}
+                    {task.ingestWarning ? (
+                      <AppTooltip content={task.ingestWarningReason ?? 'Camera roll is not verified on SAN or proxy is pending.'}>
+                        <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-800 dark:text-amber-300">
+                          <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                          <span>Ingest pending</span>
+                        </span>
+                      </AppTooltip>
+                    ) : null}
                   </div>
                 ),
               },
@@ -129,7 +144,7 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
 const useOptions = (projectId: string) => useQuery({ queryKey: ['post', projectId, 'pipeline-options'], queryFn: () => postPipelineService.options(projectId) })
 
 /** Fields shared by adding and editing. One list for who does the work, because it is either a person or a vendor. */
-function WorkFields({ form, options, setForm }: { form: TaskFields; options: PipelineOptions; setForm: (form: TaskFields) => void }) {
+function WorkFields({ projectId, form, options, setForm }: { projectId: string; form: TaskFields; options: PipelineOptions; setForm: (form: TaskFields) => void }) {
   const owner = form.vendorId ? `vendor:${form.vendorId}` : form.assigneeId ? `person:${form.assigneeId}` : ''
   const owners = [
     { value: '', label: 'Nobody yet' },
@@ -144,7 +159,21 @@ function WorkFields({ form, options, setForm }: { form: TaskFields; options: Pip
       <FormField label="Who does it?"><AppSelect ariaLabel="Who does it?" value={owner} options={owners} onChange={value => { const [type, id] = value.split(':'); setForm({ ...form, vendorId: type === 'vendor' ? id : null, assigneeId: type === 'person' ? id : null }) }} /></FormField>
       <FormField label="Due" hint="Optional"><input aria-label="Due" type="date" className={FORM_INPUT_CLASS} value={form.dueDate ?? ''} onChange={event => setForm({ ...form, dueDate: event.target.value || null })} /></FormField>
       <FormField label="Episode or reel" hint="Optional"><AppSelect ariaLabel="Episode or reel" value={form.unitId ?? ''} options={[{ value: '', label: 'None' }, ...options.units.map(unit => ({ value: unit.id, label: unit.label }))]} onChange={value => setForm({ ...form, unitId: value || null })} /></FormField>
-      <FormField label="Scene" hint="From the script"><AppSelect ariaLabel="Scene" value={form.sceneId ?? ''} options={[{ value: '', label: 'None' }, ...options.scenes.map(scene => ({ value: scene.id, label: `Scene ${scene.number}`, description: scene.slugline }))]} onChange={value => setForm({ ...form, sceneId: value || null })} /></FormField>
+      <FormField label="Scene" hint="From Direction & Screenplay">
+        <SceneSelect
+          projectId={projectId}
+          value={form.sceneId ?? null}
+          allowManualText={false}
+          onChange={selection =>
+            setForm({
+              ...form,
+              sceneId: selection.sceneId,
+              sceneIds: selection.sceneId ? [selection.sceneId] : [],
+            })
+          }
+          placeholder="Select scene..."
+        />
+      </FormField>
       <FormField label="Brief" hint="Vendors see this" className="sm:col-span-2"><textarea aria-label="Brief" maxLength={4000} className={FORM_TEXTAREA_CLASS} value={form.brief} onChange={event => setForm({ ...form, brief: event.target.value })} /></FormField>
     </>
   )
@@ -155,7 +184,7 @@ function AddWork({ projectId, kinds, stage, onClose }: { projectId: string; kind
   const { run, busy } = usePostAction(projectId)
   const [kind, setKind] = useState((kinds.find(item => item.stage === stage) ?? kinds[0]).key)
   const [codes, setCodes] = useState('')
-  const [form, setForm] = useState<TaskFields>({ title: '', brief: '', unitId: null, sceneId: null, dueDate: null, assigneeId: null, vendorId: null })
+  const [form, setForm] = useState<TaskFields>({ title: '', brief: '', unitId: null, sceneId: null, sceneIds: [], dueDate: null, assigneeId: null, vendorId: null })
   const list = parseCodes(codes)
   const save = () => {
     if (list.length === 0) return showError('Enter at least one code.')
@@ -165,7 +194,7 @@ function AddWork({ projectId, kinds, stage, onClose }: { projectId: string; kind
     <FormModal title="Add work" subtitle="Several codes share the same details. You can change each one later." submitLabel={list.length > 1 ? `Add ${list.length} items` : 'Add'} busy={busy || !options.data} onSubmit={save} onClose={onClose}>
       <FormField label="Kind" required className="sm:col-span-2"><AppSelect ariaLabel="Kind" value={kind} options={kinds.map(item => ({ value: item.key, label: item.title }))} onChange={setKind} /></FormField>
       <FormField label="Codes" required hint="One per line" className="sm:col-span-2"><textarea aria-label="Codes" required placeholder={'VFX_010\nVFX_020'} className={`${FORM_TEXTAREA_CLASS} font-mono`} value={codes} onChange={event => setCodes(event.target.value)} /></FormField>
-      {options.data ? <WorkFields form={form} options={options.data} setForm={setForm} /> : <p className="text-[13px] text-[color:var(--app-muted)] sm:col-span-2">{options.isError ? resolveErrorMessage(options.error) : 'Loading people and scenes...'}</p>}
+      {options.data ? <WorkFields projectId={projectId} form={form} options={options.data} setForm={setForm} /> : <p className="text-[13px] text-[color:var(--app-muted)] sm:col-span-2">{options.isError ? resolveErrorMessage(options.error) : 'Loading people and scenes...'}</p>}
     </FormModal>
   )
 }
@@ -181,7 +210,7 @@ function EditWork({ projectId, task, onDone }: { projectId: string; task: PostTa
   return (
     <form className="grid gap-4 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); run(() => postPipelineService.update(projectId, task.id, changedFields(original, form)), `${form.code} saved.`, onDone) }}>
       <FormField label="Code" required className="sm:col-span-2"><input aria-label="Code" required maxLength={60} className={`${FORM_INPUT_CLASS} font-mono`} value={form.code} onChange={event => setForm({ ...form, code: event.target.value })} /></FormField>
-      <WorkFields form={form} options={options.data} setForm={fields => setForm({ ...form, ...fields })} />
+      <WorkFields projectId={projectId} form={form} options={options.data} setForm={fields => setForm({ ...form, ...fields })} />
       <div className="flex gap-2.5 sm:col-span-2">
         <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Save'}</button>
         <button type="button" className={FORM_BTN_SECONDARY} disabled={busy} onClick={onDone}>Cancel</button>
@@ -190,22 +219,25 @@ function EditWork({ projectId, task, onDone }: { projectId: string; task: PostTa
   )
 }
 
-type Action = 'version' | 'status' | 'note' | 'edit'
+type Action = 'version' | 'status' | 'note' | 'edit' | 'reshoot' | 'promote'
 
 function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId: string; onClose: () => void }) {
   const detail = useQuery({ queryKey: ['post', projectId, 'task', taskId], queryFn: () => postPipelineService.detail(projectId, taskId) })
   const [action, setAction] = useState<Action | null>(null)
   const { run, busy } = usePostAction(projectId)
+  const queryClient = useQueryClient()
   const done = () => setAction(null)
   if (!detail.data) {
-    return <AppDrawer open onClose={onClose} title="Pipeline">{detail.isError ? <ErrorState message={resolveErrorMessage(detail.error)} retry={() => void detail.refetch()} /> : <p className="text-[13px] text-[color:var(--app-muted)]">Loading...</p>}</AppDrawer>
+    return <AppDrawer open onClose={onClose} title="Edit & Finishing">{detail.isError ? <ErrorState message={resolveErrorMessage(detail.error)} retry={() => void detail.refetch()} /> : <p className="text-[13px] text-[color:var(--app-muted)]">Loading...</p>}</AppDrawer>
   }
 
-  const { task, canComment, canShare, events } = detail.data
+  const { task, sceneContext, canComment, canShare, events } = detail.data
   const closed = ['approved', 'on_hold', 'omitted'].includes(task.status)
   const actions: Array<[Action, string]> = [
     ...(task.canWork && !closed ? [['version', 'Submit version'] as [Action, string]] : []),
     ...(task.nextStatuses.length > 0 ? [['status', 'Change status'] as [Action, string]] : []),
+    ...(task.canPromoteToDelivery ? [['promote', 'Promote to Delivery'] as [Action, string]] : []),
+    ...(task.canFlagReshoot ? [['reshoot', 'Flag reshoot'] as [Action, string]] : []),
     ...(canComment ? [['note', 'Add note'] as [Action, string]] : []),
     ...(task.canManage ? [['edit', 'Edit'] as [Action, string]] : []),
   ]
@@ -219,8 +251,30 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
   return (
     <AppDrawer open onClose={onClose} kicker={task.kindTitle} title={task.code} subtitle={task.title || undefined}>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center gap-2"><StatusBadge {...STATUS[task.status]} />{task.version ? <span className="text-[13px] text-[color:var(--app-muted)]">Version {task.version}</span> : null}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge {...STATUS[task.status]} />
+          {task.version ? <span className="text-[13px] text-[color:var(--app-muted)]">Version {task.version}</span> : null}
+          {task.ingestWarning ? (
+            <StatusBadge variant="warning" label={task.ingestWarningReason ?? 'Ingest pending'} />
+          ) : null}
+        </div>
         <Facts facts={facts} />
+        {sceneContext ? (
+          <section className="space-y-2 border-t border-[color:var(--app-hairline)] pt-4">
+            <SectionLabel>Scene continuity</SectionLabel>
+            <p className="text-[13px] font-medium text-[color:var(--app-text)]">
+              SC {sceneContext.sceneNumber} · {sceneContext.slugline}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 text-[12px] text-[color:var(--app-muted)]">
+              {sceneContext.timeOfDay ? <span>{sceneContext.timeOfDay}</span> : null}
+              <span>· {sceneContext.locationsCount} {sceneContext.locationsCount === 1 ? 'location' : 'locations'} linked</span>
+              <span>· {sceneContext.wardrobeCount} wardrobe records</span>
+              {sceneContext.status === 'reshoot' ? (
+                <StatusBadge variant="flagged" label="Reshoot flagged in Screenplay & Locations" />
+              ) : null}
+            </div>
+          </section>
+        ) : null}
         {task.brief ? <section className="space-y-1.5"><SectionLabel>Brief</SectionLabel><p className="whitespace-pre-wrap break-words text-[13.5px] text-[color:var(--app-text-secondary)]">{task.brief}</p></section> : null}
 
         {actions.length > 0 ? (
@@ -228,6 +282,36 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
             <ActionButtons actions={actions} active={action} onPick={setAction} />
             {action === 'version' ? <VersionForm submitLabel="Submit for review" busy={busy} onSubmit={version => run(() => postPipelineService.submitVersion(projectId, task.id, version), `${task.code} is in review.`, done)} /> : null}
             {action === 'status' ? <StatusForm projectId={projectId} task={task} vendorSees={canShare} onDone={done} /> : null}
+            {action === 'promote' ? (
+              <PromoteForm
+                projectId={projectId}
+                task={task}
+                busy={busy}
+                onDone={done}
+                onPromote={name =>
+                  run(
+                    () => postPipelineService.promoteToDelivery(projectId, task.id, name ? { name } : undefined),
+                    `${task.code} promoted to Delivery & QC.`,
+                    done,
+                  )
+                }
+              />
+            ) : null}
+            {action === 'reshoot' ? (
+              <ReshootForm
+                busy={busy}
+                onSubmit={note =>
+                  run(async () => {
+                    const res = await postPipelineService.flagReshoot(projectId, task.id, note)
+                    await Promise.all([
+                      queryClient.invalidateQueries({ queryKey: ['screenplay-scenes', projectId] }),
+                      queryClient.invalidateQueries({ queryKey: ['locations', projectId] }),
+                    ])
+                    return res
+                  }, `Scene ${task.sceneNumber ?? ''} flagged for reshoot across Screenplay and Locations.`, done)
+                }
+              />
+            ) : null}
             {action === 'note' ? <NoteForm projectId={projectId} task={task} canShare={canShare} onDone={done} /> : null}
             {action === 'edit' ? <EditWork projectId={projectId} task={task} onDone={done} /> : null}
           </div>
@@ -287,6 +371,44 @@ function NoteForm({ projectId, task, canShare, onDone }: ActionProps & { canShar
       <FormField label="Note" required><textarea aria-label="Note" required maxLength={4000} className={FORM_TEXTAREA_CLASS} value={body} onChange={event => setBody(event.target.value)} /></FormField>
       {canShare ? <label className="flex items-center gap-2 text-[13px] text-[color:var(--app-text)]"><input type="checkbox" checked={shared} onChange={event => setShared(event.target.checked)} />Let the vendor read this note</label> : null}
       <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Add note'}</button>
+    </form>
+  )
+}
+
+function ReshootForm({ busy, onSubmit }: { busy: boolean; onSubmit: (note: string) => void }) {
+  const [note, setNote] = useState('')
+  return (
+    <form className="space-y-4" onSubmit={event => { event.preventDefault(); onSubmit(note) }}>
+      <p className="text-[12.5px] text-[color:var(--app-text-secondary)]">
+        Marks the linked script scene as needing a reshoot in Direction &amp; Screenplay and alerts Locations to hold the venue.
+      </p>
+      <FormField label="Why does this scene need a reshoot?" hint="Optional">
+        <textarea aria-label="Reshoot reason" maxLength={1000} className={FORM_TEXTAREA_CLASS} value={note} onChange={event => setNote(event.target.value)} placeholder="Focus drift on wide take, pickup needed..." />
+      </FormField>
+      <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>
+        {busy ? 'Flagging...' : 'Flag scene for reshoot'}
+      </button>
+    </form>
+  )
+}
+
+function PromoteForm({ task, busy, onPromote, onDone }: { projectId: string; task: PostTask; busy: boolean; onPromote: (name: string) => void; onDone: () => void }) {
+  const [name, setName] = useState(`${task.code}${task.title ? ` · ${task.title}` : ''}`.slice(0, 160))
+  return (
+    <form className="space-y-4" onSubmit={event => { event.preventDefault(); onPromote(name.trim()) }}>
+      <p className="text-[12.5px] text-[color:var(--app-text-secondary)]">
+        Creates a Delivery &amp; QC item with this approved cut&apos;s latest file link ready to submit.
+      </p>
+      <FormField label="Deliverable name" required>
+        <input aria-label="Deliverable name" required maxLength={160} className={FORM_INPUT_CLASS} value={name} onChange={event => setName(event.target.value)} />
+      </FormField>
+      <div className="flex gap-2">
+        <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>
+          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{busy ? 'Promoting...' : 'Promote to Delivery & QC'}</span>
+        </button>
+        <button type="button" className={FORM_BTN_SECONDARY} disabled={busy} onClick={onDone}>Cancel</button>
+      </div>
     </form>
   )
 }

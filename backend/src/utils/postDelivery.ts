@@ -100,6 +100,7 @@ export type Milestone = keyof typeof MILESTONES
 const ORDER = Object.keys(MILESTONES) as Milestone[]
 
 interface Item { id: string; status: string; version: number }
+interface CueCheckItem { id: string; clearance_id: string | null }
 export interface SignOffRow {
   milestone: Milestone
   decision: 'approved' | 'declined'
@@ -124,13 +125,22 @@ export function readMilestones(unit: {
   tasks: Array<Item & { kind: string }>
   deliverables: Item[]
   clearances: Array<Item & { expires_on: string | null }>
+  cues?: CueCheckItem[]
   signOffs: SignOffRow[]
+  milestoneTitles?: Record<Milestone, string>
 }) {
+  const titles = unit.milestoneTitles ?? MILESTONES
   const edits = unit.tasks.filter(task => task.kind === 'offline_edit')
   const openEdits = edits.filter(task => task.status !== 'approved').length
   const openTasks = unit.tasks.filter(task => task.status !== 'approved').length
   const openDeliverables = unit.deliverables.filter(item => item.status !== 'passed').length
   const openClearances = unit.clearances.filter(item => item.status !== 'cleared' || isExpired(item)).length
+  const clearanceById = new Map(unit.clearances.map(item => [item.id, item] as const))
+  const unreadyCues = (unit.cues ?? []).filter(cue => {
+    if (!cue.clearance_id) return true
+    const linked = clearanceById.get(cue.clearance_id)
+    return !linked || linked.status !== 'cleared' || isExpired(linked)
+  }).length
 
   const items: Record<Milestone, Item[]> = {
     picture_lock: edits,
@@ -147,11 +157,13 @@ export function readMilestones(unit: {
       unit.deliverables.length === 0 && 'Nothing on the delivery checklist yet',
       openDeliverables > 0 && `${count(openDeliverables, 'deliverable has', 'deliverables have')} not passed QC`,
       openClearances > 0 && `${count(openClearances, 'clearance is', 'clearances are')} not cleared`,
+      unreadyCues > 0 && `${count(unreadyCues, 'music cue has an expired or missing licence', 'music cues have expired or missing licences')}`,
     ],
   }
 
   let previous: { title: string; signed: boolean } | null = null
   return ORDER.map(milestone => {
+    const title = titles[milestone]
     const state = fingerprint(items[milestone])
     const open = [previous && !previous.signed && `${previous.title} is not signed off`, ...blockers[milestone]].filter((text): text is string => Boolean(text))
     const last = unit.signOffs.find(row => row.milestone === milestone && !row.network) ?? null
@@ -160,10 +172,10 @@ export function readMilestones(unit: {
     const show = (row: SignOffRow | null) => row && {
       decision: row.decision, current: row.state === state, note: row.note, by: row.author_name, role: row.author_role, at: row.created_at,
     }
-    previous = { title: MILESTONES[milestone], signed }
+    previous = { title, signed }
     return {
       milestone,
-      title: MILESTONES[milestone],
+      title,
       state,
       blockers: open,
       status: signed ? 'signed' as const : open.length > 0 ? 'not_ready' as const : last?.decision === 'declined' && last.state === state ? 'declined' as const : 'ready' as const,

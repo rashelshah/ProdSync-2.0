@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import { Copy, Link2, UserPlus, X } from 'lucide-react'
+import { BarChart3, Copy, Link2, UserPlus, X } from 'lucide-react'
 import { useState } from 'react'
-import { AppModal, ConfirmAppModal, FormField } from '@/components/shared/AppModal'
+import { AppDrawer, AppModal, ConfirmAppModal, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
-import { Heading, Row, SMALL_BUTTON } from '@/modules/post/components/parts'
+import { Facts, Heading, Row, SMALL_BUTTON } from '@/modules/post/components/parts'
 import { DepartmentTag } from '@/modules/post/components/Tag'
+import { money } from '@/modules/post/format'
 import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { POST_TIER_LABELS, postService, type PostOverview, type PostTeam, type PostTeamMember, type PostTier } from '@/services/post.service'
@@ -205,6 +206,7 @@ export function VendorsTab({ projectId, overview }: { projectId: string; overvie
   const [link, setLink] = useState<{ link: string; expiresAt: string; who: string } | null>(null)
   const [removing, setRemoving] = useState<PostTeamMember | null>(null)
   const [ending, setEnding] = useState<{ id: string; name: string } | null>(null)
+  const [summaryVendor, setSummaryVendor] = useState<{ id: string; name: string } | null>(null)
 
   if (team.isLoading) return <LoadingState message="Loading vendors..." />
   if (!team.data) return <ErrorState message={resolveErrorMessage(team.error)} retry={() => void team.refetch()} />
@@ -231,6 +233,9 @@ export function VendorsTab({ projectId, overview }: { projectId: string; overvie
             return (
               <div key={vendor.id} className="py-2">
                 <Row title={<>{vendor.name}<DepartmentTag department={vendor.department} /></>} note={`${vendor.typeTitle} · ${people.length === 1 ? '1 person' : `${people.length} people`}`}>
+                  <button type="button" className={SMALL_BUTTON} onClick={() => setSummaryVendor({ id: vendor.id, name: vendor.name })}>
+                    <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />Summary
+                  </button>
                   {canManage ? (
                     <>
                       <button
@@ -326,6 +331,37 @@ export function VendorsTab({ projectId, overview }: { projectId: string; overvie
         onClose={() => setEnding(null)}
         onConfirm={() => ending && run(() => postService.endVendor(projectId, ending.id), `Access ended for ${ending.name}.`, () => setEnding(null))}
       />
+      {summaryVendor ? <VendorSummaryDrawer projectId={projectId} vendor={summaryVendor} onClose={() => setSummaryVendor(null)} /> : null}
     </section>
+  )
+}
+
+function VendorSummaryDrawer({ projectId, vendor, onClose }: { projectId: string; vendor: { id: string; name: string }; onClose: () => void }) {
+  const summary = useQuery({
+    queryKey: ['post', projectId, 'vendor-summary', vendor.id],
+    queryFn: () => postService.vendorSummary(projectId, vendor.id),
+  })
+  return (
+    <AppDrawer open onClose={onClose} kicker="Vendor 360" title={vendor.name} subtitle={summary.data?.vendor.typeTitle}>
+      {summary.isLoading ? (
+        <p className="text-[13px] text-[color:var(--app-muted)]">Loading vendor summary...</p>
+      ) : summary.isError || !summary.data ? (
+        <ErrorState message={resolveErrorMessage(summary.error, 'Could not load vendor summary.')} retry={() => void summary.refetch()} />
+      ) : (
+        <div className="space-y-6">
+          <Facts
+            facts={[
+              ['Active crew members', String(summary.data.peopleCount)],
+              ['Edit & Finishing items', `${summary.data.tasksApprovedCount} of ${summary.data.tasksCount} approved`],
+              ['Deliverables', `${summary.data.deliverablesPassedCount} of ${summary.data.deliverablesCount} passed QC`],
+              ['Open quote / PO requests', String(summary.data.openOrdersCount)],
+              ['Committed on POs', money(summary.data.totalCommitted)],
+              ['Total billed', money(summary.data.totalBilled)],
+              ['Total paid', money(summary.data.totalPaid)],
+            ]}
+          />
+        </div>
+      )}
+    </AppDrawer>
   )
 }

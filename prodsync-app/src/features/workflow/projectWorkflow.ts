@@ -120,9 +120,9 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
       { routeId: 'camera' },
       { routeId: 'expenses', label: 'Art Department' },
       { routeId: 'locations' },
-      // Footage and early cuts arrive while the shoot is still on. The rest waits for post production.
-      { routeId: 'post-pipeline' },
+      // Footage and early cuts arrive in chronological studio order while the shoot is still on.
       { routeId: 'post-media' },
+      { routeId: 'post-pipeline' },
       { routeId: 'approvals' },
       { routeId: 'reports' },
       { routeId: 'settings' },

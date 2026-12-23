@@ -21,15 +21,19 @@ export function checkPostCall(method: string, rest: string, post: PostAccess | n
   const [segment = '', ...more] = rest.toLowerCase().split('/')
   // Handing out access, some of it to people outside the production, stays a deliberate click.
   if (segment === 'invites' || segment === 'vendors' || (segment === 'team' && method !== 'GET')) {
-    return 'Invites, team roles and vendor access are only managed on the Post Team page, under Team and Vendors. Point the user there.'
+    if (segment === 'vendors' && method === 'GET' && more.at(-1) === 'summary') {
+      return null
+    }
+    return 'Invites, team roles and vendor access are only managed on the Crew & Vendors page (Post Team), under Team and Vendors. Point the user there.'
   }
   if (more.includes('export')) return 'Point the user to the Export button on that Post Production page.'
   if (method === 'POST' && ['files', 'invoices', 'quotes'].includes(more.at(-1) ?? '')) return 'Documents, quotes and invoices are sent from the item\'s own page in Post Production. Point the user there.'
-  if (method !== 'GET' && segment === 'media') return 'Drives, checksums and storage are logged on the Media & Drives page, by whoever has the drive. Point the user there.'
+  if (method === 'GET' && segment === 'media') return null
+  if (method !== 'GET' && segment === 'media') return 'Drives, checksums and storage are logged on the Footage & Drives page (Media & Drives), by whoever has the drive. Point the user there.'
   const area = AREA_BY_SEGMENT[segment]
   if (area && !post.areas[area]) return `The user's Post Production role (${post.title}) does not include ${POST_AREAS[area]}.`
   if (method === 'GET' || !area) return null
-  if (segment === 'units' && !post.areas.setup?.includes('manage')) return 'Only the Post admins change episodes and reels.'
+  if (segment === 'units' && !post.areas.setup?.includes('manage')) return 'Only the Post admins change episodes, reels, master cuts and cuts.'
   if (post.areas[area]?.every(action => ['read', 'flag', 'export'].includes(action))) return `The user's Post Production role (${post.title}) can only read ${POST_AREAS[area]}.`
   return null
 }
@@ -55,6 +59,7 @@ const NOUNS: Array<[RegExp, string]> = [
 /** What the last word of the path does to the item before it. */
 const STEPS: Record<string, string> = {
   status: 'Change status of', versions: 'Add a version to', notes: 'Add a note to', issues: 'Log a QC issue on', close: 'Close a QC issue on', resolve: 'Resolve',
+  'flag-reshoot': 'Flag linked script scene for reshoot on', 'promote-to-delivery': 'Promote approved item to Delivery & QC:', 'seed-preset': 'Seed starter deliverables for',
 }
 
 /** The lists that name the things a change can mention. */
@@ -128,35 +133,38 @@ export async function describePostChange(
   const noun = NOUNS.find(([pattern]) => pattern.test(rest))?.[1] ?? 'record'
   const step = STEPS[rest.split('/').at(-1) ?? '']
   const verb = rest === 'finance/limit' ? 'Set the PO approval limit'
-    : rest === 'deliverables/sign-offs' ? 'Sign-off decision'
-      : change.method === 'DELETE' ? `Remove ${/\/files\//.test(rest) ? 'a document from ' : ''}${noun}`
-        : typeof action === 'string' ? `${sentence(words(action))} ${noun}`
-          : step ? `${step} ${noun}` : `${change.method === 'POST' && !ids.length ? 'Add' : 'Change'} ${noun}`
+    : rest === 'finance/budget-cap' ? 'Set the Post Production budget cap'
+      : rest === 'format' ? 'Change Post Production format'
+        : rest === 'deliverables/sign-offs' ? 'Sign-off decision'
+          : change.method === 'DELETE' ? `Remove ${/\/files\//.test(rest) ? 'a document from ' : ''}${noun}`
+            : typeof action === 'string' ? `${sentence(words(action))} ${noun}`
+              : step ? `${step} ${noun}` : `${change.method === 'POST' && !ids.length ? 'Add' : 'Change'} ${noun}`
   return { title: verb, facts: [...(target ? [['Item', target] as [string, string]] : []), ...facts] }
 }
 
 export const POST_CATALOG = `
-Post Production (/api/projects/:projectId/post) [needs a Post Production role; every answer already holds only what this user may see]
+Post Production (/api/projects/:projectId/post) [needs a Post Production role; every answer already holds only what this user may see; modules: Post Overview, Footage & Drives, Edit & Finishing, Delivery & QC, Rights & Music, Post Finance, Crew & Vendors]
+  GET / -> actor role, productionFormat (ott_series|feature_film|ad_commercial|short_reels), openFlags, assignableRoles | PATCH /format {productionFormat}
   Lists name each item's id and say what the user can do to it now (canApprove, canJudge, nextStatuses...). If it says false, tell them so and do not try. "ownWork" means they made it, so someone else must decide.
-  GET /units -> episodes and reels with target dates. POST /units {kind: episode|reel, number, title?, pictureLockDate?, finishingDate?, deliveryDate?} | PATCH|DELETE /units/:id
-  GET /deliverables/progress -> START HERE for "how is it going", "what is late" or "what blocks delivery": per episode the milestones (picture_lock, finishing, final_delivery) with blockers, target date and sign-offs, plus the latest cuts
-  GET /pipeline?stage=editorial|vfx|di|sound&status=not_started|in_progress|in_review|changes_requested|approved|on_hold|omitted&unitId=&mine=1&search=&offset= -> shots, edits, grades and mixes, 100 at a time, with counts per stage. Always filter when you can. GET /pipeline/:id -> one with its versions and notes. GET /pipeline/options -> people, vendors, episodes and scenes to assign
-  POST /pipeline {kind: offline_edit|online_edit|vfx_shot|grade|finishing|dialogue_edit|adr|foley|sound_design|music|final_mix, codes: [], title?, brief?, unitId?, sceneId?, dueDate?, assigneeId?, vendorId?} | PATCH /pipeline/:id {code?, title?, brief?, unitId?, sceneId?, dueDate?, assigneeId?, vendorId?}
+  GET /units -> episodes, reels, master cuts or cuts with target dates. POST /units {kind: episode|reel, number, title?, pictureLockDate?, finishingDate?, deliveryDate?} | PATCH|DELETE /units/:id
+  GET /deliverables/progress -> START HERE for "how is it going", "what is late" or "what blocks delivery": per unit the format-adaptive milestones (picture_lock, finishing, final_delivery) with blockers, target date and sign-offs, plus the latest cuts
+  GET /pipeline?stage=editorial|vfx|di|sound&status=not_started|in_progress|in_review|changes_requested|approved|on_hold|omitted&unitId=&mine=1&search=&offset= -> Edit & Finishing items (shots, edits, grades, mixes), 100 at a time, with ingestWarning flags and counts per stage. GET /pipeline/:id -> details, scene continuity context, versions, notes. GET /pipeline/options -> people, vendors, units and scenes
+  POST /pipeline {kind: offline_edit|online_edit|vfx_shot|grade|finishing|dialogue_edit|adr|foley|sound_design|music|final_mix, codes: [], title?, brief?, unitId?, sceneId?, sceneIds?: [], dueDate?, assigneeId?, vendorId?} | PATCH /pipeline/:id | POST /pipeline/:id/flag-reshoot {note?} | POST /pipeline/:id/promote-to-delivery {unitId?, deliverableId?, name?, kind?, spec?}
   POST /pipeline/:id/status {status, from: its present status, version, note?} | /pipeline/:id/versions {link, checksum?, note?} | /pipeline/:id/notes {body, shared?: true only if the vendor should read it}
-  GET /media -> drives with who holds them, storage space, and how many camera rolls are not safe yet. GET /media/rolls?state=attention|not_on_san|not_on_lto|no_proxy&search=&offset=. GET /media/drives/:id -> its custody history. Drives, checksums and storage are changed on the Media & Drives tab
-  GET /deliverables?unitId= -> the delivery checklist with QC status and open issues. GET /deliverables/:id -> versions, issues, notes
-  POST /deliverables {unitIds: [], items: [{kind: picture_master|textless|audio_mix|music_effects|music_stems|subtitles|trailer|vfx_elements|other, name, spec?}], dueDate?, vendorId?} | PATCH|DELETE /deliverables/:id | POST /deliverables/:id/versions {link, checksum?, note?}
-  POST /deliverables/:id/decision {action: submit|pass|reject|reopen, version, note?} | /deliverables/:id/issues {version, timecode: HH:MM:SS, severity: critical|major|minor, note} | /deliverables/:id/issues/:issueId/close {note?}
+  GET /media -> Footage & Drives (shuttle drives, SAN storage, roll summary). GET /media/awaiting-ingest -> wrapped script scenes without a logged camera roll. GET /media/rolls?state=attention|not_on_san|not_on_lto|no_proxy&search=&offset=. GET /media/drives/:id -> custody history. Drives, checksums and storage are logged on Footage & Drives
+  GET /deliverables?unitId= -> Delivery & QC checklist with open issues. GET /deliverables/:id -> versions, issues, notes
+  POST /deliverables {unitIds: [], items: [{kind: picture_master|textless|audio_mix|music_effects|music_stems|subtitles|trailer|vfx_elements|other, name, spec?}], dueDate?, vendorId?} | POST /deliverables/seed-preset {unitId} | PATCH|DELETE /deliverables/:id | POST /deliverables/:id/versions {link, checksum?, note?}
+  POST /deliverables/:id/decision {action: submit|pass|reject|reopen, version, note?} | /deliverables/:id/issues {version, timecode: HH:MM:SS, severity: critical|major|minor, category?: Video|Audio|Subtitles|Sync|S&P|Other, note} | /deliverables/:id/issues/:issueId/close {note?}
   POST /deliverables/sign-offs {unitId, milestone, decision: approved|declined, state: copied from /deliverables/progress, note?} [executives]
-  GET /legal/clearances -> music, stock, logos, fonts and other rights, with status and expiry. GET /legal/clearances/:id. GET /legal/cues?unitId= -> an episode's music cue sheet
+  GET /legal/clearances -> Rights & Music clearances with status and expiry. GET /legal/clearances/:id. GET /legal/cues?unitId= -> cue sheet with live clearanceStatus
   POST /legal/clearances {kind: music|stock_footage|brand_logo|font|artwork|release|compliance, title, unitId?, licensor?, usage?, expiresOn?, vendorId?} | PATCH|DELETE /legal/clearances/:id | POST /legal/clearances/:id/decision {action: submit|approve|reject|reopen, version, note?}
   POST /legal/cues {unitId, startsAt, endsAt: HH:MM:SS, title, usage: ${Object.keys(CUE_USAGES).join('|')}, composer?, publisher?, clearanceId?} | PATCH|DELETE /legal/cues/:id (send its unitId in query)
-  GET /finance -> vendor orders (quotes and POs) and invoices, and the Post budget for those who may see it. GET /finance/orders/:id, /finance/invoices/:id
-  POST /finance/orders {vendorId, title, unitId?, brief?, dueDate?} | PATCH /finance/orders/:id | POST /finance/orders/:id/decision {action: send|approve|send_back|cancel, status: its present status, version, note?} | POST /finance/invoices/:id/decision {action: verify|approve|reject|withdraw|pay, status: its present status, note?, paidOn?, tds?, reference?} ("pay" only records a payment made elsewhere) | PUT /finance/limit {limit}
+  GET /finance -> Post Finance vendor orders, invoices and Post budget cap. GET /finance/orders/:id, /finance/invoices/:id | PATCH /finance/budget-cap {cap: number|null}
+  POST /finance/orders {vendorId, title, unitId?, brief?, dueDate?} | PATCH /finance/orders/:id | POST /finance/orders/:id/decision {action: send|approve|send_back|cancel, status: its present status, version, note?} | POST /finance/invoices/:id/decision {action: verify|approve|reject|withdraw|pay, status: its present status, note?, paidOn?, tds?, reference?} ("pay" records payment & syncs to main Budget) | PUT /finance/limit {limit}
   Sending a quote or an invoice happens under POs & Invoices on the Post Finance page.
   GET /overheads/claims?view=open|all|YYYY-MM -> food, travel, runner and outdoor claims and shift logs (executives get totals only)
   POST /overheads/claims {kind: food|conveyance|runner|outdoor|shift, claimedOn, description, amount?, fromPlace?, toPlace?, startsAt?, endsAt?: HH:MM, noReceiptReason: why no receipt is attached} (with a receipt: on the Claims & Shifts tab) | DELETE /overheads/claims/:id | POST /overheads/claims/:id/decision {action: verify|return|lock|unlock, status, version, note?}
-  GET /team -> who works in Post, and the vendors. GET /audit?area=&offset= -> the audit trail. GET /flags | POST /flags {area: ${Object.keys(POST_AREAS).join('|')}, auditLogId?, note} | POST /flags/:id/resolve {note}
+  GET /team -> Crew & Vendors team and vendors. GET /vendors/:vendorId/summary -> vendor 360 workload & spend. GET /audit?area=&offset= -> Audit Trail. GET /flags | POST /flags {area: ${Object.keys(POST_AREAS).join('|')}, auditLogId?, note} | POST /flags/:id/resolve {note}
 `.trim()
 
 export const POST_RULES = `
