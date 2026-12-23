@@ -8,18 +8,25 @@ import {
   Camera,
   Clapperboard,
   Film,
+  Gauge,
   FolderKanban,
+  HardDrive,
   HardHat,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   MapPin,
+  PackageCheck,
   Palette,
   PanelLeftClose,
   PanelRightOpen,
+  ReceiptText,
+  Scale,
   Settings,
   ShieldCheck,
   Shirt,
   Truck,
+  UserCog,
   UsersRound,
   UtensilsCrossed,
   Wallet,
@@ -32,7 +39,9 @@ import { useAuthStore } from '@/features/auth/auth.store'
 import { type AppRouteId } from '@/features/auth/access-rules'
 import { useProjectAlerts } from '@/features/alerts/useProjectAlerts'
 import { useProjectWorkflow } from '@/features/workflow/projectWorkflow'
-import { loadPostAhead } from '@/modules/post/queries'
+import { loadPostAhead, postQueries } from '@/modules/post/queries'
+import { POST_MODULES, postModuleFor } from '@/modules/post/tabs'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { approvalsService } from '@/services/approvals.service'
 
 interface SidebarProps {
@@ -69,7 +78,7 @@ const SIDEBAR_CATEGORIES: readonly SidebarCategoryDef[] = [
   {
     id: 'post',
     label: 'Post Production',
-    routeIds: ['post'],
+    routeIds: POST_MODULES.map(item => item.routeId),
   },
   {
     id: 'control',
@@ -95,6 +104,13 @@ const ROUTE_ICON_MAP: Record<AppRouteId, ComponentType<{ className?: string; str
   approvals: ShieldCheck,
   reports: BarChart3,
   post: Film,
+  'post-overview': Gauge,
+  'post-pipeline': ListChecks,
+  'post-media': HardDrive,
+  'post-delivery': PackageCheck,
+  'post-legal': Scale,
+  'post-finance': ReceiptText,
+  'post-team': UserCog,
   settings: Settings,
 }
 
@@ -122,7 +138,11 @@ export function Sidebar({
   const { activeProjectId } = useResolvedProjectContext()
   const logout = useAuthStore(s => s.logout)
   const queryClient = useQueryClient()
-  const loadAhead = (routeId: AppRouteId) => { if (routeId === 'post' && activeProjectId) void loadPostAhead(queryClient, activeProjectId) }
+  const postAreas = useProjectUser()?.post
+  const loadAhead = (routeId: AppRouteId) => {
+    const tab = postModuleFor(postAreas, routeId)?.tabs[0]
+    if (tab && activeProjectId) void loadPostAhead(queryClient, activeProjectId, tab)
+  }
   const { alerts } = useProjectAlerts()
   const criticalAlerts = alerts.filter(a => a.severity === 'critical' && !a.acknowledged)
   const location = useLocation()
@@ -141,7 +161,12 @@ export function Sidebar({
     enabled: Boolean(user && activeProjectId && hasApprovalsRoute),
     staleTime: 30_000,
   })
-  const pendingApprovalsCount = pendingApprovalsQuery.data?.length ?? 0
+  const showsFlags = navItems.some(item => item.routeId === 'post-team') && Boolean(postModuleFor(postAreas, 'post-team')?.tabs.includes('flags'))
+  const postOverviewQuery = useQuery({ ...postQueries.overview(activeProjectId ?? ''), enabled: Boolean(user && activeProjectId && showsFlags) })
+  const badges: Partial<Record<AppRouteId, number>> = {
+    approvals: pendingApprovalsQuery.data?.length,
+    'post-team': showsFlags ? postOverviewQuery.data?.openFlags : 0,
+  }
 
   const handleCollapseAction = () => {
     setTooltip(null)
@@ -320,8 +345,7 @@ export function Sidebar({
                         return false
                       })
 
-                    const showPendingApprovalsBadge =
-                      item.routeId === 'approvals' && pendingApprovalsCount > 0
+                    const badge = badges[item.routeId] ?? 0
 
                     return (
                       <NavLink
@@ -337,8 +361,8 @@ export function Sidebar({
                           loadAhead(item.routeId)
                           showCollapsedTooltip(
                             e.currentTarget,
-                            showPendingApprovalsBadge
-                              ? `${item.label} (${pendingApprovalsCount})`
+                            badge > 0
+                              ? `${item.label} (${badge})`
                               : item.label,
                           )
                         }}
@@ -347,8 +371,8 @@ export function Sidebar({
                           loadAhead(item.routeId)
                           showCollapsedTooltip(
                             e.currentTarget,
-                            showPendingApprovalsBadge
-                              ? `${item.label} (${pendingApprovalsCount})`
+                            badge > 0
+                              ? `${item.label} (${badge})`
                               : item.label,
                           )
                         }}
@@ -368,9 +392,9 @@ export function Sidebar({
                           <span className="min-w-0 flex-1 truncate">{item.label}</span>
                         ) : null}
 
-                        {showPendingApprovalsBadge && !effectiveCollapsed ? (
+                        {badge > 0 && !effectiveCollapsed ? (
                           <span className="shrink-0 rounded-full border border-[color:var(--app-accent-soft-border)] bg-[color:var(--app-accent-soft)] px-1.5 py-[1px] text-[10px] font-semibold tabular-nums text-[color:var(--app-accent-soft-text)]">
-                            {pendingApprovalsCount}
+                            {badge}
                           </span>
                         ) : hasAlert ? (
                           <span

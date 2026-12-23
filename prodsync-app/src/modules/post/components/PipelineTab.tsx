@@ -57,7 +57,7 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
 
   return (
     <section className="space-y-5">
-      <Heading title={isVendor ? 'Your shots' : 'Pipeline'} note={isVendor ? 'Everything the production has given you.' : 'Every cut, shot and mix, from first assembly to approval.'}>
+      <Heading title={isVendor ? 'Your shots' : 'All work'} note={isVendor ? 'Everything the production has given you.' : 'Every cut, shot and mix, from first assembly to approval.'}>
         {kinds.length > 0 ? <button type="button" className={FORM_BTN_PRIMARY} onClick={() => setAdding(true)}><Plus className="h-4 w-4" aria-hidden="true" />Add work</button> : null}
       </Heading>
 

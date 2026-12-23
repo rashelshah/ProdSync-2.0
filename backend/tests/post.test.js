@@ -145,6 +145,9 @@ test('Post-only people cannot open anything else on the project, read it, or get
 
     const [row] = (await call(name, 'GET', '/api/projects')).body.projects
     assert.deepEqual(row.modules, ['post'])
+    // The sidebar goes by this, so it has to be what the overview says.
+    const { tier, areas } = (await call(name, 'GET', `/api/projects/${A}/post`)).body.me
+    assert.deepEqual(row.post, { tier, areas })
     assert.equal(row.project.budgetUSD, 0)
     assert.equal(row.project.client, '')
     assert.equal(row.project.description, '')

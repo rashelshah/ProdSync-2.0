@@ -577,6 +577,8 @@ async function listAccessibleProjects(userId: string) {
         accessRole: definition?.accessRole ?? 'CREW',
         department: definition?.department ?? 'production',
         modules: [...(definition?.modules ?? []), ...(post ? ['post'] : [])],
+        // Which parts of Post they have, so the app can list only those.
+        post: post && { tier: post.tier, areas: post.areas },
         approvedAt: membership.approved_at,
         project: visibleProject(project, projectRole),
       }

@@ -68,13 +68,11 @@ export function loadTabsAhead(client: QueryClient, projectId: string) {
   return () => { queue.length = 0 }
 }
 
-/** For when someone is about to open Post: its code, who they are there, and the first tab. */
-export async function loadPostAhead(client: QueryClient, projectId: string) {
+/** For when someone is about to open a Post page: its code, who they are there, and what the page opens with. */
+export async function loadPostAhead(client: QueryClient, projectId: string, tab: PostTabId) {
   void import('@/modules/post/views/PostView')
   await client.prefetchQuery(postQueries.overview(projectId))
-  const me = client.getQueryData(postQueries.overview(projectId).queryKey)?.me
-  const first = me && postTabsFor(me)[0]
-  if (first) await LOAD[first](client, projectId)
+  await LOAD[tab](client, projectId)
 }
 
 const has = (search: string, values: string[]) => { const term = search.trim().toLowerCase(); return !term || values.some(value => value.toLowerCase().includes(term)) }

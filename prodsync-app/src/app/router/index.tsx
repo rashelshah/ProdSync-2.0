@@ -72,7 +72,7 @@ export function AppRouter() {
           <Route path="/accommodation" element={<RouteAccessGuard routeId="accommodation"><AccommodationView /></RouteAccessGuard>} />
           <Route path="/food-beverages" element={<RouteAccessGuard routeId="food-beverages"><FoodBeveragesView /></RouteAccessGuard>} />
           <Route path="/locations/*" element={<RouteAccessGuard routeId="locations"><LocationsView /></RouteAccessGuard>} />
-          <Route path="/post" element={<RouteAccessGuard routeId="post"><Suspense fallback={<PageLoader open message="Loading Post Production..." />}><PostView /></Suspense></RouteAccessGuard>} />
+          <Route path="/post/:module?" element={<RouteAccessGuard routeId="post"><Suspense fallback={<PageLoader open message="Loading Post Production..." />}><PostView /></Suspense></RouteAccessGuard>} />
           <Route path="/approvals" element={<RouteAccessGuard routeId="approvals"><ApprovalsView /></RouteAccessGuard>} />
           <Route path="/reports" element={<RouteAccessGuard routeId="reports"><ReportsView /></RouteAccessGuard>} />
           <Route path="/settings" element={<RouteAccessGuard routeId="settings"><SettingsView /></RouteAccessGuard>} />

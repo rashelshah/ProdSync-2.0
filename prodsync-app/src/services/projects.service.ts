@@ -1,5 +1,5 @@
 import { apiFetch, readApiJson } from '@/lib/api'
-import type { BudgetAllocationDepartment, PaginatedBudgetHistory, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, PlanningSectionType, ProjectTeamMember } from '@/types'
+import type { BudgetAllocationDepartment, PaginatedBudgetHistory, PostAreas, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, PlanningSectionType, ProjectTeamMember } from '@/types'
 
 interface BackendProject {
   id: string
@@ -37,6 +37,7 @@ interface AccessibleProjectRow {
   accessRole: string
   department: ProjectDepartment
   modules: string[]
+  post?: PostAreas | null
   approvedAt: string | null
   project: BackendProject | null
 }
@@ -263,6 +264,7 @@ function toProjectMember(row: AccessibleProjectRow, userId: string): ProjectMemb
     accessRole: row.accessRole,
     department: row.department,
     modules: row.modules ?? [],
+    post: row.post ?? null,
     permissions: [],
     approvedAt: row.approvedAt ?? new Date(0).toISOString(),
   }

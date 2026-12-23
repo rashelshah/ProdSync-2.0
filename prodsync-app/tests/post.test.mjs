@@ -1,7 +1,8 @@
 import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { canAccessRoute, getDefaultAuthorizedPath, isPostOnly, rememberInvitePath, toProjectUser } from '../src/features/auth/access-rules.ts'
-import { postTabsFor } from '../src/modules/post/tabs.ts'
+import { POST_MODULES, postModuleFor, postTabsFor, resolvePostPage, TAB_LABELS } from '../src/modules/post/tabs.ts'
+import { getDefaultWorkspacePath, getPathAfterProjectSwitch, getPhaseNavItems } from '../src/features/workflow/projectWorkflow.ts'
 import { awaitsSignature, changedFields, fileSize, isWebLink, KIND_TONES, money, optionalNumber, parseCodes, recentMonths, storageLevel, today, USUAL_DELIVERABLES } from '../src/modules/post/format.ts'
 import { loadTabsAhead, narrowRolls, narrowTasks, NO_FILTERS, postQueries } from '../src/modules/post/queries.ts'
 import { QueryClient } from '@tanstack/react-query'
@@ -172,4 +173,84 @@ test('loading ahead asks only for the tabs a role has, and stops when told to', 
   const supervisor = await askedBy('post_supervisor', full)
   for (const key of ['progress', 'units', 'pipeline', 'media', 'rolls', 'deliverables', 'clearances', 'cues', 'finance', 'claims', 'team', 'audit', 'flags']) assert.ok(supervisor.includes(key), key)
   assert.ok((await askedBy('post_supervisor', { ...full, stop: true })).length <= 3)
+})
+
+const accessOf = key => resolvePostAccess({ projectRole: ['executive_producer', 'line_producer'].includes(key) ? key : 'post_member', postRole: key, vendorId: POST_ROLES[key].tier === 'vendor' ? 'v1' : null })
+const memberOf = (key, modules = ['post']) => ({ ...userWith(modules), post: accessOf(key) })
+const producer = { ...memberOf('executive_producer', ['dashboard', 'screenplay', 'camera', 'crew', 'reports', 'approvals', 'settings', 'post']), role: 'EP' }
+const postLabels = (user, phase) => getPhaseNavItems(user, phase).filter(item => item.routeId.startsWith('post')).map(item => item.label)
+const ALL_SEVEN = ['Post Overview', 'Pipeline', 'Media & Drives', 'Delivery & QC', 'Legal & Music', 'Post Finance', 'Post Team']
+
+test('Post modules follow the project status', () => {
+  assert.deepEqual(postLabels(producer, 'planning'), [])
+  assert.deepEqual(postLabels(producer, 'pre_production'), [])
+  assert.deepEqual(postLabels(producer, 'production'), ['Pipeline', 'Media & Drives'])
+  assert.deepEqual(postLabels(producer, 'post_production'), ALL_SEVEN)
+  assert.deepEqual(postLabels(producer, 'completed'), ALL_SEVEN)
+  assert.ok(!getPhaseNavItems(producer, 'post_production').some(item => item.routeId === 'crew'), 'the shoot modules make room')
+})
+
+test('people who are only in Post keep their modules whatever the status, and never see one their role has nothing in', () => {
+  const expected = {
+    vfx_vendor: ['Pipeline', 'Media & Drives', 'Delivery & QC', 'Legal & Music', 'Post Finance'],
+    ott_post_executive: ['Post Overview', 'Pipeline', 'Media & Drives', 'Delivery & QC', 'Legal & Music', 'Audit Trail'],
+  }
+  for (const phase of ['planning', 'pre_production', 'production', 'post_production', 'completed', null]) {
+    for (const [key, labels] of Object.entries(expected)) assert.deepEqual(postLabels(memberOf(key), phase), labels, `${key} in ${phase}`)
+  }
+  const byTier = tier => Object.keys(POST_ROLES).find(key => POST_ROLES[key].tier === tier)
+  assert.deepEqual(postLabels(memberOf(byTier('crew')), 'planning'), ['Post Overview', 'Pipeline', 'Media & Drives', 'Delivery & QC', 'Claims & Shifts'])
+  assert.deepEqual(postLabels(memberOf(byTier('qc')), 'planning'), ['Post Overview', 'Pipeline', 'Media & Drives', 'Delivery & QC', 'Legal & Music', 'Audit Trail'])
+})
+
+test('no Post module opens without a Post role, nor when the server did not say what the role holds', () => {
+  for (const { routeId } of POST_MODULES) {
+    assert.equal(canAccessRoute(userWith(['camera']), routeId), false)
+    assert.equal(canAccessRoute(userWith(['post']), routeId), false)
+    assert.equal(canAccessRoute({ ...userWith(['camera']), post: accessOf('post_supervisor') }, routeId), false)
+    assert.equal(canAccessRoute(null, routeId), false)
+  }
+  assert.equal(postModuleFor(accessOf('post_supervisor'), 'dashboard'), null)
+})
+
+test('every tab has exactly one module, and every role reaches each of its tabs by its old link', () => {
+  assert.deepEqual(POST_MODULES.flatMap(item => item.tabs).sort(), Object.keys(TAB_LABELS).sort())
+  for (const key of Object.keys(POST_ROLES)) {
+    const me = accessOf(key)
+    for (const tab of postTabsFor(me)) {
+      const first = resolvePostPage(me, '/post', tab)
+      const url = new URL(first.goTo ?? `/post?tab=${tab}`, 'http://x')
+      const page = resolvePostPage(me, url.pathname, url.searchParams.get('tab'))
+      assert.equal(page.tab, tab, `${key} ${tab}`)
+    }
+  }
+})
+
+test('an address leads to its page, the first page someone has, or a closed door, and never in circles', () => {
+  const vendor = accessOf('vfx_vendor')
+  assert.deepEqual(resolvePostPage(vendor, '/post', null), { goTo: '/post/pipeline' })
+  assert.deepEqual(resolvePostPage(vendor, '/post', 'team'), { goTo: '/post/pipeline' }, 'a tab they may not see')
+  assert.deepEqual(resolvePostPage(vendor, '/post/team', null), { closed: true })
+  assert.deepEqual(resolvePostPage(vendor, '/post/typo', null), { goTo: '/post/pipeline' })
+  assert.equal(resolvePostPage(vendor, '/post/finance/', null).tab, 'finance')
+  assert.deepEqual(resolvePostPage({ tier: 'crew', areas: {} }, '/post', null), { goTo: null })
+  for (const key of Object.keys(POST_ROLES)) {
+    for (const path of ['/post', '/post/typo', ...POST_MODULES.map(item => item.path)]) {
+      for (const tab of [null, 'nonsense', ...Object.keys(TAB_LABELS)]) {
+        let page = resolvePostPage(accessOf(key), path, tab)
+        if (page.goTo) { const url = new URL(page.goTo, 'http://x'); page = resolvePostPage(accessOf(key), url.pathname, url.searchParams.get('tab')) }
+        assert.ok(page.tab || page.closed, `${key} ${path} ${tab}`)
+      }
+    }
+  }
+})
+
+test('opening or switching to a project lands on a page this person has there', () => {
+  const vendor = memberOf('vfx_vendor')
+  const project = { id: 'p2', projectPhase: 'production', budgetHidden: true }
+  assert.equal(getDefaultWorkspacePath(vendor, 'planning'), '/post/pipeline')
+  assert.equal(getPathAfterProjectSwitch('/post/finance', project, vendor, false), '/post/finance')
+  assert.equal(getPathAfterProjectSwitch('/post/team', project, vendor, false), '/post/pipeline')
+  assert.equal(getPathAfterProjectSwitch('/post', project, vendor, false), '/post/pipeline')
+  assert.equal(getPathAfterProjectSwitch('/post/legal', project, userWith(['camera']), false), '/camera')
 })
