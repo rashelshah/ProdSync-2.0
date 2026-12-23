@@ -412,6 +412,70 @@ deliveryRouter.post('/seed-preset', requirePost('deliverables', 'manage'), requi
   })
 }))
 
+deliveryRouter.get('/issues', asyncHandler(async (req, res) => {
+  const { post, projectId, userId } = actorOf(req)
+  const [deliverables, units, issues, vendorEvents] = await Promise.all([
+    loadDeliverables(projectId, post.vendorId),
+    loadUnits(projectId),
+    fetchAll<IssueRow>(async (from, to) => {
+      const q = await adminClient.from('post_qc_issues').select(ISSUE_COLUMNS)
+        .eq('project_id', projectId).order('seq', { ascending: false }).range(from, to)
+      return q.error && isPostSchemaError(q.error)
+        ? adminClient.from('post_qc_issues').select(ISSUE_COLUMNS_FALLBACK)
+          .eq('project_id', projectId).order('seq', { ascending: false }).range(from, to)
+        : q
+    }),
+    post.tier === 'vendor' && post.vendorId
+      ? fetchAll<{ deliverable_id: string; version: number }>((from, to) => adminClient
+        .from('post_deliverable_events').select('deliverable_id, version')
+        .eq('project_id', projectId).eq('vendor_id', post.vendorId!).order('seq', { ascending: false }).range(from, to))
+      : Promise.resolve([]),
+  ])
+
+  const delivMap = new Map(deliverables.map(item => [item.id, item] as const))
+  const unitLabels = new Map(units.map(unit => [unit.id, unit.label] as const))
+  const ownVersions = new Map<string, Set<number>>()
+  for (const ev of vendorEvents) {
+    const set = ownVersions.get(ev.deliverable_id) ?? new Set<number>()
+    set.add(ev.version)
+    ownVersions.set(ev.deliverable_id, set)
+  }
+
+  const visibleIssues = issues
+    .filter(issue => {
+      const deliv = delivMap.get(issue.deliverable_id)
+      if (!deliv) return false
+      if (post.tier === 'vendor' && issue.closed_at && !ownVersions.get(issue.deliverable_id)?.has(issue.version)) {
+        return false
+      }
+      return true
+    })
+    .map(issue => {
+      const deliv = delivMap.get(issue.deliverable_id)!
+      const rights = deliverableRights(post, userId, deliv)
+      return {
+        id: issue.id,
+        deliverableId: deliv.id,
+        deliverableName: deliv.name,
+        deliverableStatus: deliv.status,
+        deliverableVersion: deliv.version,
+        unitId: deliv.unit_id,
+        unitLabel: unitLabels.get(deliv.unit_id) ?? null,
+        version: issue.version,
+        timecode: issue.timecode,
+        severity: issue.severity,
+        category: issue.category ?? null,
+        note: issue.note,
+        loggedBy: issue.logged_by_name,
+        createdAt: issue.created_at,
+        canJudge: rights.canJudge && deliv.status === 'in_qc',
+        closed: issue.closed_at ? { by: issue.closed_by_name, at: issue.closed_at, version: issue.closed_version, note: issue.close_note } : null,
+      }
+    })
+
+  res.json({ issues: visibleIssues })
+}))
+
 deliveryRouter.get('/:itemId', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
   const itemId = id.parse(req.params.itemId)

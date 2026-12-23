@@ -63,6 +63,16 @@ export interface QcIssue {
   createdAt: string
   closed: { by: string; at: string; version: number; note: string } | null
 }
+export interface CrossDeliverableQcIssue extends QcIssue {
+  deliverableId: string
+  deliverableName: string
+  deliverableStatus: DeliverableStatus
+  deliverableVersion: number
+  unitId: string
+  unitLabel: string | null
+  canJudge: boolean
+}
+
 export interface DeliverableEvent {
   id: string
   kind: 'version' | 'submitted' | 'passed' | 'rejected' | 'reopened'
@@ -123,6 +133,7 @@ export const postDeliveryService = {
     send(`${items(projectId)}/sign-offs`, 'POST', { unitId, milestone: seen.milestone, state: seen.state, decision, note }),
 
   list: (projectId: string) => send<DeliverableList>(items(projectId)),
+  issues: (projectId: string) => send<{ issues: CrossDeliverableQcIssue[] }>(`${items(projectId)}/issues`),
   detail: (projectId: string, id: string) => send<{ deliverable: Deliverable; events: DeliverableEvent[]; issues: QcIssue[] }>(`${items(projectId)}/${id}`),
   add: (projectId: string, list: { unitIds: string[]; items: Array<{ kind: string; name: string; spec: string }>; dueDate: string | null; vendorId: string | null }) =>
     send<{ ids: string[] }>(items(projectId), 'POST', list),

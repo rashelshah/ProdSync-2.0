@@ -136,8 +136,8 @@ export interface PostInvitePreview {
   expiresAt: string
 }
 
-export async function send<T>(path: string, method = 'GET', body?: unknown) {
-  return readApiJson<T>(await apiFetch(path, { method, ...(body !== undefined && { body: JSON.stringify(body) }) }))
+export async function send<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal) {
+  return readApiJson<T>(await apiFetch(path, { method, signal, ...(body !== undefined && { body: JSON.stringify(body) }) }))
 }
 
 export const base = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/post`
@@ -166,9 +166,9 @@ export const postService = {
   addVendor: (projectId: string, vendor: { type: string; name?: string; vendorId?: string }) => send(`${base(projectId)}/vendors`, 'POST', vendor),
   endVendor: (projectId: string, id: string) => send(`${base(projectId)}/vendors/${id}`, 'DELETE'),
 
-  audit: (projectId: string, area: PostArea | '', offset: number) => {
+  audit: (projectId: string, area: PostArea | '', offset: number, signal?: AbortSignal) => {
     const query = new URLSearchParams({ ...(area && { area }), offset: String(offset) })
-    return send<{ entries: PostAuditEntry[]; nextOffset: number | null }>(`${base(projectId)}/audit?${query}`)
+    return send<{ entries: PostAuditEntry[]; nextOffset: number | null }>(`${base(projectId)}/audit?${query}`, 'GET', undefined, signal)
   },
   exportAudit: async (projectId: string, area: PostArea | '') =>
     downloadResponse(await apiFetch(`${base(projectId)}/audit/export${area ? `?area=${area}` : ''}`), 'post-audit-trail.csv'),

@@ -180,7 +180,7 @@ export const postMediaService = {
   updateDrive: (projectId: string, id: string, drive: Partial<{ label: string; serial: string; capacityTb: number | null }>) => send(`${media(projectId)}/drives/${id}`, 'PATCH', drive),
   moveDrive: (projectId: string, id: string, move: DriveMoveInput) => send(`${media(projectId)}/drives/${id}/moves`, 'POST', move),
 
-  rolls: (projectId: string, filters: { state: string; search: string }, offset: number) => send<{ rolls: PostRoll[]; total: number }>(`${media(projectId)}/rolls${query({ ...filters, offset })}`),
+  rolls: (projectId: string, filters: { state: string; search: string }, offset: number, signal?: AbortSignal) => send<{ rolls: PostRoll[]; total: number }>(`${media(projectId)}/rolls${query({ ...filters, offset })}`, 'GET', undefined, signal),
   addRoll: (projectId: string, roll: RollInput & { check?: { algorithm: ChecksumAlgorithm; checksum: string } }) => send(`${media(projectId)}/rolls`, 'POST', roll),
   updateRoll: (projectId: string, id: string, changes: Partial<RollInput & { proxyStatus: ProxyStatus }>) => send(`${media(projectId)}/rolls/${id}`, 'PATCH', changes),
   removeRoll: (projectId: string, id: string) => send(`${media(projectId)}/rolls/${id}`, 'DELETE'),
@@ -194,7 +194,7 @@ export const postMediaService = {
 }
 
 export const postPipelineService = {
-  list: (projectId: string, filters: PipelineFilters, offset: number) => send<PipelinePage>(`${pipeline(projectId)}${query({ ...filters, offset })}`),
+  list: (projectId: string, filters: PipelineFilters, offset: number, signal?: AbortSignal) => send<PipelinePage>(`${pipeline(projectId)}${query({ ...filters, offset })}`, 'GET', undefined, signal),
   options: (projectId: string) => send<PipelineOptions>(`${pipeline(projectId)}/options`),
   detail: (projectId: string, id: string) =>
     send<{ task: PostTask; sceneContext?: SceneContinuityContext | null; canComment: boolean; canShare: boolean; events: TaskEvent[] }>(`${pipeline(projectId)}/${id}`),
