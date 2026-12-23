@@ -17,6 +17,7 @@ import {
 } from '../../utils/postRoles'
 import { getRoleDefinition, resolveProjectRole } from '../../utils/projectRoles'
 import { assertProjectSlot } from '../projects/projects.routes'
+import { postCache, postChanged } from './post.cache'
 import { deliveryRouter } from './post.delivery.routes'
 import { financeRouter } from './post.finance.routes'
 import { legalRouter } from './post.legal.routes'
@@ -135,7 +136,7 @@ async function loadUnit(projectId: string, unitId: string) {
 // ─── Project routes: /api/projects/:projectId/post ───────────────────────────
 
 export const postRouter = Router({ mergeParams: true })
-postRouter.use(authMiddleware, postAccessMiddleware)
+postRouter.use(authMiddleware, postAccessMiddleware, postCache)
 postRouter.use('/media', mediaRouter)
 postRouter.use('/pipeline', pipelineRouter)
 postRouter.use('/deliverables', deliveryRouter)
@@ -705,6 +706,6 @@ postInvitesRouter.post('/:token/accept', asyncHandler(async (req, res) => {
     area: 'setup', action: 'joined as', entity: 'member', entityId: userId, label: definition.title,
     department: definition.department, details: vendor ? { vendor: vendor.name } : {},
   })
-  await revokeProjectRealtime(project.id, userId, false)
+  await Promise.all([revokeProjectRealtime(project.id, userId, false), postChanged(project.id)])
   res.status(201).json({ projectId: project.id })
 }))

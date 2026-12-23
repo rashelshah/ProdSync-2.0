@@ -620,12 +620,16 @@ test('all claims at once, however old', async () => {
   assert.match((await call('accountant', 'GET', '/overheads/export?view=all')).raw, /2019-05-04/)
 })
 
+// For the few tests that change rows behind the app's back, which nothing in the real app does.
+const rowsChanged = () => require('../src/modules/post/post.cache').postChanged(A)
+
 test('a quote that expires while waiting stays on the list of whoever has to ask for a new one', async () => {
   const key = await request()
   ok(await quote('lab', key), 201)
   order(key).valid_until = '2020-01-01'
   assert.equal((await finance('di head')).orders[0].waitsForYou, true)
   Object.assign(order(key), { status: 'pending', sent_by: id('di head') })
+  await rowsChanged()
   const [seen] = (await finance('owner')).orders
   assert.deepEqual([seen.canApprove, seen.canSendBack, seen.waitsForYou], [false, true, true])
   assert.equal((await finance('di head')).orders[0].waitsForYou, false)

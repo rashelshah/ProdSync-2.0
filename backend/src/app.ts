@@ -4,6 +4,7 @@ import { authRouter } from './modules/auth/auth.routes'
 import { profileRouter } from './modules/profile/profile.routes'
 import { usersRouter } from './modules/users/users.routes'
 import { projectsRouter } from './modules/projects/projects.routes'
+import { noteProjectChanges } from './modules/post/post.cache'
 import { postInvitesRouter, postRouter } from './modules/post/post.routes'
 import { screenplayRouter } from './modules/screenplay/screenplay.routes'
 import { requestsRouter } from './modules/requests/requests.routes'
@@ -113,6 +114,7 @@ export function createApp() {
     })
   })
 
+  app.use('/api', noteProjectChanges)
   app.use('/api/auth', authRouter)
   app.use('/api/profile', profileRouter)
   app.use('/api/users', usersRouter)
