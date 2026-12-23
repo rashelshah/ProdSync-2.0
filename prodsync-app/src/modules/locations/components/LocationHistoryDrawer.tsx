@@ -119,7 +119,6 @@ export function LocationHistoryDrawer({
       kicker="AUDIT TRAIL & CREW NOTES"
       title={`${locationName} — History`}
       subtitle="Chronological milestones, status changes, and recce comments."
-      maxWidthClassName="max-w-lg"
       footer={
         <button type="button" onClick={onClose} className={FORM_BTN_SECONDARY}>
           Close

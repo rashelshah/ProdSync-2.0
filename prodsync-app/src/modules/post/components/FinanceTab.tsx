@@ -202,7 +202,7 @@ function OrderDrawer({ projectId, orderId, options, isVendor, canFlag, onInvoice
   const [action, setAction] = useState<OrderForm | null>(null)
   const { run, busy } = usePostAction(projectId)
   const done = () => setAction(null)
-  if (!detail.data) return <LoadingDrawer title="Order" query={detail} onClose={onClose} />
+  if (!detail.data) return loadingDrawer('Order', detail, onClose)
 
   const { order, quotes, invoices } = detail.data
   const actions = ([
@@ -284,7 +284,8 @@ function OrderDrawer({ projectId, orderId, options, isVendor, canFlag, onInvoice
   )
 }
 
-function LoadingDrawer({ title, query, onClose }: { title: string; query: { isError: boolean; error: unknown; refetch: () => unknown }; onClose: () => void }) {
+/** Not a component of its own, so the panel that is sliding in stays the same one when its content arrives. */
+function loadingDrawer(title: string, query: { isError: boolean; error: unknown; refetch: () => unknown }, onClose: () => void) {
   return <AppDrawer open onClose={onClose} title={title}>{query.isError ? <ErrorState message={resolveErrorMessage(query.error)} retry={() => void query.refetch()} /> : <p className="text-[13px] text-[color:var(--app-muted)]">Loading...</p>}</AppDrawer>
 }
 
@@ -353,7 +354,7 @@ function InvoiceDrawer({ projectId, invoiceId, canFlag, onOrder, onClose }: { pr
   const [action, setAction] = useState<InvoiceFormKey | null>(null)
   const { run, busy } = usePostAction(projectId)
   const done = () => setAction(null)
-  if (!detail.data) return <LoadingDrawer title="Invoice" query={detail} onClose={onClose} />
+  if (!detail.data) return loadingDrawer('Invoice', detail, onClose)
 
   const invoice = detail.data
   const actions = ([

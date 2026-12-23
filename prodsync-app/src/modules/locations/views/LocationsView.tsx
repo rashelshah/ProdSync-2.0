@@ -925,6 +925,7 @@ export function LocationsView() {
           {/* Header-Triggered History & Crew Notes Drawer */}
           {selectedLocation && detailQuery.data ? (
             <LocationHistoryDrawer
+              key={selectedLocation.id}
               open={historyDrawerOpen}
               onClose={() => {
                 setHistoryDrawerOverride(false)
