@@ -73,6 +73,12 @@ before(async () => {
 after(() => server.close())
 
 async function post(as, method, url, body, project = A) {
+  // A status change says what the person was looking at. Unless a test is about that, it is how things are now.
+  const seen = /^\/pipeline\/([^/]+)\/status$/.exec(url)
+  if (seen && !body.blind) {
+    const row = db.post_tasks.find(item => item.id === seen[1])
+    body = { from: row?.status ?? 'not_started', version: row?.version ?? 0, ...body }
+  }
   const response = await fetch(`${base}/api/projects/${project}/post${url}`, {
     method, headers: { Authorization: `Bearer ${id(as)}`, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body),
   })
@@ -512,4 +518,135 @@ test('nothing on one project can be reached through another', async () => {
   for (const link of [{ vendorId: VFX_A }, { unitId: id('ep 1') }, { sceneId: id('scene 12') }, { assigneeId: id('vfx crew') }]) assert.equal((await other('POST', '/pipeline', { kind: 'vfx_shot', codes: ['Y'], ...link })).status, 400)
   assert.deepEqual([ok(await other('GET', '/media')).drives, ok(await other('GET', '/pipeline')).tasks], [[], []])
   for (const as of ['driver', 'b supervisor']) for (const url of ['/media', '/media/rolls', '/pipeline', '/pipeline/options']) assert.equal((await post(as, 'GET', url)).status, 403)
+})
+
+// ─── Found while trying to break it ──────────────────────────────────────────
+
+test('a decision counts only for the version the reviewer was looking at', async () => {
+  const shot = await newTask({ vendorId: VFX_A })
+  const version = () => post('vendor A', 'POST', `/pipeline/${shot.id}/versions`, { link: 'x' })
+  const decide = body => post('vfx head', 'POST', `/pipeline/${shot.id}/status`, { status: 'approved', ...body })
+  ok(await version(), 201)
+  // The head opens version 1; the vendor sends version 2 before the head clicks Approve.
+  ok(await version(), 201)
+  assert.equal((await decide({ from: 'in_review', version: 1 })).status, 409)
+  assert.equal(db.post_tasks.find(row => row.id === shot.id).status, 'in_review')
+  assert.equal((await decide({ from: 'in_progress', version: 2 })).status, 409, 'nor on an old status')
+  assert.equal((await decide({ from: undefined, version: undefined, blind: true })).status, 400, 'saying what was seen is not optional')
+  ok(await decide({ from: 'in_review', version: 2 }))
+})
+
+test('an OTT executive\'s comment on a vendor\'s shot reaches the production, not the vendor', async () => {
+  const shot = await newTask({ vendorId: VFX_A })
+  ok(await post('ott exec', 'POST', `/pipeline/${shot.id}/notes`, { body: 'Is this shop any good?' }), 201)
+  const vendorSees = await task('vendor A', shot)
+  assert.ok(!vendorSees.raw.includes('any good') && !vendorSees.raw.includes('ott exec'))
+  assert.deepEqual(ok(await task('vfx head', shot)).events.map(event => [event.body, event.internal]), [['Is this shop any good?', true]])
+  assert.deepEqual(ok(await task('ott exec', shot)).events.map(event => [event.body, event.internal]), [['Is this shop any good?', false]], 'and is not told a vendor is involved')
+})
+
+test('a shot whose vendor has left the ledger does not look unassigned', async () => {
+  const shot = await newTask({ vendorId: SOUND })
+  const vendor = db.project_vendors.find(row => row.id === SOUND)
+  vendor.deleted_at = '2027-01-01T00:00:00Z'
+  assert.equal(ok(await task('supervisor', shot)).task.vendorName, 'Former vendor')
+  vendor.deleted_at = null
+})
+
+test('sizes: too small to store, or missing, is refused rather than saved as zero', async () => {
+  const add = body => post('data head', 'POST', '/media/storages', { name: `S${++count}`, capacityTb: 10, usedTb: 1, ...body })
+  for (const body of [{ capacityTb: 0.001 }, { capacityTb: null }, { usedTb: null }, { usedTb: '' }, { usedTb: true }, { capacityTb: '10' }]) assert.equal((await add(body)).status, 400, JSON.stringify(body))
+  assert.equal((await post('data head', 'PATCH', `/media/storages/${await volume()}`, { usedTb: null })).status, 400)
+  assert.equal((await post('dit', 'POST', '/media/drives', { label: 'TINY', capacityTb: 0.004 })).status, 400)
+  const kept = ok(await add({ capacityTb: 10.126, usedTb: 10.126 }), 201)
+  assert.equal(db.post_storages.find(row => row.id === kept.id).capacity_tb, 10.13, 'stored to two decimals, as the log says')
+  const roll = await newRoll({ sizeGb: 512.256 })
+  const logged = db.post_audit_logs.length
+  ok(await post('dit', 'PATCH', `/media/rolls/${roll.id}`, { sizeGb: 512.256 }))
+  assert.equal(db.post_audit_logs.length, logged, 'the same size again is not a change')
+})
+
+test('SAN: renaming a volume is not a new reading, and removing it twice is refused', async () => {
+  const san2 = ok(await post('data head', 'POST', '/media/storages', { name: 'SAN 2', capacityTb: 10, usedTb: 1 }), 201)
+  const url = `/media/storages/${san2.id}`
+  ok(await post('dit', 'PATCH', url, { usedTb: 5 }))
+  const row = db.post_storages.find(item => item.id === san2.id)
+  const readAt = row.read_at
+  ok(await post('data head', 'PATCH', url, { name: 'SAN Two' }))
+  assert.deepEqual([row.read_by_name, row.read_at, row.used_tb], ['dit', readAt, 5])
+  assert.deepEqual(db.post_audit_logs.at(-1).details, { name: { from: 'SAN 2', to: 'SAN Two' } })
+  const logged = db.post_audit_logs.length
+  ok(await post('data head', 'PATCH', url, {}))
+  assert.equal(db.post_audit_logs.length, logged)
+  const removed = await Promise.all([1, 2, 3].map(() => post('data head', 'DELETE', url)))
+  assert.deepEqual(removed.map(item => item.status).sort(), [200, 404, 404])
+  assert.equal(db.post_audit_logs.filter(item => item.entity_id === san2.id && item.action === 'removed SAN volume').length, 1)
+})
+
+test('drives: changing the label leaves the serial number and capacity alone', async () => {
+  const drive = ok(await post('dit', 'POST', '/media/drives', { label: 'KEEP-1', serial: 'SN-77', capacityTb: 4 }), 201)
+  assert.equal((await post('dit', 'PATCH', `/media/drives/${drive.id}`, { label: 'KEEP-2' })).status, 403)
+  ok(await post('data head', 'PATCH', `/media/drives/${drive.id}`, { label: 'KEEP-2' }))
+  const row = db.post_drives.find(item => item.id === drive.id)
+  assert.deepEqual([row.label, row.serial, row.capacity_tb], ['KEEP-2', 'SN-77', 4])
+  ok(await post('data head', 'PATCH', `/media/drives/${drive.id}`, { capacityTb: null }))
+  assert.equal(row.capacity_tb ?? db.post_drives.find(item => item.id === drive.id).capacity_tb, null)
+})
+
+test('the board can be narrowed to one episode, and vendors are offered only episodes they work on', async () => {
+  db.post_units.push({ id: id('ep 20'), project_id: A, kind: 'episode', number: 20, title: '', deleted_at: null }, { id: id('ep 21'), project_id: A, kind: 'episode', number: 21, title: 'Secret finale', deleted_at: null })
+  const mine = await newTask({ vendorId: VFX_A, unitId: id('ep 20') })
+  await newTask({ vendorId: VFX_B, unitId: id('ep 21') })
+  const head = ok(await post('vfx head', 'GET', `/pipeline?unitId=${id('ep 20')}`))
+  assert.deepEqual(head.tasks.map(row => row.id), [mine.id])
+  assert.ok(head.units.some(unit => unit.label.includes('Secret finale')))
+  const vendor = await post('vendor A', 'GET', '/pipeline')
+  assert.ok(vendor.body.units.some(unit => unit.id === id('ep 20')) && !vendor.raw.includes('Secret finale'))
+})
+
+test('every role: what it can do on a vendor\'s shot', async () => {
+  const expected = {
+    // status, version, note, edit
+    supervisor: [200, 201, 201, 200], 'vfx head': [200, 201, 201, 200], 'vfx crew': [200, 201, 201, 403], 'vendor A': [200, 201, 201, 403],
+    'vendor B': [404, 404, 404, 403], 'sound vendor': [404, 404, 404, 403], 'sound head': [403, 403, 403, 403], mixer: [403, 403, 403, 403], dit: [403, 403, 403, 403], runner: [403, 403, 403, 403],
+    qc: [403, 403, 403, 403], accountant: [403, 403, 403, 403], director: [403, 403, 201, 403], owner: [403, 403, 201, 403], 'ott exec': [403, 403, 201, 403], driver: [403, 403, 403, 403],
+  }
+  for (const [as, codes] of Object.entries(expected)) {
+    const shot = await newTask({ vendorId: VFX_A })
+    const got = [
+      await post(as, 'POST', `/pipeline/${shot.id}/status`, { status: 'in_progress' }), await post(as, 'POST', `/pipeline/${shot.id}/versions`, { link: 'x' }),
+      await post(as, 'POST', `/pipeline/${shot.id}/notes`, { body: 'x' }), await post(as, 'PATCH', `/pipeline/${shot.id}`, { title: 'x' }),
+    ]
+    assert.deepEqual(got.map(row => row.status), codes, as)
+  }
+})
+
+test('someone removed from Post, or whose vendor access ended, is out at once', async () => {
+  const [shot, drive] = [await newTask({ vendorId: VFX_B }), await newDrive()]
+  ok(await move('dit', drive, 1, { kind: 'handover', to: { type: 'vendor', id: VFX_B } }), 201)
+  ok(await post('supervisor', 'DELETE', `/vendors/${VFX_B}`))
+  for (const url of ['/pipeline', `/pipeline/${shot.id}`, '/media']) assert.equal((await post('vendor B', 'GET', url)).status, 403, url)
+  // The production still sees who has the work and the drive, and can take both back.
+  assert.equal(ok(await task('supervisor', shot)).task.vendorName, 'VFX House B')
+  assert.equal((await driveState('dit', drive)).custody.holder, 'VFX House B')
+  assert.equal((await post('supervisor', 'POST', '/pipeline', { kind: 'vfx_shot', codes: ['LATE'], vendorId: VFX_B })).status, 400)
+  ok(await post('supervisor', 'PATCH', `/pipeline/${shot.id}`, { title: 'An unrelated edit still works' }))
+  ok(await post('supervisor', 'PATCH', `/pipeline/${shot.id}`, { vendorId: null }))
+  ok(await move('dit', drive, 2, { kind: 'handover', to: { type: 'member', id: id('dit') } }), 201)
+})
+
+test('odd addresses and bodies get a clear refusal, never a server error', async () => {
+  const [drive, roll, shot] = [await newDrive(), await newRoll(), await newTask()]
+  const calls = [
+    ['GET', '/pipeline?stage=vfx&stage=di'], ['GET', '/pipeline?stage=constructor'], ['GET', '/pipeline?offset=-1'], ['GET', '/pipeline?offset=1e99'], ['GET', '/pipeline?unitId=x'], ['GET', '/pipeline/nope'],
+    ['GET', '/media/rolls?state=weird'], ['GET', '/media/rolls?offset=abc'], ['GET', '/media/drives/nope'], ['GET', '/media/rolls/nope/checks'], ['PATCH', '/media/storages/nope', { usedTb: 1 }],
+    ['POST', '/pipeline', { kind: 'constructor', codes: ['A'] }], ['POST', '/pipeline', { kind: '__proto__', codes: ['A'] }], ['POST', '/pipeline', []], ['POST', '/pipeline', { kind: 'vfx_shot', codes: [null] }],
+    ['PATCH', `/pipeline/${shot.id}`, { dueDate: 'tomorrow' }], ['PATCH', `/pipeline/${shot.id}`, { title: null }], ['POST', `/pipeline/${shot.id}/status`, { status: 'toString' }], ['POST', `/pipeline/${shot.id}/versions`, { link: '   ' }],
+    ['POST', `/media/drives/${drive.id}/moves`, { kind: 'handover', after: '1', to: { type: 'other', name: 'Vault' } }], ['POST', `/media/drives/${drive.id}/moves`, { kind: 'stolen', after: 1 }], ['POST', `/media/drives/${drive.id}/moves`, { kind: 'missing', after: 1, note: 'x'.repeat(5000) }],
+    ['PATCH', `/media/rolls/${roll.id}`, { shootDate: null }], ['PATCH', `/media/rolls/${roll.id}`, { roll: '' }], ['PATCH', `/media/rolls/${roll.id}`, { clipCount: 1e12 }],
+  ]
+  for (const [method, url, body] of calls) {
+    const { status, raw } = await post('supervisor', method, url, body)
+    assert.equal(status, 400, `${method} ${url} ${JSON.stringify(body)?.slice(0, 80)} gave ${status} ${raw.slice(0, 120)}`)
+  }
 })

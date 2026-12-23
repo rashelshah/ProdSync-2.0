@@ -19,7 +19,9 @@ type Algorithm = keyof typeof CHECKSUM_LENGTHS
 
 const id = z.string().uuid()
 const text = (max: number) => z.string().trim().max(max)
-const terabytes = z.coerce.number().min(0).max(1_000_000)
+// Kept to two decimals, like the columns. Not coerced: an empty value must not become a size of zero.
+const size = z.number().min(0).max(1_000_000).transform(value => Math.round(value * 100) / 100)
+const capacity = size.pipe(z.number().positive('Enter at least 0.01 TB.'))
 const checksumFields = {
   algorithm: z.enum(Object.keys(CHECKSUM_LENGTHS) as [Algorithm, ...Algorithm[]]),
   checksum: z.string().trim().toLowerCase().min(1).max(128),
@@ -27,9 +29,10 @@ const checksumFields = {
 const driveSchema = z.object({
   label: text(80).min(1, 'Enter the drive\'s label.'),
   serial: text(120).default(''),
-  capacityTb: terabytes.positive().nullish(),
+  capacityTb: capacity.nullish(),
   location: text(160).default(''),
 })
+const updateDriveSchema = z.object({ label: driveSchema.shape.label, serial: text(120), capacityTb: capacity.nullable() }).partial()
 const moveSchema = z.object({
   kind: z.enum(['handover', 'received', 'missing', 'retired']),
   /** The last custody line this person was looking at. */
@@ -48,8 +51,8 @@ const rollFields = {
   shootDate: dateSchema.refine(value => value !== null, 'Choose the shoot date.'),
   camera: text(40),
   scenes: text(200),
-  clipCount: z.coerce.number().int().min(0).max(100_000).nullable(),
-  sizeGb: z.coerce.number().min(0).max(1_000_000).nullable(),
+  clipCount: z.number().int().min(0).max(100_000).nullable(),
+  sizeGb: size.nullable(),
   notes: text(2000),
   driveId: id.nullable(),
 }
@@ -76,7 +79,7 @@ const rollQuerySchema = z.object({
   search: text(80).optional(),
   offset: z.coerce.number().int().min(0).default(0),
 })
-const storageSchema = z.object({ name: text(80).min(1, 'Enter a name.'), capacityTb: terabytes.positive(), usedTb: terabytes })
+const storageSchema = z.object({ name: text(80).min(1, 'Enter a name.'), capacityTb: capacity, usedTb: size })
 
 interface DriveRow { id: string; label: string; serial: string; capacity_tb: number | string | null }
 interface MoveRow {
@@ -308,16 +311,17 @@ mediaRouter.patch('/drives/:driveId', requirePost('media', 'write'), asyncHandle
   const actor = actorOf(req)
   requireManager(actor.post)
   const { drive } = await loadDrive(actor.projectId, String(req.params.driveId))
-  const payload = driveSchema.omit({ location: true }).parse(req.body)
+  const payload = updateDriveSchema.parse(req.body)
+  const before = { label: drive.label, serial: drive.serial, capacityTb: number(drive.capacity_tb) }
+  const changed = (['label', 'serial', 'capacityTb'] as const).filter(key => payload[key] !== undefined && payload[key] !== before[key])
+  if (changed.length === 0) return res.json({ ok: true })
   const { error } = await adminClient.from('post_drives')
-    .update({ label: payload.label, serial: payload.serial, capacity_tb: payload.capacityTb ?? null }).eq('project_id', actor.projectId).eq('id', drive.id)
+    .update(Object.fromEntries(changed.map(key => [key === 'capacityTb' ? 'capacity_tb' : key, payload[key]]))).eq('project_id', actor.projectId).eq('id', drive.id)
   if (error) throwDuplicate(error, 'This project already has a drive with that label.')
-  const details = {
-    ...(drive.label !== payload.label && { label: { from: drive.label, to: payload.label } }),
-    ...(drive.serial !== payload.serial && { serial: { from: drive.serial, to: payload.serial } }),
-    ...(number(drive.capacity_tb) !== (payload.capacityTb ?? null) && { capacityTb: { from: number(drive.capacity_tb), to: payload.capacityTb ?? null } }),
-  }
-  if (Object.keys(details).length > 0) await audit(actor, { ...DATA, action: 'updated drive', entity: 'drive', entityId: drive.id, label: payload.label, details })
+  await audit(actor, {
+    ...DATA, action: 'updated drive', entity: 'drive', entityId: drive.id, label: payload.label ?? drive.label,
+    details: Object.fromEntries(changed.map(key => [key, { from: before[key], to: payload[key] }])),
+  })
   res.json({ ok: true })
 }))
 
@@ -567,25 +571,29 @@ mediaRouter.post('/storages', requirePost('media', 'write'), requireIdempotency(
 
 mediaRouter.patch('/storages/:storageId', requirePost('media', 'write'), asyncHandler(async (req, res) => {
   const actor = actorOf(req)
-  const before = await loadStorage(actor.projectId, String(req.params.storageId))
+  const row = await loadStorage(actor.projectId, String(req.params.storageId))
+  const before = { name: row.name, capacityTb: Number(row.capacity_tb), usedTb: Number(row.used_tb) }
   const payload = storageSchema.partial().parse(req.body)
-  const after = { name: payload.name ?? before.name, capacityTb: payload.capacityTb ?? Number(before.capacity_tb), usedTb: payload.usedTb ?? Number(before.used_tb) }
-  if (after.name !== before.name || after.capacityTb !== Number(before.capacity_tb)) requireManager(actor.post)
+  const after = { ...before, ...payload }
+  // The same number again is still a fresh reading; the name or capacity alone is not.
+  const reading = payload.usedTb !== undefined
+  const changed = (['name', 'capacityTb'] as const).filter(key => after[key] !== before[key])
+  if (changed.length > 0) requireManager(actor.post)
+  if (changed.length === 0 && !reading) return res.json({ ok: true })
   assertFits(after.usedTb, after.capacityTb)
 
-  const { error } = await adminClient.from('post_storages').update({
-    name: after.name, capacity_tb: after.capacityTb, used_tb: after.usedTb,
-    // The same number again is still a fresh reading.
-    ...(payload.usedTb !== undefined && { read_at: new Date().toISOString(), read_by_name: actor.name }),
-  }).eq('project_id', actor.projectId).eq('id', before.id)
+  const { data, error } = await adminClient.from('post_storages').update({
+    ...(changed.includes('name') && { name: after.name }),
+    ...(changed.includes('capacityTb') && { capacity_tb: after.capacityTb }),
+    ...(reading && { used_tb: after.usedTb, read_at: new Date().toISOString(), read_by_name: actor.name }),
+  }).eq('project_id', actor.projectId).eq('id', row.id).is('deleted_at', null).select('id')
+  // Someone else changed the other number in the meantime, and together they no longer fit.
+  if (error?.code === '23514') throw new HttpError(409, 'Someone else just changed this volume. Reload and try again.')
   if (error) throwDuplicate(error, 'This project already has a SAN volume with that name.')
+  if (!data?.length) throw new HttpError(404, 'That SAN volume no longer exists.')
   await audit(actor, {
-    ...DATA, action: 'updated SAN volume', entity: 'storage', entityId: before.id, label: after.name,
-    details: {
-      ...(after.name !== before.name && { name: { from: before.name, to: after.name } }),
-      ...(after.capacityTb !== Number(before.capacity_tb) && { capacityTb: { from: Number(before.capacity_tb), to: after.capacityTb } }),
-      usedTb: { from: Number(before.used_tb), to: after.usedTb },
-    },
+    ...DATA, action: 'updated SAN volume', entity: 'storage', entityId: row.id, label: after.name,
+    details: Object.fromEntries([...changed, ...(reading ? ['usedTb' as const] : [])].map(key => [key, { from: before[key], to: after[key] }])),
   })
   res.json({ ok: true })
 }))
@@ -594,8 +602,10 @@ mediaRouter.delete('/storages/:storageId', requirePost('media', 'write'), asyncH
   const actor = actorOf(req)
   requireManager(actor.post)
   const storage = await loadStorage(actor.projectId, String(req.params.storageId))
-  const { error } = await adminClient.from('post_storages').update({ deleted_at: new Date().toISOString() }).eq('project_id', actor.projectId).eq('id', storage.id)
+  const { data, error } = await adminClient.from('post_storages').update({ deleted_at: new Date().toISOString() })
+    .eq('project_id', actor.projectId).eq('id', storage.id).is('deleted_at', null).select('id')
   if (error) throw error
+  if (!data?.length) throw new HttpError(404, 'That SAN volume no longer exists.')
   await audit(actor, { ...DATA, action: 'removed SAN volume', entity: 'storage', entityId: storage.id, label: storage.name })
   res.json({ ok: true })
 }))

@@ -47,7 +47,9 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
 
   if (list.isLoading) return <LoadingState message="Loading the pipeline..." />
   if (!list.data) return <ErrorState message={resolveErrorMessage(list.error)} retry={() => void list.refetch()} />
-  const { tasks, total, counts, kinds } = list.data
+  const { tasks, total, counts, kinds, units } = list.data
+  // The last item of the last page can go away while someone is on it.
+  if (page > 1 && tasks.length === 0 && !list.isPlaceholderData) setPage(1)
   const stages = STAGES.filter(([stage]) => !isVendor || counts[stage].total > 0)
   const filtered = Object.values(filters).some(Boolean)
   const showsPeople = tasks.some(task => task.vendorName !== undefined)
@@ -77,6 +79,7 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput label="Search code, title, scene" onSearch={search => filter({ search })} />
         <div className="w-full sm:w-48"><AppSelect ariaLabel="Status" value={filters.status} options={STATUS_OPTIONS} onChange={status => filter({ status })} /></div>
+        {units.length > 1 ? <div className="w-full sm:w-48"><AppSelect ariaLabel="Episode or reel" value={filters.unitId} options={[{ value: '', label: 'All episodes and reels' }, ...units.map(unit => ({ value: unit.id, label: unit.label }))]} onChange={unitId => filter({ unitId })} /></div> : null}
         {canHaveWork ? <button type="button" aria-pressed={Boolean(filters.mine)} className={`${FORM_BTN_SECONDARY} ${filters.mine ? '!border-[color:var(--app-accent)] !text-[color:var(--app-accent)]' : ''}`} onClick={() => filter({ mine: filters.mine ? '' : '1' })}>Given to me</button> : null}
       </div>
 
@@ -279,9 +282,20 @@ function StatusForm({ projectId, task, vendorSees, onDone }: ActionProps & { ven
   const { run, busy } = usePostAction(projectId)
   const [status, setStatus] = useState<TaskStatus>(task.status === 'in_review' && task.nextStatuses.includes('approved') ? 'approved' : task.nextStatuses[0])
   const [note, setNote] = useState('')
+  // As it was when this form was opened, not as it may have become since.
+  const [seen] = useState(task)
+  const changed = seen.status !== task.status || seen.version !== task.version
   const required = status === 'changes_requested'
+  if (changed) {
+    return (
+      <div className="space-y-3">
+        <p role="alert" className="text-[13px] text-[color:var(--app-text)]">This changed while you had it open. Look at the latest version in the history, then decide.</p>
+        <button type="button" className={FORM_BTN_SECONDARY} onClick={onDone}>OK</button>
+      </div>
+    )
+  }
   return (
-    <form className="space-y-4" onSubmit={event => { event.preventDefault(); run(() => postPipelineService.setStatus(projectId, task.id, status, note), `${task.code}: ${STATUS[status].label.toLowerCase()}.`, onDone) }}>
+    <form className="space-y-4" onSubmit={event => { event.preventDefault(); run(() => postPipelineService.setStatus(projectId, seen, status, note), `${task.code}: ${STATUS[status].label.toLowerCase()}.`, onDone) }}>
       <FormField label="New status"><AppSelect ariaLabel="New status" value={status} options={task.nextStatuses.map(value => ({ value, label: STATUS[value].label }))} onChange={value => setStatus(value as TaskStatus)} /></FormField>
       <FormField label={required ? 'What needs to change?' : 'Note'} required={required} hint={vendorSees ? 'The vendor sees this' : required ? undefined : 'Optional'}><textarea aria-label={required ? 'What needs to change?' : 'Note'} required={required} maxLength={4000} className={FORM_TEXTAREA_CLASS} value={note} onChange={event => setNote(event.target.value)} /></FormField>
       <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Save status'}</button>

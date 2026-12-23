@@ -99,6 +99,7 @@ export interface PipelinePage {
   tasks: PostTask[]
   total: number
   counts: Record<PostStage, { total: number; approved: number; inReview: number }>
+  units: Array<{ id: string; label: string }>
   /** The kinds of work this person may add. */
   kinds: Array<{ key: string; title: string; stage: PostStage }>
 }
@@ -140,7 +141,7 @@ export const postMediaService = {
   drive: (projectId: string, id: string) =>
     send<{ label: string; moves: Array<DriveCustody & { from: string | null; note: string; loggedBy: string }>; rolls: PostRoll[] }>(`${media(projectId)}/drives/${id}`),
   addDrive: (projectId: string, drive: { label: string; serial: string; capacityTb: number | null; location: string }) => send(`${media(projectId)}/drives`, 'POST', drive),
-  updateDrive: (projectId: string, id: string, drive: { label: string; serial: string; capacityTb: number | null }) => send(`${media(projectId)}/drives/${id}`, 'PATCH', drive),
+  updateDrive: (projectId: string, id: string, drive: Partial<{ label: string; serial: string; capacityTb: number | null }>) => send(`${media(projectId)}/drives/${id}`, 'PATCH', drive),
   moveDrive: (projectId: string, id: string, move: DriveMoveInput) => send(`${media(projectId)}/drives/${id}/moves`, 'POST', move),
 
   rolls: (projectId: string, filters: { state: string; search: string }, offset: number) => send<{ rolls: PostRoll[]; total: number }>(`${media(projectId)}/rolls${query({ ...filters, offset })}`),
@@ -162,7 +163,9 @@ export const postPipelineService = {
   detail: (projectId: string, id: string) => send<{ task: PostTask; canComment: boolean; canShare: boolean; events: TaskEvent[] }>(`${pipeline(projectId)}/${id}`),
   add: (projectId: string, work: TaskFields & { kind: string; codes: string[] }) => send<{ ids: string[] }>(pipeline(projectId), 'POST', work),
   update: (projectId: string, id: string, changes: Partial<TaskFields & { code: string }>) => send(`${pipeline(projectId)}/${id}`, 'PATCH', changes),
-  setStatus: (projectId: string, id: string, status: TaskStatus, note: string) => send(`${pipeline(projectId)}/${id}/status`, 'POST', { status, note }),
+  /** Sends what was on screen too, so a decision never lands on a version the person has not seen. */
+  setStatus: (projectId: string, seen: Pick<PostTask, 'id' | 'status' | 'version'>, status: TaskStatus, note: string) =>
+    send(`${pipeline(projectId)}/${seen.id}/status`, 'POST', { status, from: seen.status, version: seen.version, note }),
   submitVersion: (projectId: string, id: string, version: { link: string; checksum: string; note: string }) => send<{ version: number }>(`${pipeline(projectId)}/${id}/versions`, 'POST', version),
   addNote: (projectId: string, id: string, body: string, shared: boolean) => send(`${pipeline(projectId)}/${id}/notes`, 'POST', { body, shared }),
 }

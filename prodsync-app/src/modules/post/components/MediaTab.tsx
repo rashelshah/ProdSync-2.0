@@ -200,6 +200,8 @@ function Rolls({ projectId, media, summary, open }: { projectId: string; media: 
     queryFn: () => postMediaService.rolls(projectId, { state, search }, (page - 1) * PAGE),
     placeholderData: keepPreviousData,
   })
+  // The last roll of the last page can go away while someone is on it.
+  if (page > 1 && rolls.data?.rolls.length === 0 && !rolls.isPlaceholderData) setPage(1)
   const labels = new Map(drives.map(drive => [drive.id, drive.label]))
 
   return (
@@ -267,13 +269,13 @@ function DriveForm({ projectId, drive, onClose }: { projectId: string; drive?: P
   const save = () => {
     const { location, ...rest } = form
     const input = { ...rest, capacityTb: optionalNumber(form.capacityTb) }
-    run(() => (drive ? postMediaService.updateDrive(projectId, drive.id, input) : postMediaService.addDrive(projectId, { ...input, location })), `${form.label} saved.`, onClose)
+    run(() => (drive ? postMediaService.updateDrive(projectId, drive.id, changedFields({ label: drive.label, serial: drive.serial, capacityTb: drive.capacityTb }, input)) : postMediaService.addDrive(projectId, { ...input, location })), `${form.label} saved.`, onClose)
   }
   return (
     <FormModal title={drive ? `Edit ${drive.label}` : 'Add drive'} subtitle={drive ? undefined : 'It is logged as being with you until you hand it over.'} busy={busy} onSubmit={save} onClose={onClose}>
       <FormField label="Label on the drive" required className="sm:col-span-2"><input aria-label="Label on the drive" required maxLength={80} placeholder="SHUTTLE-01" className={FORM_INPUT_CLASS} value={form.label} onChange={event => setForm({ ...form, label: event.target.value })} /></FormField>
       <FormField label="Serial number" hint="Optional"><input aria-label="Serial number" maxLength={120} className={FORM_INPUT_CLASS} value={form.serial} onChange={event => setForm({ ...form, serial: event.target.value })} /></FormField>
-      <FormField label="Capacity (TB)" hint="Optional"><input aria-label="Capacity (TB)" type="number" min={0.001} step="any" className={FORM_INPUT_CLASS} value={form.capacityTb} onChange={event => setForm({ ...form, capacityTb: event.target.value })} /></FormField>
+      <FormField label="Capacity (TB)" hint="Optional"><input aria-label="Capacity (TB)" type="number" min={0.01} step="any" className={FORM_INPUT_CLASS} value={form.capacityTb} onChange={event => setForm({ ...form, capacityTb: event.target.value })} /></FormField>
       {drive ? null : <FormField label="Where is it?" hint="Optional" className="sm:col-span-2"><input aria-label="Where is it?" maxLength={160} placeholder="Set, camera truck" className={FORM_INPUT_CLASS} value={form.location} onChange={event => setForm({ ...form, location: event.target.value })} /></FormField>}
     </FormModal>
   )
@@ -456,15 +458,17 @@ function StorageForm({ projectId, storage, canManage, onClose }: { projectId: st
   const save = () => {
     const usedTb = Number(form.usedTb)
     const input = { name: form.name, capacityTb: Number(form.capacityTb), usedTb }
+    // Renaming is not a reading, but saving an unchanged form is: the number was checked and is still right.
+    const changes = storage ? changedFields({ name: storage.name, capacityTb: storage.capacityTb, usedTb: storage.usedTb }, input) : {}
     run(() => (!storage ? postMediaService.addStorage(projectId, input)
-      : postMediaService.updateStorage(projectId, storage.id, { ...changedFields({ name: storage.name, capacityTb: storage.capacityTb, usedTb: storage.usedTb }, input), usedTb })), `${form.name} saved.`, onClose)
+      : postMediaService.updateStorage(projectId, storage.id, Object.keys(changes).length > 0 ? changes : { usedTb })), `${form.name} saved.`, onClose)
   }
   return (
     <FormModal title={storage ? `Update ${storage.name}` : 'Add SAN volume'} busy={busy} onSubmit={save} onClose={onClose}>
       {canManage ? (
         <>
           <FormField label="Name" required className="sm:col-span-2"><input aria-label="Name" required maxLength={80} placeholder="SAN 1" className={FORM_INPUT_CLASS} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></FormField>
-          <FormField label="Capacity (TB)" required><input aria-label="Capacity (TB)" type="number" required min={0.001} step="any" className={FORM_INPUT_CLASS} value={form.capacityTb} onChange={event => setForm({ ...form, capacityTb: event.target.value })} /></FormField>
+          <FormField label="Capacity (TB)" required><input aria-label="Capacity (TB)" type="number" required min={0.01} step="any" className={FORM_INPUT_CLASS} value={form.capacityTb} onChange={event => setForm({ ...form, capacityTb: event.target.value })} /></FormField>
         </>
       ) : null}
       <FormField label="Used now (TB)" required><input aria-label="Used now (TB)" type="number" required min={0} max={form.capacityTb || undefined} step="any" className={FORM_INPUT_CLASS} value={form.usedTb} onChange={event => setForm({ ...form, usedTb: event.target.value })} /></FormField>
