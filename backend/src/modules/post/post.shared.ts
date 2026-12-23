@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express'
 import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
 import { HttpError } from '../../utils/httpError'
-import { postCan, resolvePostAccess, type PostAccess, type PostAction, type PostArea } from '../../utils/postRoles'
+import { getPostRole, postCan, resolvePostAccess, type PostAccess, type PostAction, type PostArea } from '../../utils/postRoles'
 import { resolveProjectRole } from '../../utils/projectRoles'
 
 export const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a valid date.')
@@ -98,6 +98,10 @@ export async function loadVendors(projectId: string) {
   return ((data ?? []) as Array<{ id: string; name: string; post_vendor_type: string | null }>)
     .map(row => ({ id: row.id, name: row.name, type: row.post_vendor_type }))
 }
+
+/** Heads give work to their own department's vendors, Post admins to anyone's. */
+export const canHire = (post: PostAccess, vendorType: string | null) =>
+  Boolean(vendorType && (post.tier !== 'dept_head' || getPostRole(vendorType)?.department === post.department))
 
 export async function loadPostVendor(projectId: string, vendorId: string) {
   const vendor = (await loadVendors(projectId)).find(item => item.id === vendorId)

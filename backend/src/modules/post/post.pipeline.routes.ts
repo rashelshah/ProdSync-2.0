@@ -4,9 +4,9 @@ import { adminClient } from '../../config/supabaseClient'
 import { requireIdempotency } from '../../middleware/idempotency.middleware'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
-import { canPost, getPostRole, hidesPeople, isNetworkRole, visibleAuthor, type PostAccess } from '../../utils/postRoles'
+import { canPost, hidesPeople, isNetworkRole, visibleAuthor, type PostAccess } from '../../utils/postRoles'
 import { getTaskKind, managesTask, nextStatuses, POST_STAGES, TASK_KINDS, TASK_STATUSES, worksOnTask, type PostStage, type TaskStatus } from '../../utils/postTasks'
-import { actorOf, audit, dateSchema, fetchAll, loadMembers, loadUnits, loadVendors, requirePost, userNames } from './post.shared'
+import { actorOf, audit, canHire, dateSchema, fetchAll, loadMembers, loadUnits, loadVendors, requirePost, userNames } from './post.shared'
 
 // Editorial, VFX, DI and Sound: /api/projects/:projectId/post/pipeline
 export const pipelineRouter = Router({ mergeParams: true })
@@ -205,7 +205,6 @@ pipelineRouter.get('/options', requirePost('pipeline', 'manage'), asyncHandler(a
 const inReach = (post: PostAccess, department: string | null | undefined) => post.tier !== 'dept_head' || department === post.department
 const canBeAssigned = (post: PostAccess, target: PostAccess | null) =>
   Boolean(target && ['admin', 'dept_head', 'crew'].includes(target.tier) && inReach(post, target.department))
-const canHire = (post: PostAccess, vendorType: string | null) => Boolean(vendorType && inReach(post, getPostRole(vendorType)?.department))
 
 const ONE_OWNER = 'Give the work to a person or to a vendor, not both.'
 

@@ -80,11 +80,13 @@ export function managesClearance(post: PostAccess, kind: string) {
 
 /** An OTT executive follows clearances but does not grant them: that is the production's own legal decision. */
 export function approvesClearances(post: PostAccess) {
-  return canPost(post, 'legal', 'approve') && !hidesPeople(post)
+  // Of the QC team, S&P alone: the others check picture and sound, not rights.
+  return canPost(post, 'legal', 'approve') && !hidesPeople(post) && (post.tier !== 'qc' || post.role === 'sp_coordinator')
 }
 
 /** Licences can state fees, so only the people who handle them open the documents. */
 export function opensLicences(post: PostAccess, kind: string) {
+  if (post.tier === 'qc') return approvesClearances(post)
   return !hidesPeople(post) && (post.tier !== 'dept_head' || managesClearance(post, kind))
 }
 

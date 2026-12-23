@@ -5,7 +5,7 @@ import { requireIdempotency } from '../../middleware/idempotency.middleware'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
 import {
-  deliverableRights, DELIVERABLE_KINDS, DELIVERABLE_OPEN, known, MILESTONES, readMilestones,
+  deliverableRights, DELIVERABLE_KINDS, DELIVERABLE_OPEN, isExpired, known, MILESTONES, readMilestones,
   type DeliverableStatus, type Milestone, type SignOffRow,
 } from '../../utils/postDelivery'
 import { canPost, hidesPeople, visibleAuthor, type PostAccess } from '../../utils/postRoles'
@@ -174,7 +174,7 @@ deliveryRouter.get('/', asyncHandler(async (req, res) => {
 type TaskItem = { id: string; unit_id: string | null; kind: string; code: string; status: string; version: number }
 type ClearanceItem = { id: string; unit_id: string | null; status: string; version: number; expires_on: string | null }
 
-/** Every episode and reel with what its three milestones depend on. */
+/** Every episode and reel with what its three milestones depend on, and the open work that belongs to none of them. */
 async function loadProgress(projectId: string) {
   const [units, tasks, deliverables, clearances, signOffs] = await Promise.all([
     adminClient.from('post_units').select('id, picture_lock_date, finishing_date, delivery_date').eq('project_id', projectId).is('deleted_at', null),
@@ -191,7 +191,7 @@ async function loadProgress(projectId: string) {
   const labels = await loadUnits(projectId)
   const dates = new Map(((units.data ?? []) as Array<{ id: string; picture_lock_date: string | null; finishing_date: string | null; delivery_date: string | null }>).map(unit => [unit.id, unit] as const))
 
-  return labels.map(unit => {
+  const progress = labels.map(unit => {
     const of = <T extends { unit_id: string | null }>(rows: T[]) => rows.filter(row => row.unit_id === unit.id)
     const own = {
       tasks: of(tasks),
@@ -208,6 +208,7 @@ async function loadProgress(projectId: string) {
       milestones: readMilestones({ ...own, signOffs: of(signOffs) }).map(item => ({ ...item, targetDate: targets[item.milestone] })),
     }
   })
+  return { units: progress, unplaced: tasks.filter(task => !task.unit_id && task.status !== 'approved').length }
 }
 
 /** The latest cut of each edit that is up for viewing. */
@@ -227,18 +228,19 @@ async function loadScreeners(projectId: string, tasks: TaskItem[]) {
 deliveryRouter.get('/progress', asyncHandler(async (req, res) => {
   const { post, projectId } = actorOf(req)
   if (post.tier === 'vendor') throw new HttpError(403, 'Your Post Production role does not allow this.')
-  const units = await loadProgress(projectId)
+  const { units, unplaced } = await loadProgress(projectId)
   const screeners = await loadScreeners(projectId, units.flatMap(unit => unit.tasks))
   const done = (rows: Array<{ status: string }>, status: string) => ({ done: rows.filter(row => row.status === status).length, total: rows.length })
   res.json({
     signsAs: canPost(post, 'deliverables', 'sign_off') ? (hidesPeople(post) ? 'network' : 'production') : null,
+    unplaced,
     units: units.map(unit => ({
       id: unit.id,
       label: unit.label,
       milestones: unit.milestones,
       pipeline: done(unit.tasks, 'approved'),
       deliverables: done(unit.deliverables, 'passed'),
-      clearances: done(unit.clearances, 'cleared'),
+      clearances: { done: unit.clearances.filter(row => row.status === 'cleared' && !isExpired(row)).length, total: unit.clearances.length },
       screeners: screeners.filter(item => item.unitId === unit.id),
     })),
   })
@@ -248,7 +250,7 @@ deliveryRouter.post('/sign-offs', requirePost('deliverables', 'sign_off'), requi
   const actor = actorOf(req)
   const payload = signOffSchema.parse(req.body)
   if (payload.decision === 'declined' && !payload.note) throw new HttpError(400, 'Say what needs to change.')
-  const unit = (await loadProgress(actor.projectId)).find(item => item.id === payload.unitId)
+  const unit = (await loadProgress(actor.projectId)).units.find(item => item.id === payload.unitId)
   if (!unit) throw new HttpError(404, 'That episode or reel no longer exists.')
   const now = unit.milestones.find(item => item.milestone === payload.milestone)!
   const network = hidesPeople(actor.post)
@@ -359,8 +361,12 @@ deliveryRouter.patch('/:itemId', requirePost('deliverables', 'manage'), asyncHan
   if (locked && !DELIVERABLE_OPEN.includes(item.status)) throw new HttpError(409, LOCKED)
   await checkLinks(actor.projectId, changed.includes('unitId') ? [payload.unitId!] : [], changed.includes('vendorId') ? payload.vendorId : null)
 
-  const query = adminClient.from('post_deliverables').update(Object.fromEntries(changed.map(key => [FIELD_COLUMNS[key], payload[key]])))
+  // A new vendor starts with their own file, not with someone else's marked as ready to submit.
+  const startsOver = changed.includes('vendorId') && Boolean(payload.vendorId) && item.status === 'uploaded'
+  let query = adminClient.from('post_deliverables')
+    .update({ ...Object.fromEntries(changed.map(key => [FIELD_COLUMNS[key], payload[key]])), ...(startsOver && { status: 'waiting' }) })
     .eq('project_id', actor.projectId).eq('id', item.id).is('deleted_at', null)
+  if (changed.includes('vendorId')) query = query.eq('status', item.status)
   const { data, error } = await (locked ? query.in('status', DELIVERABLE_OPEN) : query).select(COLUMNS)
   if (error) throwNameTaken(error)
   if (!data?.length) throw new HttpError(409, 'Someone else just changed this. Reload and try again.')

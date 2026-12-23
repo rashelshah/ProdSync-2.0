@@ -21,6 +21,7 @@ const STATUS: Record<ClearanceStatus, { label: string; variant: 'idle' | 'pendin
   rejected: { label: 'Sent back', variant: 'flagged' },
 }
 const badge = (item: Clearance) => (item.status === 'cleared' && item.expired ? { label: 'Expired', variant: 'critical' as const } : STATUS[item.status])
+const coverage = (item: Clearance) => (item.unitId ? item.unitLabel ?? 'A removed episode' : 'Whole project')
 const FILTERS = [{ value: '', label: 'Any status' }, ...Object.entries(STATUS).map(([value, { label }]) => ({ value, label })), { value: 'expired', label: 'Expired' }]
 const SECTIONS = [['clearances', 'Clearances'], ['cues', 'Music cue sheet']] as const
 
@@ -44,7 +45,7 @@ function Clearances({ projectId, me, data }: { projectId: string; me: PostOvervi
   const [adding, setAdding] = useState(false)
   const { clearances, units, kinds } = data
   const shown = clearances.filter(item =>
-    (!filters.status || (filters.status === 'expired' ? item.expired : item.status === filters.status))
+    (!filters.status || (filters.status === 'expired' ? item.expired : item.status === filters.status && !(item.status === 'cleared' && item.expired)))
     // One for the whole project belongs to every episode.
     && (!filters.unitId || !item.unitId || item.unitId === filters.unitId))
   const cleared = clearances.filter(item => item.status === 'cleared' && !item.expired).length
@@ -78,7 +79,7 @@ function Clearances({ projectId, me, data }: { projectId: string; me: PostOvervi
                 </div>
               ),
             },
-            { key: 'unit', label: 'For', render: item => <span className="block truncate" title={item.unitLabel ?? undefined}>{item.unitLabel ?? 'Whole project'}</span> },
+            { key: 'unit', label: 'For', render: item => <span className="block truncate" title={coverage(item)}>{coverage(item)}</span> },
             { key: 'status', label: 'Status', render: item => <StatusBadge {...badge(item)} /> },
             { key: 'files', label: 'Documents', className: 'w-[13%]', render: item => item.fileCount || '-' },
             { key: 'expires', label: 'Valid until', render: item => (item.expired ? <span className="font-medium text-red-600 dark:text-red-400">{showDate(item.expiresOn)}</span> : item.expiresOn ? showDate(item.expiresOn) : 'No end date') },
@@ -132,6 +133,9 @@ function EditClearance({ projectId, item, options, onDone }: { projectId: string
   )
 }
 
+/** Links to documents expire, so an open drawer fetches new ones before they do. */
+const LINKS_LAST = 15 * 60_000
+
 type Action = 'edit' | 'flag' | ClearanceAction
 const DECISIONS: Record<ClearanceAction, { label: string; noteLabel?: string; noteRequired?: boolean; done: string }> = {
   submit: { label: 'Submit to S&P', done: 'is with S&P.' },
@@ -141,7 +145,7 @@ const DECISIONS: Record<ClearanceAction, { label: string; noteLabel?: string; no
 }
 
 function ClearanceDrawer({ projectId, clearanceId, options, canFlag, onClose }: { projectId: string; clearanceId: string; options: ClearanceList; canFlag: boolean; onClose: () => void }) {
-  const detail = useQuery({ queryKey: ['post', projectId, 'clearance', clearanceId], queryFn: () => postLegalService.detail(projectId, clearanceId) })
+  const detail = useQuery({ queryKey: ['post', projectId, 'clearance', clearanceId], queryFn: () => postLegalService.detail(projectId, clearanceId), refetchInterval: LINKS_LAST })
   const [action, setAction] = useState<Action | null>(null)
   const [removing, setRemoving] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -169,7 +173,7 @@ function ClearanceDrawer({ projectId, clearanceId, options, canFlag, onClose }: 
   }
 
   return (
-    <AppDrawer open onClose={onClose} kicker={item.kindTitle} title={item.title} subtitle={item.unitLabel ?? 'Whole project'} isSubmitting={busy}>
+    <AppDrawer open onClose={onClose} kicker={item.kindTitle} title={item.title} subtitle={coverage(item)} isSubmitting={busy}>
       <div className="space-y-6">
         <StatusBadge {...badge(item)} />
         {item.decision?.note ? <p className="whitespace-pre-wrap break-words border-l-2 border-[color:var(--app-border-strong)] pl-3 text-[13px] text-[color:var(--app-text)]">{item.decision.note}</p> : null}
@@ -211,7 +215,7 @@ function ClearanceDrawer({ projectId, clearanceId, options, canFlag, onClose }: 
           <div className="space-y-4 border-y border-[color:var(--app-border)] py-4">
             <ActionButtons actions={actions} active={action} onPick={setAction} />
             {action === 'edit' && canEdit ? <><EditClearance projectId={projectId} item={item} options={options} onDone={done} /><button type="button" className={`${SMALL_BUTTON} !text-red-600 dark:!text-red-400`} onClick={() => setRemoving(true)}>Remove this clearance</button></> : null}
-            {action === 'flag' ? <DecisionForm seen="flag" label="Raise flag" noteLabel="What looks wrong?" noteRequired busy={busy} onDone={done} onSubmit={note => run(() => postService.raiseFlag(projectId, { area: 'legal', note: `${item.title}: ${note}`.slice(0, 2000) }), 'Flag raised for the Post admins.', done)} /> : null}
+            {action === 'flag' ? <DecisionForm seen="flag" label="Raise flag" noteLabel="What looks wrong?" noteRequired noteMax={1998 - item.title.length} busy={busy} onDone={done} onSubmit={note => run(() => postService.raiseFlag(projectId, { area: 'legal', note: `${item.title}: ${note}` }), 'Flag raised for the Post admins.', done)} /> : null}
             {decision ? (
               <DecisionForm
                 key={decision}

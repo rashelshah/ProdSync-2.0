@@ -27,6 +27,11 @@ import { publicRouter } from './routes/public.routes'
 import { assistantRouter } from './modules/assistant/assistant.routes'
 import { ZodError } from 'zod'
 
+/** The first message a schema wrote for people. The library's own wording is for developers. */
+function explainRefusal(error: ZodError) {
+  return error.issues.map(issue => issue.message).find(message => !/^(Invalid|Too (big|small)|Unrecognized)\b/.test(message)) ?? 'Validation failed.'
+}
+
 function redactSensitive(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(item => redactSensitive(item))
@@ -154,9 +159,15 @@ export function createApp() {
 
     if (error instanceof ZodError) {
       return res.status(400).json({
-        error: 'Validation failed.',
+        error: explainRefusal(error),
         details: error.flatten(),
       })
+    }
+
+    // The request itself could not be read: broken, or over the size limit.
+    if (dbError?.type === 'entity.parse.failed' || dbError?.type === 'entity.too.large') {
+      const tooLarge = dbError.type === 'entity.too.large'
+      return res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'That is too much to send at once.' : 'The request could not be read.' })
     }
 
     if (dbError?.name === 'MulterError') {
@@ -191,8 +202,8 @@ export function createApp() {
       return res.status(400).json({ error: 'That address is not valid.' })
     }
 
-    // Text with a character the database cannot store, such as a null byte pasted from a broken file.
-    if (dbCode === '22P05') {
+    // Text with a character the database cannot store, such as a null byte pasted from a broken file, or half an emoji.
+    if (dbCode === '22P05' || dbCode === 'PGRST102') {
       return res.status(400).json({ error: 'The text contains a character that cannot be saved. Remove it and try again.' })
     }
 
