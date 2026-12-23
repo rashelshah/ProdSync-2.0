@@ -1,391 +1,649 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Camera,
+  Check,
+  CheckCircle2,
+  Database,
+  Film,
+  HardDrive,
+  Loader2,
+  Plus,
+  Trash2,
+} from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { AppDrawer, ConfirmAppModal, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
-import { DataTable } from '@/components/shared/DataTable'
+import { AppTooltip } from '@/components/shared/AppTooltip'
+import { ModuleTabs } from '@/components/shared/ModuleTabs'
 import { SceneSelect } from '@/components/shared/SceneSelect'
-import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
 import { StatusBadge } from '@/components/shared/StatusBadge'
-import { TablePagination } from '@/components/shared/TablePagination'
+import { TaperedDivider } from '@/components/shared/TaperedDivider'
+import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
-import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
-import { FormModal, Heading, LogLine, Row, SearchInput, SectionLabel, SMALL_BUTTON } from '@/modules/post/components/parts'
-import { changedFields, optionalNumber, showDate, storageLevel, today, when } from '@/modules/post/format'
-import { narrowRolls, PAGE, postQueries } from '@/modules/post/queries'
+import { resolveErrorMessage } from '@/lib/toast'
+import { changedFields, optionalNumber, storageLevel, today } from '@/modules/post/format'
+import { postQueries, narrowRolls } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
+import {
+  AnimatedProgressBar,
+  ChecksumChip,
+  CollapsibleSection,
+  FilterPill,
+  ItemCodeBadge,
+  JargonTerm,
+  QuietChip,
+  RelativeTimestamp,
+  StudioTable,
+  TabPanelFade,
+  TargetDateText,
+} from '@/modules/post/components/StudioPrimitives'
+import { STUDIO_JARGON, useTablePagination } from '@/modules/post/studioHelpers'
+import { ActionButtons, Facts, FormModal, LogLine, SearchInput, SectionLabel, SMALL_BUTTON } from '@/modules/post/components/parts'
 import type { PostOverview } from '@/services/post.service'
 import {
-  postMediaService, type AwaitingIngestScene, type ChecksumAlgorithm, type DriveCustody, type DriveMoveInput, type PostDrive, type PostMedia, type PostRoll, type PostStorage, type ProxyStatus, type RollCheck, type RollInput,
+  postMediaService,
+  type AwaitingIngestScene,
+  type PostDrive as DriveSummary,
+  type PostMedia as MediaOverview,
+  type PostRoll,
+  type RollInput as RollFields,
+  type PostStorage as StorageVolume,
 } from '@/services/postWork.service'
+import { cn } from '@/utils'
 
-const ALGORITHMS = (['xxh64', 'xxh128', 'md5', 'sha1', 'sha256'] as const).map(value => ({ value, label: value.toUpperCase() }))
-const PROXY: Record<ProxyStatus, { label: string; variant: 'idle' | 'info' | 'active' | 'critical' }> = {
-  not_started: { label: 'Not started', variant: 'idle' },
-  in_progress: { label: 'In progress', variant: 'info' },
-  done: { label: 'Done', variant: 'active' },
-  failed: { label: 'Failed', variant: 'critical' },
+type MediaSection = 'drives' | 'rolls' | 'storage'
+const ALGORITHMS = ['xxh64', 'xxh128', 'md5', 'sha1', 'sha256'] as const
+const PROXY_LABELS: Record<PostRoll['proxyStatus'], { label: string; variant: 'idle' | 'pending' | 'approved' | 'rejected' }> = {
+  not_started: { label: 'None', variant: 'idle' },
+  in_progress: { label: 'Making', variant: 'pending' },
+  done: { label: 'Ready', variant: 'approved' },
+  failed: { label: 'Failed', variant: 'rejected' },
 }
-const PROXY_OPTIONS = (Object.keys(PROXY) as ProxyStatus[]).map(value => ({ value, label: PROXY[value].label }))
-const BAR = { ok: 'bg-emerald-500', low: 'bg-amber-500', full: 'bg-red-500' }
-const ICON_BUTTON = `${FORM_BTN_SECONDARY} !h-8 !px-2.5`
-const FILTERS = [['', 'All', 'rolls'], ['attention', 'Needs attention', 'attention'], ['not_on_san', 'Not on SAN', 'notOnSan'], ['not_on_lto', 'Not on LTO', 'notOnLto'], ['no_proxy', 'No proxy', 'noProxy']] as const
 
-type Dialog =
-  | { type: 'drive'; drive?: PostDrive }
-  | { type: 'move'; drive: PostDrive; kind: 'handover' | 'missing' }
-  | { type: 'retire'; drive: PostDrive }
-  | { type: 'history'; drive: PostDrive }
-  | { type: 'roll'; roll?: PostRoll; seedScene?: AwaitingIngestScene }
-  | { type: 'checks'; roll: PostRoll }
-  | { type: 'remove-roll'; roll: PostRoll }
-  | { type: 'storage'; storage?: PostStorage }
-  | { type: 'remove-storage'; storage: PostStorage }
+const driveNeedsAttention = (d: DriveSummary) =>
+  d.custody?.kind === 'missing' || d.custody?.condition === 'damaged' || (Boolean(d.custody) && !d.custody?.confirmed)
+
+function storageTierOf(name: string): 'Active SAN' | 'Nearline' | 'Archive' {
+  const lower = name.toLowerCase()
+  if (lower.includes('archive') || lower.includes('lto') || lower.includes('cold') || lower.includes('tape')) return 'Archive'
+  if (lower.includes('nearline') || lower.includes('nas') || lower.includes('backup') || lower.includes('cache')) return 'Nearline'
+  return 'Active SAN'
+}
 
 export function MediaTab({ projectId, me }: { projectId: string; me: PostOverview['me'] }) {
-  const media = useQuery(postQueries.media(projectId))
-  const awaiting = useQuery({ ...postQueries.awaitingIngest(projectId), enabled: me.tier !== 'vendor' })
-  const { run, busy } = usePostAction(projectId)
-  const [dialog, setDialog] = useState<Dialog | null>(null)
-  const close = () => setDialog(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const overview = useQuery(postQueries.media(projectId))
+  const isVendor = me.tier === 'vendor'
 
-  if (media.isLoading) return <LoadingState message="Loading drives and storage..." />
-  if (!media.data) return <ErrorState message={resolveErrorMessage(media.error)} retry={() => void media.refetch()} />
-  const { drives, storages, summary, can } = media.data
+  const rawSection = searchParams.get('section')
+  const section: MediaSection = isVendor
+    ? 'drives'
+    : rawSection === 'rolls' || rawSection === 'storage' || rawSection === 'drives'
+      ? rawSection
+      : 'drives'
 
-  if (me.tier === 'vendor') {
-    return (
-      <section className="space-y-4">
-        <Heading title="Drives with you" note="The production logs every drive it hands to you or gets back." />
-        {drives.length === 0 ? <EmptyState icon="inventory_2" title="No drives with you" description="A drive appears here while it is in your hands." /> : (
-          <div className="divide-y divide-[color:var(--app-border)]">
-            {drives.map(drive => <Row key={drive.id} title={drive.label} note={drive.custody ? `Since ${when(drive.custody.since)}${drive.custody.location ? `, ${drive.custody.location}` : ''}` : ''}>{drive.custody ? <CustodyBadges custody={drive.custody} /> : null}</Row>)}
-          </div>
-        )}
-      </section>
-    )
+  const setSection = (next: MediaSection) => {
+    setSearchParams(prev => {
+      const copy = new URLSearchParams(prev)
+      copy.set('section', next)
+      return copy
+    })
   }
 
-  const move = (drive: PostDrive, input: Omit<DriveMoveInput, 'after'>, success: string) =>
-    run(() => postMediaService.moveDrive(projectId, drive.id, { after: drive.custody?.number ?? 0, ...input }), success, close)
+  if (overview.isLoading) return <LoadingState message="Loading Footage & Drives..." />
+  if (!overview.data) return <ErrorState message={resolveErrorMessage(overview.error)} retry={() => void overview.refetch()} />
+
+  const data = overview.data
+  const attentionCount = data.drives.filter(driveNeedsAttention).length
+  const rollAlertCount = data.summary?.attention ?? 0
 
   return (
-    <div className="space-y-10">
-      {awaiting.data && awaiting.data.length > 0 ? (
-        <section className="space-y-3 border-b border-[color:var(--app-hairline)] pb-6">
-          <Heading
-            title="Awaiting ingest"
-            note={`${awaiting.data.length} wrapped ${awaiting.data.length === 1 ? 'scene from Direction & Screenplay has' : 'scenes from Direction & Screenplay have'} no camera roll logged yet.`}
-          />
-          <div className="divide-y divide-[color:var(--app-hairline)]">
-            {awaiting.data.slice(0, 6).map(scene => (
-              <Row
-                key={scene.id}
-                title={`SC ${scene.sceneNumber} · ${scene.slugline}`}
-                note={`${Math.max(1, scene.pageEighths)}/8 pg${scene.wrappedAt ? ` · Wrapped ${when(scene.wrappedAt)}` : ''}`}
-              >
-                {can.write ? (
-                  <button
-                    type="button"
-                    className={SMALL_BUTTON}
-                    onClick={() => setDialog({ type: 'roll', seedScene: scene })}
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />Log roll
-                  </button>
-                ) : null}
-              </Row>
-            ))}
-          </div>
-          {awaiting.data.length > 6 ? (
-            <p className="text-[12px] text-[color:var(--app-muted)]">
-              Plus {awaiting.data.length - 6} more wrapped scenes waiting for camera reports.
-            </p>
-          ) : null}
-        </section>
+    <div className="space-y-6">
+      {!isVendor ? (
+        <ModuleTabs
+          idPrefix="post-media-sub"
+          ariaLabel="Footage and drives sections"
+          activeTab={section}
+          onChange={id => setSection(id as MediaSection)}
+          tabs={[
+            {
+              id: 'drives',
+              label: 'Shuttle Drives',
+              icon: HardDrive,
+              badge: attentionCount || undefined,
+              tooltip: 'Track shuttle drives moving between set, vendors, and studio.',
+            },
+            {
+              id: 'rolls',
+              label: 'Camera Rolls',
+              icon: Film,
+              badge: rollAlertCount || undefined,
+              tooltip: STUDIO_JARGON.DCR,
+            },
+            {
+              id: 'storage',
+              label: 'Studio Storage',
+              icon: Database,
+              tooltip: STUDIO_JARGON.SAN,
+            },
+          ]}
+        />
       ) : null}
 
-      <section className="space-y-4">
-        <Heading title="Drives" note="Who has each drive now. Open one to follow it from set to SAN.">
-          {can.write ? <button type="button" className={FORM_BTN_PRIMARY} onClick={() => setDialog({ type: 'drive' })}><Plus className="h-4 w-4" aria-hidden="true" />Add drive</button> : null}
-        </Heading>
-        {drives.length === 0 ? <EmptyState icon="inventory_2" title="No drives yet" description={can.write ? 'Add a drive when it leaves set.' : 'The data team adds them.'} /> : (
-          <div className="divide-y divide-[color:var(--app-border)]">
-            {drives.map(drive => (
-              <DriveLine key={drive.id} drive={drive} can={can} busy={busy} open={setDialog} confirm={() => move(drive, { kind: 'received' }, `${drive.label} received.`)} />
-            ))}
-          </div>
+      <TabPanelFade tabKey={section}>
+        {section === 'drives' ? (
+          <DrivesSection projectId={projectId} data={data} isVendor={isVendor} />
+        ) : section === 'rolls' ? (
+          <RollsSection projectId={projectId} data={data} />
+        ) : (
+          <StorageSection projectId={projectId} data={data} />
         )}
-      </section>
-
-      <section className="space-y-4">
-        <Heading title="SAN storage" note="Space left on the studio's servers, as last read.">
-          {can.manage ? <button type="button" className={FORM_BTN_SECONDARY} onClick={() => setDialog({ type: 'storage' })}><Plus className="h-4 w-4" aria-hidden="true" />Add volume</button> : null}
-        </Heading>
-        {storages.length === 0 ? <p className="px-2 text-[13px] text-[color:var(--app-muted)]">{can.manage ? 'Add a volume to log copies to it.' : 'No volumes added yet.'}</p> : (
-          <div className="divide-y divide-[color:var(--app-border)]">
-            {storages.map(storage => <StorageLine key={storage.id} storage={storage} can={can} open={setDialog} />)}
-          </div>
-        )}
-      </section>
-
-      <Rolls projectId={projectId} media={media.data} summary={summary} open={setDialog} />
-
-      {dialog?.type === 'drive' ? <DriveForm projectId={projectId} drive={dialog.drive} onClose={close} /> : null}
-      {dialog?.type === 'move' ? <MoveForm dialog={dialog} recipients={media.data.recipients} busy={busy} onClose={close} onMove={move} /> : null}
-      {dialog?.type === 'history' ? <DriveHistory key={dialog.drive.id} projectId={projectId} drive={dialog.drive} onClose={close} /> : null}
-      {dialog?.type === 'roll' ? <RollForm projectId={projectId} roll={dialog.roll} seedScene={dialog.seedScene} drives={drives} onClose={close} /> : null}
-      {dialog?.type === 'checks' ? <RollChecks key={dialog.roll.id} projectId={projectId} roll={dialog.roll} media={media.data} onClose={close} /> : null}
-      {dialog?.type === 'storage' ? <StorageForm projectId={projectId} storage={dialog.storage} canManage={can.manage} onClose={close} /> : null}
-      <ConfirmAppModal
-        open={dialog?.type === 'retire'} title={dialog?.type === 'retire' ? `Retire ${dialog.drive.label}?` : ''} confirmLabel="Retire" isSubmitting={busy} onClose={close}
-        message="It can no longer be used for new rolls. Its history stays, and you can hand it out again later."
-        onConfirm={() => dialog?.type === 'retire' && move(dialog.drive, { kind: 'retired' }, `${dialog.drive.label} retired.`)}
-      />
-      <ConfirmAppModal
-        open={dialog?.type === 'remove-roll'} title={dialog?.type === 'remove-roll' ? `Remove roll ${dialog.roll.roll}?` : ''} confirmLabel="Remove" isSubmitting={busy} onClose={close}
-        message="Use this for a roll logged by mistake. It leaves the camera reports; the audit trail keeps a record of it."
-        onConfirm={() => dialog?.type === 'remove-roll' && run(() => postMediaService.removeRoll(projectId, dialog.roll.id), `Roll ${dialog.roll.roll} removed.`, close)}
-      />
-      <ConfirmAppModal
-        open={dialog?.type === 'remove-storage'} title={dialog?.type === 'remove-storage' ? `Remove ${dialog.storage.name}?` : ''} confirmLabel="Remove" isSubmitting={busy} onClose={close}
-        message="Rolls verified on it keep saying so. Nothing is deleted from the server itself."
-        onConfirm={() => dialog?.type === 'remove-storage' && run(() => postMediaService.removeStorage(projectId, dialog.storage.id), `${dialog.storage.name} removed.`, close)}
-      />
+      </TabPanelFade>
     </div>
   )
 }
 
-function CustodyBadges({ custody }: { custody: DriveCustody }) {
-  return (
-    <>
-      {custody.kind === 'missing' ? <StatusBadge variant="critical" label="Missing" /> : null}
-      {custody.kind === 'retired' ? <StatusBadge variant="idle" label="Retired" /> : null}
-      {custody.kind === 'handover' && !custody.confirmed ? <StatusBadge variant="pending" label="Not confirmed" /> : null}
-      {custody.condition === 'damaged' ? <StatusBadge variant="critical" label="Damaged" /> : null}
-    </>
-  )
-}
-
-function DriveLine({ drive, can, busy, open, confirm }: { drive: PostDrive; can: PostMedia['can']; busy: boolean; open: (dialog: Dialog) => void; confirm: () => void }) {
-  const { custody, rolls } = drive
-  const retired = custody?.kind === 'retired'
-  const waiting = custody?.kind === 'handover' && !custody.confirmed
-  const where = !custody ? 'Nobody logged yet'
-    : `${custody.kind === 'missing' ? 'Last with' : retired ? 'Retired, last with' : 'With'} ${custody.isYou ? 'you' : custody.holder}${custody.location ? `, ${custody.location}` : ''}, since ${when(custody.since)}`
-  const carries = !rolls?.total ? 'No rolls'
-    : `${rolls.total} ${rolls.total === 1 ? 'roll' : 'rolls'}, ${rolls.notOnSan > 0 ? `${rolls.notOnSan} not verified on SAN` : rolls.safeToReuse ? 'all safe on SAN and LTO' : 'all on SAN, LTO still to do'}`
-  return (
-    <Row
-      title={<><button type="button" className="hover:underline" onClick={() => open({ type: 'history', drive })}>{drive.label}</button>{custody ? <CustodyBadges custody={custody} /> : null}</>}
-      note={<><p>{where}</p><p>{carries}</p></>}
-    >
-      {can.write && waiting && (custody.isYou || can.manage) ? <button type="button" className={`${FORM_BTN_PRIMARY} !h-8 text-[12px]`} disabled={busy} onClick={confirm}>Confirm receipt</button> : null}
-      {can.write && (!retired || can.manage) ? <button type="button" className={SMALL_BUTTON} onClick={() => open({ type: 'move', drive, kind: 'handover' })}>{custody?.kind === 'missing' ? 'Found it' : 'Hand over'}</button> : null}
-      {can.write && custody && !retired && custody.kind !== 'missing' ? <button type="button" className={SMALL_BUTTON} onClick={() => open({ type: 'move', drive, kind: 'missing' })}>Report missing</button> : null}
-      {can.manage && !retired ? <button type="button" className={SMALL_BUTTON} onClick={() => open({ type: 'retire', drive })}>Retire</button> : null}
-      {can.manage ? <button type="button" aria-label={`Edit ${drive.label}`} className={ICON_BUTTON} onClick={() => open({ type: 'drive', drive })}><Pencil className="h-3.5 w-3.5" /></button> : null}
-    </Row>
-  )
-}
-
-function StorageLine({ storage, can, open }: { storage: PostStorage; can: PostMedia['can']; open: (dialog: Dialog) => void }) {
-  const { percent, tone } = storageLevel(storage.usedTb, storage.capacityTb)
-  const free = Math.round((storage.capacityTb - storage.usedTb) * 100) / 100
-  return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-2 py-3">
-      <div className="min-w-0 flex-1 basis-64 space-y-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-[13.5px] font-semibold text-[color:var(--app-text)]">{storage.name}</p>
-          {tone !== 'ok' ? <StatusBadge variant={tone === 'full' ? 'critical' : 'warning'} label={tone === 'full' ? 'Almost full' : 'Running low'} /> : null}
-        </div>
-        <div role="meter" aria-label={`${storage.name} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)} className="h-2 overflow-hidden rounded-full bg-[color:var(--app-surface-muted)]">
-          <div className={`h-full rounded-full ${BAR[tone]}`} style={{ width: `${percent}%` }} />
-        </div>
-        <p className="text-[12px] text-[color:var(--app-muted)]">{free} TB free of {storage.capacityTb} TB. Read by {storage.readBy}, {when(storage.readAt)}</p>
-      </div>
-      {can.write ? (
-        <div className="flex shrink-0 gap-2">
-          <button type="button" className={SMALL_BUTTON} onClick={() => open({ type: 'storage', storage })}>{can.manage ? 'Update' : 'Log reading'}</button>
-          {can.manage ? <button type="button" aria-label={`Remove ${storage.name}`} className={ICON_BUTTON} onClick={() => open({ type: 'remove-storage', storage })}><Trash2 className="h-3.5 w-3.5" /></button> : null}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-const COPY = { verified: { label: 'Verified', variant: 'verified' }, mismatch: { label: 'Mismatch', variant: 'mismatch' }, none: { label: 'Not logged', variant: 'idle' } } as const
-
-function CopyBadge({ copy }: { copy: PostRoll['san'] }) {
-  return (
-    <div className="space-y-1">
-      <StatusBadge {...COPY[copy.state]} />
-      {copy.where ? <p className="truncate text-[12px] text-[color:var(--app-muted)]" title={copy.where}>{copy.where}</p> : null}
-    </div>
-  )
-}
-
-function Rolls({ projectId, media, summary, open }: { projectId: string; media: PostMedia; summary: PostMedia['summary']; open: (dialog: Dialog) => void }) {
-  const { can, drives } = media
+function DrivesSection({ projectId, data, isVendor }: { projectId: string; data: MediaOverview; isVendor: boolean }) {
   const { run, busy } = usePostAction(projectId)
-  const [state, setState] = useState('')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const client = useQueryClient()
-  const rolls = useQuery({
-    ...postQueries.rolls(projectId, state, search, page),
-    placeholderData: previous => narrowRolls(client.getQueryData(postQueries.rolls(projectId).queryKey), state, search) ?? previous,
-  })
-  // The last roll of the last page can go away while someone is on it.
-  if (page > 1 && rolls.data?.rolls.length === 0 && !rolls.isPlaceholderData) setPage(1)
-  const labels = new Map(drives.map(drive => [drive.id, drive.label]))
+  const [driveSearch, setDriveSearch] = useState('')
+  const [driveModal, setDriveModal] = useState<'new' | DriveSummary | null>(null)
+  const [openDrive, setOpenDrive] = useState<{ id: string; initialAction?: 'handover' } | null>(null)
+
+  const matchingDrives = useMemo(() => {
+    const term = driveSearch.trim().toLowerCase()
+    if (!term) return data.drives
+    return data.drives.filter(d =>
+      [d.label, d.serial, d.custody?.holder ?? '', d.custody?.location ?? ''].some(v => v.toLowerCase().includes(term)),
+    )
+  }, [data.drives, driveSearch])
+
+  const attentionDrives = useMemo(() => matchingDrives.filter(d => d.custody?.kind !== 'retired' && driveNeedsAttention(d)), [matchingDrives])
+  const activeDrives = useMemo(() => matchingDrives.filter(d => d.custody?.kind !== 'retired' && !driveNeedsAttention(d)), [matchingDrives])
+  const retiredDrives = useMemo(() => matchingDrives.filter(d => d.custody?.kind === 'retired'), [matchingDrives])
+
+  const activePagination = useTablePagination(activeDrives, `post:media:drives:${projectId}`, driveSearch)
+
+  const driveBadge = (d: DriveSummary): { label: string; variant: 'active' | 'pending' | 'flagged' | 'idle' } => {
+    if (!d.custody) return { label: 'Unassigned', variant: 'idle' }
+    if (d.custody.kind === 'retired') return { label: 'Retired', variant: 'idle' }
+    if (d.custody.kind === 'missing' || d.custody.condition === 'damaged') {
+      return { label: d.custody.kind === 'missing' ? 'Missing' : 'Damaged', variant: 'flagged' }
+    }
+    if (!d.custody.confirmed) return { label: 'In transit', variant: 'pending' }
+    return { label: 'Confirmed', variant: 'active' }
+  }
+
+  const renderDriveTable = (rows: DriveSummary[]) => (
+    <StudioTable
+      data={rows}
+      getKey={d => d.id}
+      minWidthClass="min-w-[760px]"
+      onRowClick={!isVendor ? d => setOpenDrive({ id: d.id }) : undefined}
+      columns={[
+        {
+          key: 'label',
+          label: 'Drive & Status',
+          className: 'w-[28%]',
+          render: d => (
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <ItemCodeBadge code={d.label} />
+                <StatusBadge {...driveBadge(d)} />
+              </div>
+              <p className="text-[11.5px] tabular-nums text-[color:var(--app-muted)]">
+                {[d.serial && `SN ${d.serial}`, d.capacityTb ? `${d.capacityTb} TB` : null].filter(Boolean).join(' · ') || 'No specs'}
+              </p>
+            </div>
+          ),
+        },
+        {
+          key: 'custody',
+          label: 'Custodian & Location',
+          className: 'w-[28%]',
+          render: d =>
+            d.custody ? (
+              <div className="min-w-0">
+                <p className="truncate font-medium text-[color:var(--app-text)]">
+                  {d.custody.holder}
+                  {d.custody.isYou ? <span className="ml-1.5 text-[11px] font-normal text-[color:var(--app-accent)]">(you)</span> : null}
+                </p>
+                <p className="truncate text-[12px] text-[color:var(--app-muted)]">
+                  {d.custody.location || 'Location not logged'}
+                </p>
+              </div>
+            ) : (
+              <QuietChip label="Unassigned" />
+            ),
+        },
+        {
+          key: 'backup',
+          label: (
+            <span className="inline-flex items-center gap-1.5">
+              <JargonTerm term="SAN" />
+              <span>/</span>
+              <JargonTerm term="LTO" />
+            </span>
+          ),
+          render: d => {
+            if (!d.rolls) return <QuietChip label="Vendor scope" />
+            if (d.rolls.total === 0) return <QuietChip label="Empty" />
+            const sanOk = d.rolls.notOnSan === 0
+            const safe = d.rolls.safeToReuse
+            return (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+                    sanOk
+                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-500/12 text-amber-800 dark:text-amber-300',
+                  )}
+                >
+                  {sanOk ? <Check className="h-3 w-3" /> : null}
+                  SAN
+                </span>
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+                    safe
+                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-muted)]',
+                  )}
+                >
+                  {safe ? <Check className="h-3 w-3" /> : null}
+                  LTO
+                </span>
+              </div>
+            )
+          },
+        },
+        {
+          key: 'rolls',
+          label: 'Rolls',
+          align: 'right',
+          className: 'w-20',
+          render: d => (d.rolls ? <span className="font-semibold text-[color:var(--app-text)]">{d.rolls.total}</span> : '-'),
+        },
+        {
+          key: 'actions',
+          label: '',
+          align: 'right',
+          className: 'w-40',
+          render: d => (
+            <div className="inline-flex items-center justify-end gap-1.5" onClick={e => e.stopPropagation()}>
+              {d.custody?.isYou && !d.custody.confirmed ? (
+                <button
+                  type="button"
+                  className={SMALL_BUTTON}
+                  disabled={busy}
+                  onClick={() => run(() => postMediaService.moveDrive(projectId, d.id, { kind: 'received', after: d.custody!.number }), `${d.label} confirmed.`)}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                  Confirm
+                </button>
+              ) : null}
+              {!isVendor && data.can.write && d.custody?.kind !== 'retired' ? (
+                <button
+                  type="button"
+                  className={cn(
+                    SMALL_BUTTON,
+                    'md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100',
+                  )}
+                  disabled={busy}
+                  onClick={() => setOpenDrive({ id: d.id, initialAction: 'handover' })}
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  Handover
+                </button>
+              ) : null}
+            </div>
+          ),
+        },
+      ]}
+    />
+  )
 
   return (
-    <section className="space-y-4">
-      <Heading title="Camera reports" note="Every card or roll shot, and whether its copies match what was recorded on set.">
-        {can.write ? <button type="button" className={FORM_BTN_PRIMARY} onClick={() => open({ type: 'roll' })}><Plus className="h-4 w-4" aria-hidden="true" />Log roll</button> : null}
-      </Heading>
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput label="Search rolls, cameras, scenes" onSearch={value => { setSearch(value); setPage(1) }} />
-        {FILTERS.map(([value, label, count]) => (
-          <button key={value} type="button" aria-pressed={state === value} className={`${SMALL_BUTTON} ${state === value ? '!border-[color:var(--app-accent)] !text-[color:var(--app-accent)]' : ''}`} onClick={() => { setState(value); setPage(1) }}>
-            {label} <span className="tabular-nums opacity-70">{summary?.[count] ?? 0}</span>
+    <section className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-[15px] font-semibold tracking-tight text-[color:var(--app-text)]">
+            Shuttle Drives ({data.drives.length})
+          </h2>
+          {data.drives.length > 0 ? (
+            <SearchInput label="Search drive, serial, holder, location..." onSearch={setDriveSearch} className="sm:w-72" />
+          ) : null}
+        </div>
+        {data.can.write && !isVendor ? (
+          <button
+            type="button"
+            className={`${FORM_BTN_PRIMARY} cursor-pointer transition-all duration-150 ease-out active:scale-[0.98]`}
+            onClick={() => setDriveModal('new')}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add Drive
           </button>
-        ))}
+        ) : null}
       </div>
 
-      {rolls.isError && !rolls.data ? <ErrorState message={resolveErrorMessage(rolls.error)} retry={() => void rolls.refetch()} />
-        : !rolls.data ? <p className="px-2 text-[13px] text-[color:var(--app-muted)]">Loading camera reports...</p>
-          : rolls.data.rolls.length === 0 ? <EmptyState icon="movie" title={summary?.rolls ? 'No rolls match' : 'No camera reports yet'} description={summary?.rolls ? 'Try another search or filter.' : can.write ? 'Log each card or roll as it comes off the camera.' : 'The data team logs them.'} />
-            : (
-              <>
-                <DataTable
-                  className="[&_table]:min-w-[900px]"
-                  data={rolls.data.rolls}
-                  getKey={roll => roll.id}
-                  columns={[
-                    {
-                      key: 'roll', label: 'Roll', className: 'w-[19%]', render: roll => (
-                        <div className="min-w-0">
-                          <button type="button" className="font-semibold text-[color:var(--app-text)] hover:underline" onClick={() => open({ type: 'checks', roll })}>{roll.roll}</button>
-                          <p className="truncate text-[12px] text-[color:var(--app-muted)]">{[showDate(roll.shootDate), roll.camera && `Cam ${roll.camera}`].filter(Boolean).join(', ')}</p>
-                        </div>
-                      ),
-                    },
-                    { key: 'scenes', label: 'Scenes', render: roll => <span className="block truncate" title={roll.scenes}>{roll.scenes || '-'}</span> },
-                    { key: 'drive', label: 'Drive', render: roll => (roll.driveId ? labels.get(roll.driveId) ?? '-' : '-') },
-                    { key: 'san', label: 'SAN', render: roll => <CopyBadge copy={roll.san} /> },
-                    { key: 'lto', label: 'LTO', render: roll => <CopyBadge copy={roll.lto} /> },
-                    {
-                      key: 'proxy', label: 'Proxy', render: roll => (can.write
-                        ? <AppSelect size="sm" ariaLabel={`Proxy status of ${roll.roll}`} disabled={busy} value={roll.proxyStatus} options={PROXY_OPTIONS} onChange={value => run(() => postMediaService.updateRoll(projectId, roll.id, { proxyStatus: value as ProxyStatus }), `Proxy of ${roll.roll}: ${PROXY[value as ProxyStatus].label.toLowerCase()}.`)} />
-                        : <StatusBadge {...PROXY[roll.proxyStatus]} />),
-                    },
-                    ...(can.write ? [{
-                      key: 'actions', label: '', align: 'right' as const, render: (roll: PostRoll) => (
-                        <div className="flex justify-end gap-1.5">
-                          <button type="button" className={SMALL_BUTTON} onClick={() => open({ type: 'checks', roll })}>Checksums</button>
-                          <button type="button" aria-label={`Edit ${roll.roll}`} className={ICON_BUTTON} onClick={() => open({ type: 'roll', roll })}><Pencil className="h-3.5 w-3.5" /></button>
-                          {can.manage ? <button type="button" aria-label={`Remove ${roll.roll}`} className={ICON_BUTTON} onClick={() => open({ type: 'remove-roll', roll })}><Trash2 className="h-3.5 w-3.5" /></button> : null}
-                        </div>
-                      ),
-                    }] : []),
-                  ]}
-                />
-                {rolls.data.total > PAGE ? <TablePagination page={page} pageSize={PAGE} totalItems={rolls.data.total} onPageChange={setPage} itemLabel="rolls" /> : null}
-              </>
-            )}
+      {matchingDrives.length === 0 ? (
+        <EmptyState
+          icon="hard_drive"
+          title={data.drives.length > 0 ? 'No matching shuttle drives' : 'No shuttle drives logged'}
+          description={data.drives.length > 0 ? 'Try another search term.' : isVendor ? 'Drives handed to your studio appear here.' : 'Add physical shuttle drives to trace custody from set to SAN and LTO.'}
+        />
+      ) : (
+        <div className="space-y-6">
+          {attentionDrives.length > 0 ? (
+            <div className="space-y-2 border-l-2 border-amber-500/75 pl-3">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">
+                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Attention Needed · {attentionDrives.length}</span>
+              </div>
+              {renderDriveTable(attentionDrives)}
+            </div>
+          ) : null}
+
+          {activeDrives.length > 0 ? (
+            <div className="space-y-2">
+              {attentionDrives.length > 0 ? (
+                <h3 className="px-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
+                  Active In Circulation · {activeDrives.length}
+                </h3>
+              ) : null}
+              {renderDriveTable(activePagination.pagedItems)}
+              <activePagination.PaginationFooter itemLabel="drives" />
+            </div>
+          ) : null}
+
+          {retiredDrives.length > 0 ? (
+            <CollapsibleSection title="Retired Drives" count={retiredDrives.length} defaultOpen={false}>
+              {renderDriveTable(retiredDrives)}
+            </CollapsibleSection>
+          ) : null}
+        </div>
+      )}
+
+      {driveModal ? (
+        <DriveFormModal
+          projectId={projectId}
+          drive={driveModal === 'new' ? null : driveModal}
+          onClose={() => setDriveModal(null)}
+        />
+      ) : null}
+      {openDrive ? (
+        <DriveDrawer
+          key={openDrive.id}
+          projectId={projectId}
+          driveId={openDrive.id}
+          media={data}
+          initialAction={openDrive.initialAction}
+          onEdit={drive => {
+            setOpenDrive(null)
+            setDriveModal(drive)
+          }}
+          onClose={() => setOpenDrive(null)}
+        />
+      ) : null}
     </section>
   )
 }
 
-function DriveForm({ projectId, drive, onClose }: { projectId: string; drive?: PostDrive; onClose: () => void }) {
+function DriveFormModal({ projectId, drive, onClose }: { projectId: string; drive: DriveSummary | null; onClose: () => void }) {
   const { run, busy } = usePostAction(projectId)
-  const [form, setForm] = useState({ label: drive?.label ?? '', serial: drive?.serial ?? '', capacityTb: String(drive?.capacityTb ?? ''), location: '' })
-  const save = () => {
-    const { location, ...rest } = form
-    const input = { ...rest, capacityTb: optionalNumber(form.capacityTb) }
-    run(() => (drive ? postMediaService.updateDrive(projectId, drive.id, changedFields({ label: drive.label, serial: drive.serial, capacityTb: drive.capacityTb }, input)) : postMediaService.addDrive(projectId, { ...input, location })), `${form.label} saved.`, onClose)
-  }
+  const [form, setForm] = useState({
+    label: drive?.label ?? '',
+    serial: drive?.serial ?? '',
+    capacityTb: drive?.capacityTb ? String(drive.capacityTb) : '',
+    location: drive?.custody?.location ?? '',
+  })
   return (
-    <FormModal title={drive ? `Edit ${drive.label}` : 'Add drive'} subtitle={drive ? undefined : 'It is logged as being with you until you hand it over.'} busy={busy} onSubmit={save} onClose={onClose}>
-      <FormField label="Label on the drive" required className="sm:col-span-2"><input aria-label="Label on the drive" required maxLength={80} placeholder="SHUTTLE-01" className={FORM_INPUT_CLASS} value={form.label} onChange={event => setForm({ ...form, label: event.target.value })} /></FormField>
-      <FormField label="Serial number" hint="Optional"><input aria-label="Serial number" maxLength={120} className={FORM_INPUT_CLASS} value={form.serial} onChange={event => setForm({ ...form, serial: event.target.value })} /></FormField>
-      <FormField label="Capacity (TB)" hint="Optional"><input aria-label="Capacity (TB)" type="number" min={0.01} step="any" className={FORM_INPUT_CLASS} value={form.capacityTb} onChange={event => setForm({ ...form, capacityTb: event.target.value })} /></FormField>
-      {drive ? null : <FormField label="Where is it?" hint="Optional" className="sm:col-span-2"><input aria-label="Where is it?" maxLength={160} placeholder="Set, camera truck" className={FORM_INPUT_CLASS} value={form.location} onChange={event => setForm({ ...form, location: event.target.value })} /></FormField>}
+    <FormModal
+      title={drive ? `Edit ${drive.label}` : 'Add Shuttle Drive'}
+      submitLabel={drive ? 'Save' : 'Add Drive'}
+      busy={busy}
+      onClose={onClose}
+      onSubmit={() => {
+        const cap = optionalNumber(form.capacityTb)
+        if (drive) {
+          run(
+            () => postMediaService.updateDrive(projectId, drive.id, { label: form.label, serial: form.serial, capacityTb: cap }),
+            `${form.label} updated.`,
+            onClose,
+          )
+        } else {
+          run(
+            () => postMediaService.addDrive(projectId, { label: form.label, serial: form.serial, capacityTb: cap, location: form.location }),
+            `${form.label} added.`,
+            onClose,
+          )
+        }
+      }}
+    >
+      <FormField label="Drive label" required>
+        <input aria-label="Drive label" required maxLength={80} placeholder="SHUTTLE-01" className={FORM_INPUT_CLASS} value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} />
+      </FormField>
+      <FormField label="Serial number" hint="Optional">
+        <input aria-label="Serial number" maxLength={120} className={`${FORM_INPUT_CLASS} font-mono`} value={form.serial} onChange={e => setForm({ ...form, serial: e.target.value })} />
+      </FormField>
+      <FormField label="Capacity (TB)" hint="Optional">
+        <input aria-label="Capacity (TB)" type="number" step="0.01" min="0.01" className={FORM_INPUT_CLASS} value={form.capacityTb} onChange={e => setForm({ ...form, capacityTb: e.target.value })} />
+      </FormField>
+      {!drive ? (
+        <FormField label="Starting location" hint="Optional">
+          <input aria-label="Starting location" maxLength={160} placeholder="Set DIT cart" className={FORM_INPUT_CLASS} value={form.location} onChange={e => setForm({ ...form, location: e.target.value })} />
+        </FormField>
+      ) : null}
     </FormModal>
   )
 }
 
-function MoveForm({ dialog, recipients, busy, onClose, onMove }: {
-  dialog: Extract<Dialog, { type: 'move' }>
-  recipients: PostMedia['recipients']
-  busy: boolean
+function DriveDrawer({
+  projectId,
+  driveId,
+  media,
+  initialAction,
+  onEdit,
+  onClose,
+}: {
+  projectId: string
+  driveId: string
+  media: MediaOverview
+  initialAction?: 'handover'
+  onEdit: (drive: DriveSummary) => void
   onClose: () => void
-  onMove: (drive: PostDrive, input: Omit<DriveMoveInput, 'after'>, success: string) => void
 }) {
-  const { drive, kind } = dialog
-  const [to, setTo] = useState('')
-  const [form, setForm] = useState<{ name: string; location: string; condition: 'good' | 'damaged'; note: string }>({ name: '', location: '', condition: drive.custody?.condition ?? 'good', note: '' })
-  const missing = kind === 'missing'
-  const options = [
-    ...(recipients?.members ?? []).map(member => ({ value: `member:${member.id}`, label: member.name, description: member.title })),
-    ...(recipients?.vendors ?? []).map(vendor => ({ value: `vendor:${vendor.id}`, label: vendor.name, description: 'Vendor' })),
-    { value: 'other', label: 'Someone else', description: 'A courier, a vault, anyone without a login' },
-  ]
-  const submit = () => {
-    if (missing) return onMove(drive, { kind, note: form.note }, `${drive.label} reported missing.`)
-    if (!to) return showError('Choose who receives the drive.')
-    const [type, id] = to.split(':')
-    onMove(drive, {
-      kind, location: form.location, condition: form.condition, note: form.note,
-      to: type === 'other' ? { type, name: form.name } : { type: type as 'member' | 'vendor', id },
-    }, `${drive.label} handed over.`)
-  }
-  return (
-    <FormModal title={missing ? `Report ${drive.label} missing` : `Hand over ${drive.label}`} subtitle={missing ? 'It is marked as missing until someone logs where it turned up.' : 'Someone on the post team confirms receipt. Lines in this log cannot be changed later.'} submitLabel={missing ? 'Report missing' : 'Hand over'} busy={busy} onSubmit={submit} onClose={onClose}>
-      {missing ? null : (
-        <>
-          <FormField label="Who receives it?" required className="sm:col-span-2"><AppSelect ariaLabel="Who receives it?" searchable value={to} options={options} onChange={setTo} placeholder="Choose a person or vendor" /></FormField>
-          {to === 'other' ? <FormField label="Their name" required className="sm:col-span-2"><input aria-label="Their name" required minLength={2} maxLength={120} className={FORM_INPUT_CLASS} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></FormField> : null}
-          <FormField label="Where to?" hint="Optional"><input aria-label="Where to?" maxLength={160} placeholder="Edit studio" className={FORM_INPUT_CLASS} value={form.location} onChange={event => setForm({ ...form, location: event.target.value })} /></FormField>
-          <FormField label="Condition"><AppSelect ariaLabel="Condition" value={form.condition} options={[{ value: 'good', label: 'Good' }, { value: 'damaged', label: 'Damaged' }]} onChange={value => setForm({ ...form, condition: value as 'good' | 'damaged' })} /></FormField>
-        </>
-      )}
-      <FormField label={missing ? 'What happened, and where was it last seen?' : 'Note'} required={missing} hint={missing ? undefined : 'Optional'} className="sm:col-span-2"><textarea aria-label={missing ? 'What happened, and where was it last seen?' : 'Note'} required={missing} maxLength={1000} className={FORM_TEXTAREA_CLASS} value={form.note} onChange={event => setForm({ ...form, note: event.target.value })} /></FormField>
-    </FormModal>
-  )
-}
+  const detail = useQuery({ queryKey: ['post', projectId, 'drive', driveId], queryFn: () => postMediaService.drive(projectId, driveId) })
+  const { run, busy } = usePostAction(projectId)
+  const [action, setAction] = useState<'handover' | 'missing' | 'retired' | null>(initialAction ?? null)
+  const [recipient, setRecipient] = useState('member:' + (media.recipients?.members[0]?.id ?? ''))
+  const [otherName, setOtherName] = useState('')
+  const [location, setLocation] = useState('')
+  const [condition, setCondition] = useState<'good' | 'damaged'>('good')
+  const [note, setNote] = useState('')
 
-function DriveHistory({ projectId, drive, onClose }: { projectId: string; drive: PostDrive; onClose: () => void }) {
-  const history = useQuery({ queryKey: ['post', projectId, 'drive', drive.id], queryFn: () => postMediaService.drive(projectId, drive.id) })
-  const line = (move: NonNullable<typeof history.data>['moves'][number]) =>
-    move.kind === 'missing' ? `Reported missing, last with ${move.holder}`
-      : move.kind === 'retired' ? 'Retired'
-        : move.kind === 'received' ? `${move.holder} confirmed receipt`
-          : move.from ? `${move.from} to ${move.holder}` : `With ${move.holder}`
+  const drive = media.drives.find(d => d.id === driveId)
+  const moves = detail.data?.moves ?? []
+  const latest = moves[0]
+  const rolls = detail.data?.rolls ?? []
+
+  // Visual 5-node Chain-of-Custody Stepper
+  const sanReady = rolls.length > 0 && rolls.every(r => r.san.state === 'verified')
+  const ltoReady = rolls.length > 0 && rolls.every(r => r.lto.state === 'verified')
+  const locLower = (latest?.location ?? '').toLowerCase()
+  const custodyStep = ltoReady
+    ? 5
+    : sanReady
+      ? 4
+      : locLower.includes('studio') || locLower.includes('edit') || locLower.includes('san') || latest?.confirmed
+        ? 3
+        : latest?.kind === 'handover'
+          ? 2
+          : 1
+  const STEPS = ['On Set', 'Transit', 'Studio', 'SAN Verified', 'LTO Archived']
+
+  const recipientOptions = [
+    ...(media.recipients?.members.map(m => ({ value: `member:${m.id}`, label: m.name, description: m.title })) ?? []),
+    ...(media.recipients?.vendors.map(v => ({ value: `vendor:${v.id}`, label: v.name, description: 'Vendor' })) ?? []),
+    { value: 'other', label: 'Someone outside ProdSync', description: 'Enter name' },
+  ]
+
+  const submitMove = () => {
+    if (!latest) return
+    if (action === 'handover') {
+      const [kind, id] = recipient.split(':')
+      const to =
+        recipient === 'other'
+          ? ({ type: 'other', name: otherName.trim() } as const)
+          : kind === 'vendor'
+            ? ({ type: 'vendor', id } as const)
+            : ({ type: 'member', id } as const)
+      run(
+        () => postMediaService.moveDrive(projectId, driveId, { kind: 'handover', after: latest.number, to, location, condition, note }),
+        'Drive handed over.',
+        () => setAction(null),
+      )
+    } else if (action) {
+      run(
+        () => postMediaService.moveDrive(projectId, driveId, { kind: action, after: latest.number, location, note }),
+        action === 'missing' ? 'Reported missing.' : 'Drive retired.',
+        () => setAction(null),
+      )
+    }
+  }
+
   return (
-    <AppDrawer open onClose={onClose} kicker="Drive" title={drive.label} subtitle={[drive.serial, drive.capacityTb && `${drive.capacityTb} TB`].filter(Boolean).join(', ') || undefined}>
-      {history.isError ? <ErrorState message={resolveErrorMessage(history.error)} retry={() => void history.refetch()} /> : !history.data ? <p className="text-[13px] text-[color:var(--app-muted)]">Loading...</p> : (
+    <AppDrawer
+      open
+      onClose={onClose}
+      kicker="Shuttle Drive"
+      title={drive?.label ?? detail.data?.label ?? 'Drive'}
+      subtitle={[drive?.serial && `SN ${drive.serial}`, drive?.capacityTb && `${drive.capacityTb} TB`].filter(Boolean).join(' · ') || undefined}
+      headerMeta={drive?.custody ? (
+        <>
+          <StatusBadge
+            variant={drive.custody.kind === 'retired' ? 'idle' : drive.custody.kind === 'missing' || drive.custody.condition === 'damaged' ? 'flagged' : !drive.custody.confirmed ? 'pending' : 'active'}
+            label={drive.custody.kind === 'retired' ? 'Retired' : drive.custody.kind === 'missing' ? 'Missing' : drive.custody.condition === 'damaged' ? 'Damaged' : !drive.custody.confirmed ? 'In transit' : 'Confirmed'}
+          />
+          {drive.custody.location ? <QuietChip label={drive.custody.location} /> : null}
+        </>
+      ) : undefined}
+      footer={media.can.write && drive && !action ? (
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
+          {drive.custody?.kind !== 'retired' ? (
+            <>
+              <button type="button" className={SMALL_BUTTON} onClick={() => setAction('missing')}>Report missing</button>
+              {media.can.manage ? <button type="button" className={SMALL_BUTTON} onClick={() => setAction('retired')}>Retire</button> : null}
+              <button type="button" className={FORM_BTN_PRIMARY} onClick={() => setAction('handover')}>
+                <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                Handover
+              </button>
+            </>
+          ) : media.can.manage ? (
+            <button type="button" className={SMALL_BUTTON} onClick={() => onEdit(drive)}>Edit details</button>
+          ) : null}
+        </div>
+      ) : undefined}
+    >
+      {detail.isLoading ? <LoadingState message="Loading drive history..." /> : !detail.data ? <ErrorState message={resolveErrorMessage(detail.error)} /> : (
         <div className="space-y-6">
-          <section className="space-y-2">
-            <SectionLabel>On this drive</SectionLabel>
-            {history.data.rolls.length === 0 ? <p className="text-[13px] text-[color:var(--app-muted)]">No rolls logged on it.</p> : (
-              <div className="divide-y divide-[color:var(--app-border)]">
-                {history.data.rolls.map(roll => (
-                  <Row key={roll.id} title={roll.roll} note={`${showDate(roll.shootDate)}${roll.scenes ? `, scenes ${roll.scenes}` : ''}`}>
-                    <StatusBadge variant={COPY[roll.san.state].variant} label={`SAN: ${COPY[roll.san.state].label}`} />
-                    <StatusBadge variant={COPY[roll.lto.state].variant} label={`LTO: ${COPY[roll.lto.state].label}`} />
-                  </Row>
-                ))}
-              </div>
-            )}
+          {/* Chain-of-Custody Stepper */}
+          <section className="space-y-2.5">
+            <SectionLabel>Chain of Custody</SectionLabel>
+            <div className="grid grid-cols-5 gap-1 pt-1">
+              {STEPS.map((stepLabel, idx) => {
+                const done = idx + 1 <= custodyStep
+                const current = idx + 1 === custodyStep
+                return (
+                  <div key={stepLabel} className="space-y-1.5 text-center">
+                    <div className="flex items-center">
+                      <div className={cn('h-[2px] flex-1', idx === 0 ? 'bg-transparent' : done ? 'bg-emerald-500' : 'bg-[color:var(--app-hairline)]')} />
+                      <div
+                        className={cn(
+                          'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold',
+                          done
+                            ? 'border-emerald-500/40 bg-emerald-500 text-white'
+                            : current
+                              ? 'border-[color:var(--app-accent)] text-[color:var(--app-accent)]'
+                              : 'border-[color:var(--app-border)] text-[color:var(--app-muted)]',
+                        )}
+                      >
+                        {done ? <Check className="h-3 w-3" /> : idx + 1}
+                      </div>
+                      <div className={cn('h-[2px] flex-1', idx === STEPS.length - 1 ? 'bg-transparent' : idx + 1 < custodyStep ? 'bg-emerald-500' : 'bg-[color:var(--app-hairline)]')} />
+                    </div>
+                    <p className={cn('text-[10.5px] leading-tight', done ? 'font-medium text-[color:var(--app-text)]' : 'text-[color:var(--app-muted)]')}>
+                      {stepLabel}
+                    </p>
+                  </div>
+                )
+              })}
+            </div>
           </section>
-          <section className="space-y-2">
-            <SectionLabel>Who had it</SectionLabel>
-            <ol className="space-y-3">
-              {history.data.moves.map((move, index) => (
-                <LogLine key={move.number} title={<>{line(move)}{/* Only the newest line can still be waiting for a confirmation. */}<CustodyBadges custody={index === 0 ? move : { ...move, confirmed: true }} /></>} note={`${when(move.since)}${move.location ? `, ${move.location}` : ''}. Logged by ${move.loggedBy}`}>
-                  {move.note ? <p className="whitespace-pre-wrap text-[13px] text-[color:var(--app-text-secondary)]">{move.note}</p> : null}
+
+          {media.can.write && drive ? (
+            <div className="space-y-3 border-t border-[color:var(--app-hairline)] pt-4">
+              <div className="flex flex-wrap gap-2">
+                {drive.custody?.kind !== 'retired' ? (
+                  <>
+                    <button type="button" className={SMALL_BUTTON} onClick={() => setAction(action === 'handover' ? null : 'handover')}>Handover</button>
+                    <button type="button" className={SMALL_BUTTON} onClick={() => setAction(action === 'missing' ? null : 'missing')}>Report missing</button>
+                  </>
+                ) : null}
+                {media.can.manage && drive.custody?.kind !== 'retired' ? (
+                  <button type="button" className={SMALL_BUTTON} onClick={() => setAction(action === 'retired' ? null : 'retired')}>Retire</button>
+                ) : null}
+                {media.can.manage ? (
+                  <button type="button" className={SMALL_BUTTON} onClick={() => onEdit(drive)}>Edit details</button>
+                ) : null}
+              </div>
+
+              {action === 'handover' ? (
+                <form className="grid gap-3 pt-2" onSubmit={e => { e.preventDefault(); submitMove() }}>
+                  <FormField label="Hand over to" required>
+                    <AppSelect ariaLabel="Hand over to" value={recipient} options={recipientOptions} onChange={setRecipient} />
+                  </FormField>
+                  {recipient === 'other' ? (
+                    <FormField label="Recipient name" required>
+                      <input aria-label="Recipient name" required minLength={2} className={FORM_INPUT_CLASS} value={otherName} onChange={e => setOtherName(e.target.value)} />
+                    </FormField>
+                  ) : null}
+                  <FormField label="Destination / Location" hint="Optional">
+                    <input aria-label="Destination / Location" maxLength={160} placeholder="Studio Edit Bay 2" className={FORM_INPUT_CLASS} value={location} onChange={e => setLocation(e.target.value)} />
+                  </FormField>
+                  <FormField label="Physical condition">
+                    <AppSelect ariaLabel="Physical condition" value={condition} options={[{ value: 'good', label: 'Good' }, { value: 'damaged', label: 'Damaged' }]} onChange={v => setCondition(v as 'good' | 'damaged')} />
+                  </FormField>
+                  <FormField label="Note" hint="Optional">
+                    <textarea aria-label="Note" maxLength={1000} className={FORM_TEXTAREA_CLASS} value={note} onChange={e => setNote(e.target.value)} />
+                  </FormField>
+                  <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Record handover'}</button>
+                </form>
+              ) : action ? (
+                <form className="grid gap-3 pt-2" onSubmit={e => { e.preventDefault(); submitMove() }}>
+                  <FormField label={action === 'missing' ? 'Where was it last seen?' : 'Retirement note'} required={action === 'missing'}>
+                    <textarea aria-label="Note" required={action === 'missing'} maxLength={1000} className={FORM_TEXTAREA_CLASS} value={note} onChange={e => setNote(e.target.value)} />
+                  </FormField>
+                  <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : action === 'missing' ? 'Log missing' : 'Retire drive'}</button>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
+
+          <section className="space-y-2 border-t border-[color:var(--app-hairline)] pt-4">
+            <SectionLabel>Custody History ({moves.length})</SectionLabel>
+            <ol>
+              {moves.map(m => (
+                <LogLine
+                  key={m.number}
+                  tone={m.kind === 'missing' || m.condition === 'damaged' ? 'rose' : m.confirmed ? 'emerald' : 'amber'}
+                  title={<span>#{m.number} · {m.kind} to {m.holder}</span>}
+                  note={<>{m.loggedBy} · <RelativeTimestamp value={m.since} />{m.location ? ` · ${m.location}` : ''}</>}
+                >
+                  {m.note ? <p className="text-[12.5px] text-[color:var(--app-text-secondary)]">{m.note}</p> : null}
                 </LogLine>
               ))}
             </ol>
@@ -396,151 +654,652 @@ function DriveHistory({ projectId, drive, onClose }: { projectId: string; drive:
   )
 }
 
-function RollForm({ projectId, roll, seedScene, drives, onClose }: { projectId: string; roll?: PostRoll; seedScene?: AwaitingIngestScene; drives: PostDrive[]; onClose: () => void }) {
-  const { run, busy } = usePostAction(projectId)
-  const queryClient = useQueryClient()
-  const [original] = useState<RollInput>(() => ({
-    roll: roll?.roll ?? '',
-    shootDate: roll?.shootDate ?? today(),
-    camera: roll?.camera ?? '',
-    scenes: roll?.scenes ?? (seedScene ? seedScene.sceneNumber : ''),
-    sceneId: roll?.sceneId ?? seedScene?.id ?? null,
-    sceneIds: roll?.sceneIds ?? (seedScene ? [seedScene.id] : []),
-    clipCount: roll?.clipCount ?? null,
-    sizeGb: roll?.sizeGb ?? null,
-    notes: roll?.notes ?? '',
-    driveId: roll?.driveId ?? null,
-  }))
-  const [form, setForm] = useState(original)
-  const [check, setCheck] = useState<{ algorithm: ChecksumAlgorithm; checksum: string }>({ algorithm: 'xxh64', checksum: '' })
-  const usable = drives.filter(drive => drive.custody?.kind !== 'retired' || drive.id === form.driveId)
-  const save = () => run(
-    async () => {
-      if (roll) {
-        await postMediaService.updateRoll(projectId, roll.id, changedFields(original, form))
-      } else {
-        await postMediaService.addRoll(projectId, { ...form, ...(check.checksum.trim() && { check }) })
-      }
-      await queryClient.invalidateQueries({ queryKey: ['screenplay-scenes', projectId] })
-    },
-    `Roll ${form.roll} saved.`,
-    onClose,
+function RollsSection({ projectId, data }: { projectId: string; data: MediaOverview }) {
+  const [filterState, setFilterState] = useState('')
+  const [search, setSearch] = useState('')
+  const [addingScene, setAddingScene] = useState<AwaitingIngestScene | null | 'blank'>(null)
+  const [openRoll, setOpenRoll] = useState<PostRoll | null>(null)
+
+  const allRollsQ = useQuery(postQueries.rolls(projectId, '', '', 1))
+  const canFilterLocally = Boolean(allRollsQ.data && allRollsQ.data.total <= allRollsQ.data.rolls.length)
+  const localFiltered = useMemo(
+    () => (canFilterLocally ? narrowRolls(allRollsQ.data, filterState, search) : undefined),
+    [allRollsQ.data, canFilterLocally, filterState, search],
   )
+  const rollsQ = useQuery({
+    ...postQueries.rolls(projectId, filterState, search, 1),
+    enabled: Boolean(allRollsQ.data && !canFilterLocally),
+  })
+  const awaitingQ = useQuery(postQueries.awaitingIngest(projectId))
+  const activeData = canFilterLocally ? localFiltered : rollsQ.data
+  const rolls = activeData?.rolls ?? []
+  const pagination = useTablePagination(rolls, `post:media:rolls:${projectId}`, `${filterState}:${search}`)
+
+  const awaiting = awaitingQ.data ?? []
+
   return (
-    <FormModal title={roll ? `Edit roll ${roll.roll}` : 'Log roll'} busy={busy} onSubmit={save} onClose={onClose}>
-      <FormField label="Card or roll" required><input aria-label="Card or roll" required maxLength={60} placeholder="A001" className={FORM_INPUT_CLASS} value={form.roll} onChange={event => setForm({ ...form, roll: event.target.value })} /></FormField>
-      <FormField label="Shoot date" required><input aria-label="Shoot date" type="date" required className={FORM_INPUT_CLASS} value={form.shootDate} onChange={event => setForm({ ...form, shootDate: event.target.value })} /></FormField>
-      <FormField label="Camera" hint="Optional"><input aria-label="Camera" maxLength={60} placeholder="A" className={FORM_INPUT_CLASS} value={form.camera} onChange={event => setForm({ ...form, camera: event.target.value })} /></FormField>
-      <FormField label="Linked scene" hint="From Direction & Screenplay">
+    <section className="space-y-6">
+      {awaiting.length > 0 ? (
+        <CollapsibleSection title="Awaiting Ingest from Set" count={awaiting.length} defaultOpen>
+          <div className="divide-y divide-[color:var(--app-hairline)] border-l-2 border-[color:var(--app-accent)] pl-3">
+            {awaiting.slice(0, 8).map(scene => (
+              <div key={scene.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <ItemCodeBadge code={`SC ${scene.sceneNumber}`} />
+                    <span className="truncate text-[13px] font-medium text-[color:var(--app-text)]">{scene.slugline}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11.5px] text-[color:var(--app-muted)]">
+                    Wrapped {scene.wrappedAt ? <RelativeTimestamp value={scene.wrappedAt} /> : 'recently'} · No camera roll logged
+                  </p>
+                </div>
+                {data.can.write ? (
+                  <button
+                    type="button"
+                    className={SMALL_BUTTON}
+                    onClick={() => setAddingScene(scene)}
+                  >
+                    <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                    Log Roll
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+          <TaperedDivider />
+        </CollapsibleSection>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <FilterPill active={filterState === ''} label="All" count={data.summary?.rolls} onClick={() => setFilterState('')} />
+          <FilterPill active={filterState === 'attention'} label="Needs Attention" count={data.summary?.attention} onClick={() => setFilterState('attention')} tooltip="Checksum mismatch or failed proxy" />
+          <FilterPill active={filterState === 'not_on_san'} label="Not on SAN" count={data.summary?.notOnSan} onClick={() => setFilterState('not_on_san')} tooltip={STUDIO_JARGON.SAN} />
+          <FilterPill active={filterState === 'not_on_lto'} label="Not on LTO" count={data.summary?.notOnLto} onClick={() => setFilterState('not_on_lto')} tooltip={STUDIO_JARGON.LTO} />
+          <FilterPill active={filterState === 'no_proxy'} label="No Proxy" count={data.summary?.noProxy} onClick={() => setFilterState('no_proxy')} tooltip={STUDIO_JARGON.Proxy} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchInput
+            label="Search roll, camera, scene..."
+            minChars={canFilterLocally ? 0 : 2}
+            onSearch={setSearch}
+          />
+          {data.can.write ? (
+            <button
+              type="button"
+              className={`${FORM_BTN_PRIMARY} cursor-pointer transition-all duration-150 ease-out active:scale-[0.98]`}
+              onClick={() => setAddingScene('blank')}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Log Roll
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {allRollsQ.isLoading || (!canFilterLocally && rollsQ.isLoading) ? <LoadingState message="Loading camera rolls..." /> : rolls.length === 0 ? (
+        <EmptyState icon="movie" title="No camera rolls found" description="Log daily camera cards from set to verify SAN, LTO, and Proxy backups." />
+      ) : (
+        <>
+          <StudioTable
+            data={pagination.pagedItems}
+            getKey={r => r.id}
+            minWidthClass="min-w-[800px]"
+            onRowClick={r => setOpenRoll(r)}
+            columns={[
+              {
+                key: 'roll',
+                label: 'Roll & Camera',
+                className: 'w-[24%]',
+                render: r => {
+                  const camText = r.camera
+                    ? (r.camera.toLowerCase().includes('cam') ? r.camera : `Cam ${r.camera}`)
+                    : ''
+                  return (
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <ItemCodeBadge code={r.roll} />
+                        {camText ? (
+                          <span className="text-[12px] text-[color:var(--app-muted)]">
+                            · {camText}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-[12px] tabular-nums text-[color:var(--app-muted)]">
+                        <TargetDateText date={r.shootDate} done />
+                      </p>
+                    </div>
+                  )
+                },
+              },
+              {
+                key: 'scenes',
+                label: 'Scenes',
+                className: 'w-[24%]',
+                render: r => r.scenes ? <span className="font-medium text-[color:var(--app-text)]">{r.scenes}</span> : <QuietChip label="Unlinked" />,
+              },
+              {
+                key: 'size',
+                label: 'Size & Clips',
+                align: 'right',
+                className: 'w-[16%]',
+                render: r => (
+                  <div>
+                    <p className="font-medium text-[color:var(--app-text)]">{r.sizeGb !== null ? `${r.sizeGb} GB` : '-'}</p>
+                    <p className="text-[11.5px] text-[color:var(--app-muted)]">{r.clipCount !== null ? `${r.clipCount} clips` : ''}</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'san',
+                label: <JargonTerm term="SAN" />,
+                align: 'center',
+                className: 'w-[11%]',
+                render: r => <CheckDot state={r.san.state} label={r.san.where || 'SAN copy'} />,
+              },
+              {
+                key: 'lto',
+                label: <JargonTerm term="LTO" />,
+                align: 'center',
+                className: 'w-[11%]',
+                render: r => <CheckDot state={r.lto.state} label={r.lto.where || 'LTO archive'} />,
+              },
+              {
+                key: 'proxy',
+                label: <JargonTerm term="Proxy" />,
+                align: 'center',
+                className: 'w-[14%]',
+                render: r => <StatusBadge {...PROXY_LABELS[r.proxyStatus]} />,
+              },
+            ]}
+          />
+          <pagination.PaginationFooter itemLabel="camera rolls" />
+        </>
+      )}
+
+      {addingScene ? (
+        <RollFormModal
+          projectId={projectId}
+          drives={data.drives}
+          preselectScene={addingScene === 'blank' ? null : addingScene}
+          onClose={() => setAddingScene(null)}
+        />
+      ) : null}
+
+      {openRoll ? (
+        <RollDrawer
+          key={openRoll.id}
+          projectId={projectId}
+          roll={openRoll}
+          media={data}
+          onClose={() => setOpenRoll(null)}
+        />
+      ) : null}
+    </section>
+  )
+}
+
+function CheckDot({ state, label }: { state: 'verified' | 'mismatch' | 'none'; label: string }) {
+  return (
+    <AppTooltip content={`${label}: ${state}`}>
+      <span
+        className={cn(
+          'inline-flex h-5 w-5 items-center justify-center rounded-full',
+          state === 'verified'
+            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+            : state === 'mismatch'
+              ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+              : 'bg-[color:var(--app-surface-muted)] text-[color:var(--app-muted)]',
+        )}
+      >
+        {state === 'verified' ? <Check className="h-3 w-3" /> : state === 'mismatch' ? '!' : '·'}
+      </span>
+    </AppTooltip>
+  )
+}
+
+function RollFormModal({
+  projectId,
+  drives,
+  preselectScene,
+  onClose,
+}: {
+  projectId: string
+  drives: DriveSummary[]
+  preselectScene: AwaitingIngestScene | null
+  onClose: () => void
+}) {
+  const { run, busy } = usePostAction(projectId)
+  const [form, setForm] = useState<RollFields>({
+    roll: '',
+    shootDate: today(),
+    camera: '',
+    scenes: preselectScene ? `SC ${preselectScene.sceneNumber}` : '',
+    clipCount: null,
+    sizeGb: null,
+    notes: '',
+    driveId: null,
+    sceneId: preselectScene?.id ?? null,
+    sceneIds: preselectScene ? [preselectScene.id] : [],
+  })
+
+  return (
+    <FormModal
+      title="Log Camera Roll"
+      submitLabel="Log Roll"
+      busy={busy}
+      onClose={onClose}
+      onSubmit={() => run(() => postMediaService.addRoll(projectId, form), `${form.roll} logged.`, onClose)}
+    >
+      <FormField label="Roll / Card name" required>
+        <input aria-label="Roll / Card name" required maxLength={40} placeholder="A001" className={`${FORM_INPUT_CLASS} font-mono`} value={form.roll} onChange={e => setForm({ ...form, roll: e.target.value })} />
+      </FormField>
+      <FormField label="Shoot date" required>
+        <input aria-label="Shoot date" type="date" required className={FORM_INPUT_CLASS} value={form.shootDate} onChange={e => setForm({ ...form, shootDate: e.target.value })} />
+      </FormField>
+      <FormField label="Camera" hint="Optional">
+        <input aria-label="Camera" maxLength={40} placeholder="A Cam · Alexa 35" className={FORM_INPUT_CLASS} value={form.camera} onChange={e => setForm({ ...form, camera: e.target.value })} />
+      </FormField>
+      <FormField label="Shuttle drive" hint="Optional">
+        <AppSelect
+          ariaLabel="Shuttle drive"
+          value={form.driveId ?? ''}
+          options={[{ value: '', label: 'None' }, ...drives.filter(d => d.custody?.kind !== 'retired').map(d => ({ value: d.id, label: d.label }))]}
+          onChange={v => setForm({ ...form, driveId: v || null })}
+        />
+      </FormField>
+      <FormField label="Linked scene" hint="Optional" className="sm:col-span-2">
         <SceneSelect
           projectId={projectId}
           value={form.sceneId ?? null}
           sceneLabel={form.scenes}
-          onChange={selection =>
-            setForm({
-              ...form,
-              sceneId: selection.sceneId,
-              sceneIds: selection.sceneId ? [selection.sceneId] : [],
-              scenes: selection.sceneNumber || selection.sceneLabel || form.scenes,
-            })
-          }
-          placeholder="Select wrapped scene..."
+          onChange={sel => setForm({
+            ...form,
+            sceneId: sel.sceneId,
+            sceneIds: sel.sceneId ? [sel.sceneId] : [],
+            scenes: sel.sceneNumber ? `SC ${sel.sceneNumber}` : sel.sceneLabel,
+          })}
         />
       </FormField>
-      <FormField label="Scenes covered" hint="Comma-separated if multiple" className="sm:col-span-2"><input aria-label="Scenes covered" maxLength={200} placeholder="12, 14A" className={FORM_INPUT_CLASS} value={form.scenes} onChange={event => setForm({ ...form, scenes: event.target.value })} /></FormField>
-      <FormField label="Clips" hint="Optional"><input aria-label="Clips" type="number" min={0} step={1} className={FORM_INPUT_CLASS} value={form.clipCount ?? ''} onChange={event => setForm({ ...form, clipCount: optionalNumber(event.target.value) })} /></FormField>
-      <FormField label="Size (GB)" hint="Optional"><input aria-label="Size (GB)" type="number" min={0} step="any" className={FORM_INPUT_CLASS} value={form.sizeGb ?? ''} onChange={event => setForm({ ...form, sizeGb: optionalNumber(event.target.value) })} /></FormField>
-      <FormField label="Drive" hint="Optional" className="sm:col-span-2"><AppSelect ariaLabel="Drive" value={form.driveId ?? ''} options={[{ value: '', label: 'Not on a drive yet' }, ...usable.map(drive => ({ value: drive.id, label: drive.label }))]} onChange={value => setForm({ ...form, driveId: value || null })} /></FormField>
-      {roll ? null : (
-        <>
-          <FormField label="Checksum kind"><AppSelect ariaLabel="Checksum kind" value={check.algorithm} options={ALGORITHMS} onChange={value => setCheck({ ...check, algorithm: value as ChecksumAlgorithm })} /></FormField>
-          <FormField label="Checksum from set" hint="Can be added later"><input aria-label="Checksum from set" maxLength={128} className={`${FORM_INPUT_CLASS} font-mono`} value={check.checksum} onChange={event => setCheck({ ...check, checksum: event.target.value })} /></FormField>
-        </>
-      )}
-      <FormField label="Notes" hint="Optional" className="sm:col-span-2"><textarea aria-label="Notes" maxLength={2000} className={FORM_TEXTAREA_CLASS} value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} /></FormField>
+      <FormField label="Size (GB)" hint="Optional">
+        <input aria-label="Size (GB)" type="number" step="0.01" min="0" className={FORM_INPUT_CLASS} value={form.sizeGb ?? ''} onChange={e => setForm({ ...form, sizeGb: optionalNumber(e.target.value) })} />
+      </FormField>
+      <FormField label="Clip count" hint="Optional">
+        <input aria-label="Clip count" type="number" min="0" className={FORM_INPUT_CLASS} value={form.clipCount ?? ''} onChange={e => setForm({ ...form, clipCount: optionalNumber(e.target.value) })} />
+      </FormField>
+      <FormField label="Notes" hint="Optional" className="sm:col-span-2">
+        <textarea aria-label="Notes" maxLength={2000} className={FORM_TEXTAREA_CLASS} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />
+      </FormField>
     </FormModal>
   )
 }
 
-const TARGETS: Record<RollCheck['target'], string> = { set: 'From set', san: 'SAN copy', lto: 'LTO tape' }
-
-function RollChecks({ projectId, roll, media, onClose }: { projectId: string; roll: PostRoll; media: PostMedia; onClose: () => void }) {
-  const { can, storages } = media
+function RollDrawer({
+  projectId,
+  roll,
+  media,
+  onClose,
+}: {
+  projectId: string
+  roll: PostRoll
+  media: MediaOverview
+  onClose: () => void
+}) {
   const { run, busy } = usePostAction(projectId)
-  const checks = useQuery({ queryKey: ['post', projectId, 'checks', roll.id], queryFn: () => postMediaService.checks(projectId, roll.id) })
-  const set = checks.data?.find(check => check.target === 'set')
-  const [picked, setPicked] = useState<RollCheck['target'] | null>(null)
-  const [form, setForm] = useState<{ algorithm: ChecksumAlgorithm; checksum: string; storageId: string; tape: string }>({ algorithm: 'xxh64', checksum: '', storageId: storages[0]?.id ?? '', tape: '' })
-  const target = set ? picked ?? 'san' : 'set'
-  const targets = !set ? ['set' as const] : [...(can.manage ? ['set' as const] : []), 'san' as const, 'lto' as const]
-  const algorithm = set && target !== 'set' ? set.algorithm : form.algorithm
+  const checksQ = useQuery({ queryKey: ['post', projectId, 'roll-checks', roll.id], queryFn: () => postMediaService.checks(projectId, roll.id) })
+  const [action, setAction] = useState<'check' | 'edit' | null>(null)
+  const [removing, setRemoving] = useState(false)
+  const [checkForm, setCheckForm] = useState<{ target: 'set' | 'san' | 'lto'; algorithm: typeof ALGORITHMS[number]; checksum: string; storageId: string; tape: string }>({
+    target: roll.setChecksum ? 'san' : 'set',
+    algorithm: roll.setChecksum?.algorithm ?? 'xxh64',
+    checksum: '',
+    storageId: media.storages[0]?.id ?? '',
+    tape: '',
+  })
 
-  const save = () => run(async () => {
-    const { matched } = await postMediaService.addCheck(projectId, roll.id, {
-      target, algorithm, checksum: form.checksum, ...(target === 'san' && { storageId: form.storageId || undefined }), ...(target === 'lto' && { tape: form.tape }),
-    })
-    if (matched === false) showError(`${roll.roll} does not match the checksum from set. Copy it again before the drive is reused.`)
-    else showSuccess(matched ? `${roll.roll} matches. The ${target === 'san' ? 'SAN' : 'LTO'} copy is verified.` : 'Checksum from set logged.')
-  }, undefined, () => setForm({ ...form, checksum: '' }))
+  const [editOriginal] = useState<RollFields>({
+    roll: roll.roll,
+    shootDate: roll.shootDate,
+    camera: roll.camera,
+    scenes: roll.scenes,
+    clipCount: roll.clipCount,
+    sizeGb: roll.sizeGb,
+    notes: roll.notes,
+    driveId: roll.driveId,
+    sceneId: roll.sceneId ?? null,
+    sceneIds: roll.sceneIds ?? [],
+  })
+  const [editForm, setEditForm] = useState(editOriginal)
+
+  const actions: Array<['check' | 'edit', string]> = media.can.write
+    ? [['check', 'Verify checksum'], ['edit', 'Edit roll']]
+    : []
 
   return (
-    <AppDrawer open onClose={onClose} kicker="Checksums" title={`Roll ${roll.roll}`} subtitle={[showDate(roll.shootDate), roll.scenes && `scenes ${roll.scenes}`, roll.clipCount !== null && `${roll.clipCount} clips`, roll.sizeGb !== null && `${roll.sizeGb} GB`].filter(Boolean).join(', ')} isSubmitting={busy}>
+    <AppDrawer
+      open
+      onClose={onClose}
+      kicker="Camera Roll"
+      title={roll.roll}
+      subtitle={`${roll.camera ? `${roll.camera.toLowerCase().includes('cam') ? roll.camera : `Cam ${roll.camera}`} · ` : ''}${roll.scenes || 'Unlinked'}`}
+      headerMeta={<StatusBadge {...PROXY_LABELS[roll.proxyStatus]} />}
+      footer={media.can.write && !action ? (
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
+          <button type="button" className={SMALL_BUTTON} onClick={() => setAction('edit')}>Edit roll</button>
+          <button type="button" className={FORM_BTN_PRIMARY} onClick={() => setAction('check')}>Verify checksum</button>
+        </div>
+      ) : undefined}
+    >
       <div className="space-y-6">
-        {roll.notes ? <p className="whitespace-pre-wrap text-[13px] text-[color:var(--app-text-secondary)]">{roll.notes}</p> : null}
-        {checks.isError ? <ErrorState message={resolveErrorMessage(checks.error)} retry={() => void checks.refetch()} /> : !checks.data ? <p className="text-[13px] text-[color:var(--app-muted)]">Loading...</p> : (
-          <>
-            {can.write ? (
-              <form className="space-y-4" onSubmit={event => { event.preventDefault(); save() }}>
-                <SectionLabel>{set ? 'Check a copy' : 'Start with the checksum from set'}</SectionLabel>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField label="What did you check?"><AppSelect ariaLabel="What did you check?" value={target} options={targets.map(value => ({ value, label: value === 'set' && set ? 'Correct the one from set' : TARGETS[value] }))} onChange={value => setPicked(value as RollCheck['target'])} /></FormField>
-                  {target === 'san' ? <FormField label="Volume" required><AppSelect ariaLabel="Volume" value={form.storageId} options={storages.map(storage => ({ value: storage.id, label: storage.name }))} placeholder="No volumes added yet" onChange={storageId => setForm({ ...form, storageId })} /></FormField> : null}
-                  {target === 'lto' ? <FormField label="Tape label" required><input aria-label="Tape label" required maxLength={80} className={FORM_INPUT_CLASS} value={form.tape} onChange={event => setForm({ ...form, tape: event.target.value })} /></FormField> : null}
-                  {target === 'set' ? <FormField label="Checksum kind"><AppSelect ariaLabel="Checksum kind" value={form.algorithm} options={ALGORITHMS} onChange={value => setForm({ ...form, algorithm: value as ChecksumAlgorithm })} /></FormField> : null}
-                </div>
-                <FormField label={`${algorithm.toUpperCase()} checksum`} required hint={target === 'set' ? undefined : 'Compared for you'}><input aria-label="Checksum" required maxLength={128} className={`${FORM_INPUT_CLASS} font-mono`} value={form.checksum} onChange={event => setForm({ ...form, checksum: event.target.value })} /></FormField>
-                <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : target === 'set' ? 'Log checksum' : 'Compare and log'}</button>
+        <Facts
+          facts={[
+            ['Shoot date', <TargetDateText date={roll.shootDate} done />],
+            ['SAN copy', <CheckDot state={roll.san.state} label="SAN" />],
+            ['LTO archive', <CheckDot state={roll.lto.state} label="LTO" />],
+            ['Proxy', <StatusBadge {...PROXY_LABELS[roll.proxyStatus]} />],
+          ]}
+        />
+
+        {media.can.write ? (
+          <div className="space-y-3 border-t border-[color:var(--app-hairline)] pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ActionButtons actions={actions} active={action} onPick={setAction} />
+              <div className="w-36">
+                <AppSelect
+                  ariaLabel="Proxy status"
+                  value={roll.proxyStatus}
+                  options={(Object.keys(PROXY_LABELS) as PostRoll['proxyStatus'][]).map(key => ({ value: key, label: `Proxy: ${PROXY_LABELS[key].label}` }))}
+                  onChange={next => run(() => postMediaService.updateRoll(projectId, roll.id, { proxyStatus: next as PostRoll['proxyStatus'] }), 'Proxy status updated.')}
+                />
+              </div>
+            </div>
+
+            {action === 'check' ? (
+              <form
+                className="grid gap-3 pt-2"
+                onSubmit={e => {
+                  e.preventDefault()
+                  run(
+                    () => postMediaService.addCheck(projectId, roll.id, {
+                      target: checkForm.target,
+                      algorithm: checkForm.algorithm,
+                      checksum: checkForm.checksum,
+                      ...(checkForm.target === 'san' && checkForm.storageId ? { storageId: checkForm.storageId } : {}),
+                      ...(checkForm.target === 'lto' ? { tape: checkForm.tape } : {}),
+                    }),
+                    'Checksum verified.',
+                    () => setAction(null),
+                  )
+                }}
+              >
+                <FormField label="Copy target">
+                  <AppSelect
+                    ariaLabel="Copy target"
+                    value={checkForm.target}
+                    options={[{ value: 'set', label: 'Set (Camera original)' }, { value: 'san', label: 'SAN Copy' }, { value: 'lto', label: 'LTO Archive' }]}
+                    onChange={t => setCheckForm({ ...checkForm, target: t as 'set' | 'san' | 'lto' })}
+                  />
+                </FormField>
+                <FormField label="Algorithm">
+                  <AppSelect
+                    ariaLabel="Algorithm"
+                    value={checkForm.algorithm}
+                    options={ALGORITHMS.map(a => ({ value: a, label: a.toUpperCase() }))}
+                    onChange={a => setCheckForm({ ...checkForm, algorithm: a as typeof ALGORITHMS[number] })}
+                  />
+                </FormField>
+                <FormField label="Checksum hex" required>
+                  <input aria-label="Checksum hex" required className={`${FORM_INPUT_CLASS} font-mono`} value={checkForm.checksum} onChange={e => setCheckForm({ ...checkForm, checksum: e.target.value })} />
+                </FormField>
+                {checkForm.target === 'san' && media.storages.length > 0 ? (
+                  <FormField label="Studio volume">
+                    <AppSelect
+                      ariaLabel="Studio volume"
+                      value={checkForm.storageId}
+                      options={media.storages.map(s => ({ value: s.id, label: s.name }))}
+                      onChange={v => setCheckForm({ ...checkForm, storageId: v })}
+                    />
+                  </FormField>
+                ) : null}
+                {checkForm.target === 'lto' ? (
+                  <FormField label="Tape label">
+                    <input aria-label="Tape label" maxLength={80} placeholder="LTO-A-04" className={FORM_INPUT_CLASS} value={checkForm.tape} onChange={e => setCheckForm({ ...checkForm, tape: e.target.value })} />
+                  </FormField>
+                ) : null}
+                <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Save checksum'}</button>
               </form>
             ) : null}
-            <section className="space-y-2">
-              <SectionLabel>History</SectionLabel>
-              {checks.data.length === 0 ? <p className="text-[13px] text-[color:var(--app-muted)]">No checksums logged yet.</p> : (
-                <ol className="space-y-3">
-                  {checks.data.map((check, index) => (
-                    <LogLine key={index} title={<>{TARGETS[check.target]}{check.where ? `: ${check.where}` : ''}{check.matched === null ? null : <StatusBadge {...COPY[check.matched ? 'verified' : 'mismatch']} />}</>} note={`${when(check.createdAt)}. Logged by ${check.loggedBy}`}>
-                      <p className="break-all font-mono text-[12px] text-[color:var(--app-text-secondary)]">{check.algorithm.toUpperCase()} {check.checksum}</p>
-                    </LogLine>
-                  ))}
-                </ol>
-              )}
-            </section>
-          </>
-        )}
+
+            {action === 'edit' ? (
+              <form
+                className="grid gap-3 pt-2"
+                onSubmit={e => {
+                  e.preventDefault()
+                  run(() => postMediaService.updateRoll(projectId, roll.id, changedFields(editOriginal, editForm)), 'Roll saved.', () => setAction(null))
+                }}
+              >
+                <FormField label="Linked scene">
+                  <SceneSelect
+                    projectId={projectId}
+                    value={editForm.sceneId ?? null}
+                    sceneLabel={editForm.scenes}
+                    onChange={sel => setEditForm({
+                      ...editForm,
+                      sceneId: sel.sceneId,
+                      sceneIds: sel.sceneId ? [sel.sceneId] : [],
+                      scenes: sel.sceneNumber ? `SC ${sel.sceneNumber}` : sel.sceneLabel,
+                    })}
+                  />
+                </FormField>
+                <FormField label="Camera"><input aria-label="Camera" className={FORM_INPUT_CLASS} value={editForm.camera} onChange={e => setEditForm({ ...editForm, camera: e.target.value })} /></FormField>
+                <FormField label="Notes"><textarea aria-label="Notes" className={FORM_TEXTAREA_CLASS} value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} /></FormField>
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Save changes'}</button>
+                  {media.can.manage ? (
+                    <button type="button" className={`${SMALL_BUTTON} !text-rose-600 dark:!text-rose-400`} onClick={() => setRemoving(true)}>Remove roll</button>
+                  ) : null}
+                </div>
+              </form>
+            ) : null}
+          </div>
+        ) : null}
+
+        <section className="space-y-2 border-t border-[color:var(--app-hairline)] pt-4">
+          <SectionLabel>Checksums</SectionLabel>
+          {checksQ.isLoading ? <p className="text-[12.5px] text-[color:var(--app-muted)]">Loading checksums...</p> : (
+            <ol>
+              {(checksQ.data ?? []).map((chk, idx) => (
+                <LogLine
+                  key={idx}
+                  tone={chk.matched === true ? 'emerald' : chk.matched === false ? 'rose' : 'default'}
+                  title={<span>{chk.target.toUpperCase()}{chk.where ? ` · ${chk.where}` : ''}</span>}
+                  note={<>{chk.loggedBy} · <RelativeTimestamp value={chk.createdAt} /></>}
+                >
+                  <ChecksumChip algorithm={chk.algorithm} checksum={chk.checksum} />
+                </LogLine>
+              ))}
+            </ol>
+          )}
+        </section>
       </div>
+
+      <ConfirmAppModal
+        open={removing}
+        title={`Remove roll ${roll.roll}?`}
+        message="This hides the roll from active reports while keeping the audit entry."
+        confirmLabel="Remove"
+        isSubmitting={busy}
+        onClose={() => setRemoving(false)}
+        onConfirm={() => run(() => postMediaService.removeRoll(projectId, roll.id), `${roll.roll} removed.`, onClose)}
+      />
     </AppDrawer>
   )
 }
 
-function StorageForm({ projectId, storage, canManage, onClose }: { projectId: string; storage?: PostStorage; canManage: boolean; onClose: () => void }) {
+function StorageSection({ projectId, data }: { projectId: string; data: MediaOverview }) {
   const { run, busy } = usePostAction(projectId)
-  const [form, setForm] = useState({ name: storage?.name ?? '', capacityTb: String(storage?.capacityTb ?? ''), usedTb: String(storage?.usedTb ?? '') })
-  const save = () => {
-    const usedTb = Number(form.usedTb)
-    const input = { name: form.name, capacityTb: Number(form.capacityTb), usedTb }
-    // Renaming is not a reading, but saving an unchanged form is: the number was checked and is still right.
-    const changes = storage ? changedFields({ name: storage.name, capacityTb: storage.capacityTb, usedTb: storage.usedTb }, input) : {}
-    run(() => (!storage ? postMediaService.addStorage(projectId, input)
-      : postMediaService.updateStorage(projectId, storage.id, Object.keys(changes).length > 0 ? changes : { usedTb })), `${form.name} saved.`, onClose)
-  }
+  const [editing, setEditing] = useState<'new' | StorageVolume | null>(null)
+  const [removing, setRemoving] = useState<StorageVolume | null>(null)
+
+  const tiers: Array<'Active SAN' | 'Nearline' | 'Archive'> = ['Active SAN', 'Nearline', 'Archive']
+
   return (
-    <FormModal title={storage ? `Update ${storage.name}` : 'Add SAN volume'} busy={busy} onSubmit={save} onClose={onClose}>
-      {canManage ? (
-        <>
-          <FormField label="Name" required className="sm:col-span-2"><input aria-label="Name" required maxLength={80} placeholder="SAN 1" className={FORM_INPUT_CLASS} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></FormField>
-          <FormField label="Capacity (TB)" required><input aria-label="Capacity (TB)" type="number" required min={0.01} step="any" className={FORM_INPUT_CLASS} value={form.capacityTb} onChange={event => setForm({ ...form, capacityTb: event.target.value })} /></FormField>
-        </>
+    <section className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <h2 className="text-[15px] font-semibold tracking-tight text-[color:var(--app-text)]">
+            <JargonTerm term="Studio Storage" iconOnly />
+          </h2>
+        </div>
+        {data.can.manage ? (
+          <button
+            type="button"
+            className={`${FORM_BTN_PRIMARY} cursor-pointer transition-all duration-150 ease-out active:scale-[0.98]`}
+            onClick={() => setEditing('new')}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add Volume
+          </button>
+        ) : null}
+      </div>
+
+      {data.storages.length === 0 ? (
+        <EmptyState icon="database" title="No storage volumes added" description="Track studio SAN, Nearline, and LTO volumes here." />
+      ) : (
+        <div className="space-y-6">
+          {tiers.map(tier => {
+            const vols = data.storages.filter(s => storageTierOf(s.name) === tier)
+            if (vols.length === 0) return null
+            return (
+              <div key={tier} className="space-y-2">
+                <h3 className="px-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--app-muted)]">
+                  {tier} · {vols.length}
+                </h3>
+                <TaperedDivider />
+                <div className="divide-y divide-[color:var(--app-hairline)]">
+                  {vols.map(vol => {
+                    const { percent, tone } = storageLevel(vol.usedTb, vol.capacityTb)
+                    const barTone = tone === 'full' ? 'rose' : tone === 'low' ? 'amber' : 'emerald'
+                    return (
+                      <div key={vol.id} className="grid items-center gap-4 px-2 py-3.5 sm:grid-cols-12">
+                        <div className="min-w-0 sm:col-span-4">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-[13.5px] font-semibold text-[color:var(--app-text)]">{vol.name}</span>
+                            <StatusBadge variant={tone === 'full' ? 'over' : tone === 'low' ? 'warning' : 'active'} label={`${Math.round(percent)}%`} />
+                          </div>
+                          <p className="mt-0.5 text-[12px] text-[color:var(--app-muted)]">
+                            {vol.readBy} · <RelativeTimestamp value={vol.readAt} />
+                          </p>
+                        </div>
+                        <div className="space-y-1.5 sm:col-span-5">
+                          <AnimatedProgressBar percent={percent} tone={barTone} heightClass="h-2" />
+                          <div className="flex justify-between text-[11.5px] tabular-nums text-[color:var(--app-muted)]">
+                            <span>{vol.usedTb} TB used</span>
+                            <span>{vol.capacityTb} TB total</span>
+                          </div>
+                        </div>
+                        <div className="flex justify-end gap-1.5 sm:col-span-3">
+                          {data.can.write ? (
+                            <button type="button" className={SMALL_BUTTON} onClick={() => setEditing(vol)}>
+                              Update reading
+                            </button>
+                          ) : null}
+                          {data.can.manage ? (
+                            <button
+                              type="button"
+                              aria-label={`Remove ${vol.name}`}
+                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-[color:var(--app-muted)] transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                              onClick={() => setRemoving(vol)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {editing ? (
+        <FormModal
+          title={editing === 'new' ? 'Add Storage Volume' : `Update ${editing.name}`}
+          submitLabel={editing === 'new' ? 'Add Volume' : 'Update'}
+          busy={busy}
+          onClose={() => setEditing(null)}
+          onSubmit={() => {
+            // Read directly from form state below via StorageModal helper
+          }}
+        >
+          <StorageModalFields
+            initial={editing === 'new' ? null : editing}
+            onSubmit={values => {
+              if (editing === 'new') {
+                run(() => postMediaService.addStorage(projectId, values), `${values.name} added.`, () => setEditing(null))
+              } else {
+                run(() => postMediaService.updateStorage(projectId, editing.id, values), `${values.name} updated.`, () => setEditing(null))
+              }
+            }}
+            busy={busy}
+            onCancel={() => setEditing(null)}
+          />
+        </FormModal>
       ) : null}
-      <FormField label="Used now (TB)" required><input aria-label="Used now (TB)" type="number" required min={0} max={form.capacityTb || undefined} step="any" className={FORM_INPUT_CLASS} value={form.usedTb} onChange={event => setForm({ ...form, usedTb: event.target.value })} /></FormField>
-    </FormModal>
+
+      <ConfirmAppModal
+        open={Boolean(removing)}
+        title={`Remove ${removing?.name ?? ''}?`}
+        message="This removes the volume from active monitoring."
+        confirmLabel="Remove"
+        isSubmitting={busy}
+        onClose={() => setRemoving(null)}
+        onConfirm={() => removing && run(() => postMediaService.removeStorage(projectId, removing.id), `${removing.name} removed.`, () => setRemoving(null))}
+      />
+    </section>
+  )
+}
+
+function StorageModalFields({
+  initial,
+  onSubmit,
+  busy,
+  onCancel,
+}: {
+  initial: StorageVolume | null
+  onSubmit: (v: { name: string; capacityTb: number; usedTb: number }) => void
+  busy: boolean
+  onCancel: () => void
+}) {
+  const [name, setName] = useState(initial?.name ?? '')
+  const [capacityTb, setCapacityTb] = useState(initial ? String(initial.capacityTb) : '')
+  const [usedTb, setUsedTb] = useState(initial ? String(initial.usedTb) : '0')
+  return (
+    <div className="contents">
+      <FormField label="Volume name" required className="sm:col-span-2">
+        <input aria-label="Volume name" required maxLength={80} placeholder="Active SAN 01" className={FORM_INPUT_CLASS} value={name} onChange={e => setName(e.target.value)} />
+      </FormField>
+      <FormField label="Total capacity (TB)" required>
+        <input aria-label="Total capacity (TB)" required type="number" step="0.01" min="0.01" className={FORM_INPUT_CLASS} value={capacityTb} onChange={e => setCapacityTb(e.target.value)} />
+      </FormField>
+      <FormField label="Used (TB)" required>
+        <input aria-label="Used (TB)" required type="number" step="0.01" min="0" className={FORM_INPUT_CLASS} value={usedTb} onChange={e => setUsedTb(e.target.value)} />
+      </FormField>
+      <div className="flex gap-2 sm:col-span-2">
+        <button
+          type="button"
+          className={FORM_BTN_PRIMARY}
+          disabled={busy || !name.trim() || !capacityTb}
+          onClick={() => onSubmit({ name: name.trim(), capacityTb: Number(capacityTb), usedTb: Number(usedTb) || 0 })}
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {initial ? 'Save reading' : 'Add volume'}
+        </button>
+        <button type="button" className={FORM_BTN_SECONDARY} onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
   )
 }
