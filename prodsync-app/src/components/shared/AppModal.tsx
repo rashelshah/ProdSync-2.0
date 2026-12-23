@@ -311,6 +311,7 @@ export function AppDrawer({
   title,
   kicker,
   subtitle,
+  headerMeta,
   children,
   footer,
   isSubmitting = false,
@@ -320,6 +321,7 @@ export function AppDrawer({
   title: string
   kicker?: string
   subtitle?: string
+  headerMeta?: ReactNode
   children: ReactNode
   footer?: ReactNode
   isSubmitting?: boolean
@@ -374,6 +376,9 @@ export function AppDrawer({
             </h2>
             {subtitle ? (
               <p className="mt-0.5 text-[12.5px] text-[color:var(--app-muted)]">{subtitle}</p>
+            ) : null}
+            {headerMeta ? (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">{headerMeta}</div>
             ) : null}
           </div>
           <button

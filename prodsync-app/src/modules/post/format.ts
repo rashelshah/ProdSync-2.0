@@ -1,10 +1,11 @@
 import type { Milestone, SignsAs } from '@/services/postDelivery.service'
-import { formatCurrency, formatDate } from '@/utils'
+import { formatCurrency } from '@/utils'
+import { formatExactTimestamp, formatTargetDate } from '@/modules/post/studioHelpers'
 
-export const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+export const when = (iso: string) => formatExactTimestamp(iso)
 
-// Midday, so the day stays the same in every time zone.
-export const showDate = (date: string | null) => (date ? formatDate(`${date}T12:00:00`) : 'Not set')
+// Midday-safe formatting standardized to "28 Nov 2026".
+export const showDate = (date: string | null) => (date ? formatTargetDate(date) : 'No target')
 
 /** Only what was changed in a form, so saving it does not undo someone else's edit. */
 export const changedFields = <T extends object>(before: T, after: T) =>

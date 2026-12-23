@@ -1,30 +1,36 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
+import { ExternalLink } from 'lucide-react'
 import { AppModal, FormField } from '@/components/shared/AppModal'
+import { AppTooltip } from '@/components/shared/AppTooltip'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
 import { isWebLink } from '@/modules/post/format'
+import { ChecksumChip, DebouncedSearchInput } from '@/modules/post/components/StudioPrimitives'
 
-export const SMALL_BUTTON = `${FORM_BTN_SECONDARY} !h-8 text-[12px]`
+export const SMALL_BUTTON = `${FORM_BTN_SECONDARY} !h-8 cursor-pointer text-[12px] transition-all duration-150 ease-out hover:border-[color:var(--app-border-strong)] hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)] active:scale-[0.98] disabled:cursor-not-allowed`
 
-export function Row({ title, note, children }: { title: ReactNode; note: ReactNode; children?: ReactNode }) {
+export function Row({ title, note, children, onClick }: { title: ReactNode; note?: ReactNode; children?: ReactNode; onClick?: () => void }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-2 py-3">
+    <div
+      onClick={onClick}
+      className={`flex flex-wrap items-center justify-between gap-3 rounded-lg px-2.5 py-3 transition-colors duration-150 ease-out hover:bg-[color:var(--app-surface-hover)]/70 ${onClick ? 'cursor-pointer' : ''}`}
+    >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold text-[color:var(--app-text)]">{title}</div>
-        <div className="text-[12px] text-[color:var(--app-muted)]">{note}</div>
+        {note ? <div className="mt-0.5 text-[12px] text-[color:var(--app-muted)]">{note}</div> : null}
       </div>
       {children ? <div className="flex max-w-full flex-wrap items-center gap-2">{children}</div> : null}
     </div>
   )
 }
 
-export function Heading({ title, note, children }: { title: string; note: string; children?: ReactNode }) {
+export function Heading({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 className="text-[15px] font-semibold text-[color:var(--app-text)]">{title}</h2>
-        <p className="text-[12.5px] text-[color:var(--app-muted)]">{note}</p>
+        <h2 className="text-[15px] font-semibold tracking-tight text-[color:var(--app-text)]">{title}</h2>
+        {note ? <p className="mt-0.5 text-[12.5px] text-[color:var(--app-muted)]">{note}</p> : null}
       </div>
-      {children}
+      {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
     </div>
   )
 }
@@ -33,13 +39,35 @@ export function SectionLabel({ children }: { children: ReactNode }) {
   return <h3 className="text-[11px] font-medium uppercase tracking-[0.16em] text-[color:var(--app-muted)]">{children}</h3>
 }
 
-/** One entry of a history, newest first. */
-export function LogLine({ title, note, children }: { title: ReactNode; note: ReactNode; children?: ReactNode }) {
+/** One entry on a vertical timeline rail, newest first. */
+export function LogLine({ title, note, tone = 'default', children }: {
+  title: ReactNode
+  note: ReactNode
+  tone?: 'default' | 'accent' | 'emerald' | 'amber' | 'rose'
+  children?: ReactNode
+}) {
+  const dotClass =
+    tone === 'emerald'
+      ? 'bg-emerald-500 ring-emerald-500/20'
+      : tone === 'amber'
+        ? 'bg-amber-500 ring-amber-500/20'
+        : tone === 'rose'
+          ? 'bg-rose-500 ring-rose-500/20'
+          : tone === 'accent'
+            ? 'bg-zinc-900 dark:bg-zinc-100 ring-[color:var(--app-border)]'
+            : 'bg-[color:var(--app-muted)] ring-[color:var(--app-hairline)]'
+
   return (
-    <li className="space-y-1 border-l-2 border-[color:var(--app-border)] py-1 pl-3">
-      <div className="flex flex-wrap items-center gap-2 text-[13px] text-[color:var(--app-text)]">{title}</div>
-      {children}
-      <p className="text-[12px] text-[color:var(--app-muted)]">{note}</p>
+    <li className="relative pb-4 pl-6 last:pb-0 before:absolute before:bottom-0 before:left-[5px] before:top-2.5 before:w-px before:bg-[color:var(--app-border)] last:before:hidden">
+      <span
+        aria-hidden="true"
+        className={`absolute left-[1px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ${dotClass}`}
+      />
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-[color:var(--app-text)]">{title}</div>
+        {children}
+        <p className="text-[11.5px] tabular-nums text-[color:var(--app-muted)]">{note}</p>
+      </div>
     </li>
   )
 }
@@ -74,33 +102,58 @@ export function FormModal({ title, subtitle, submitLabel = 'Save', busy, onSubmi
 }
 
 /** Searches once the typing pauses, not on every letter. */
-export function SearchInput({ label, onSearch }: { label: string; onSearch: (search: string) => void }) {
-  const [text, setText] = useState('')
-  const latest = useRef(onSearch)
-  useEffect(() => { latest.current = onSearch })
-  useEffect(() => {
-    const timer = window.setTimeout(() => latest.current(text.trim()), 300)
-    return () => window.clearTimeout(timer)
-  }, [text])
-  return <input type="search" aria-label={label} placeholder={label} maxLength={80} className={`${FORM_INPUT_CLASS} sm:!w-56`} value={text} onChange={event => setText(event.target.value)} />
+export function SearchInput({ label, onSearch, className, minChars }: {
+  label: string
+  onSearch: (search: string) => void
+  className?: string
+  minChars?: number
+}) {
+  return <DebouncedSearchInput placeholder={label} onSearch={onSearch} className={className} minChars={minChars} />
 }
 
-/** Where a file is. Links come from other people, so only real web addresses can be clicked. */
+/** Where a file is. Links come from other people, so only real web addresses become clickable. */
 export function FileLocation({ link, checksum }: { link: string | null; checksum: string | null }) {
+  const hostLabel = (() => {
+    if (!link) return ''
+    try {
+      const u = new URL(link)
+      return u.hostname.replace(/^www\./, '')
+    } catch {
+      return 'Open link'
+    }
+  })()
+
   return (
-    <>
-      {link ? (isWebLink(link)
-        ? <a href={link} target="_blank" rel="noopener noreferrer" className="block break-all text-[13px] text-[color:var(--app-accent)] hover:underline">{link}</a>
-        : <p className="break-all font-mono text-[12px] text-[color:var(--app-text-secondary)]">{link}</p>) : null}
-      {checksum ? <p className="break-all font-mono text-[12px] text-[color:var(--app-muted)]">Checksum {checksum}</p> : null}
-    </>
+    <div className="flex flex-wrap items-center gap-2">
+      {link ? (isWebLink(link) ? (
+        <AppTooltip content={link}>
+          <a
+            href={link}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-2.5 py-0.5 text-[12px] font-medium text-[color:var(--app-accent)] transition-colors duration-150 hover:border-[color:var(--app-accent-border)] hover:bg-[color:var(--app-accent-soft)]"
+          >
+            <span>Open file ({hostLabel})</span>
+            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+          </a>
+        </AppTooltip>
+      ) : (
+        <p className="break-all font-mono text-[12px] text-[color:var(--app-text-secondary)]">{link}</p>
+      )) : null}
+      {checksum ? <ChecksumChip checksum={checksum} /> : null}
+    </div>
   )
 }
 
 export function Facts({ facts }: { facts: Array<[string, ReactNode]> }) {
   return (
-    <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-      {facts.map(([label, value]) => <div key={label}><dt className="text-[12px] text-[color:var(--app-muted)]">{label}</dt><dd className="break-words text-[13.5px] text-[color:var(--app-text)]">{value}</dd></div>)}
+    <dl className="grid gap-x-6 gap-y-3 border-y border-[color:var(--app-hairline)] py-3 sm:grid-cols-2">
+      {facts.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[color:var(--app-muted)]">{label}</dt>
+          <dd className="mt-0.5 break-words text-[13.5px] font-medium tabular-nums text-[color:var(--app-text)]">{value}</dd>
+        </div>
+      ))}
     </dl>
   )
 }
@@ -197,12 +250,12 @@ export function DocumentLink({ name, url }: { name: string; url: string | null }
 
 export function Tiles({ tiles }: { tiles: Array<[ReactNode, ReactNode, string?]> }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-[color:var(--app-border)] py-4 sm:grid-cols-3 lg:grid-cols-6">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-3.5 sm:grid-cols-3 lg:grid-cols-6">
       {tiles.map(([label, value, note], index) => (
         <div key={index} className="min-w-0">
-          <dt className="text-[12px] text-[color:var(--app-muted)]">{label}</dt>
-          <dd className="truncate text-[17px] font-semibold tabular-nums text-[color:var(--app-text)]">{value}</dd>
-          {note ? <dd className="text-[11.5px] text-[color:var(--app-muted)]">{note}</dd> : null}
+          <dt className="text-[11px] font-medium uppercase tracking-[0.14em] text-[color:var(--app-muted)]">{label}</dt>
+          <dd className="mt-1 truncate text-[18px] font-semibold tabular-nums tracking-tight text-[color:var(--app-text)]">{value}</dd>
+          {note ? <dd className="mt-0.5 text-[11.5px] tabular-nums text-[color:var(--app-muted)]">{note}</dd> : null}
         </div>
       ))}
     </dl>

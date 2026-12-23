@@ -17,14 +17,15 @@ export const postQueries = {
   progress: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'progress'], queryFn: () => postDeliveryService.progress(projectId) }),
   units: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'units'], queryFn: () => postService.units(projectId) }),
   pipeline: (projectId: string, filters = NO_FILTERS, page = 1) => queryOptions({
-    ...KEPT, queryKey: ['post', projectId, 'pipeline', filters, page], queryFn: () => postPipelineService.list(projectId, filters, (page - 1) * PAGE),
+    ...KEPT, queryKey: ['post', projectId, 'pipeline', filters, page], queryFn: ({ signal }) => postPipelineService.list(projectId, filters, (page - 1) * PAGE, signal),
   }),
   media: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'media'], queryFn: () => postMediaService.overview(projectId) }),
   awaitingIngest: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'awaiting-ingest'], queryFn: () => postMediaService.awaitingIngest(projectId) }),
   rolls: (projectId: string, state = '', search = '', page = 1) => queryOptions({
-    ...KEPT, queryKey: ['post', projectId, 'rolls', state, search, page], queryFn: () => postMediaService.rolls(projectId, { state, search }, (page - 1) * PAGE),
+    ...KEPT, queryKey: ['post', projectId, 'rolls', state, search, page], queryFn: ({ signal }) => postMediaService.rolls(projectId, { state, search }, (page - 1) * PAGE, signal),
   }),
   deliverables: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'deliverables'], queryFn: () => postDeliveryService.list(projectId) }),
+  deliverableIssues: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'deliverable-issues'], queryFn: () => postDeliveryService.issues(projectId) }),
   clearances: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'clearances'], queryFn: () => postLegalService.list(projectId) }),
   cues: (projectId: string, unitId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'cues', unitId], queryFn: () => postLegalService.cues(projectId, unitId) }),
   finance: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'finance'], queryFn: () => postFinanceService.all(projectId) }),
@@ -32,8 +33,13 @@ export const postQueries = {
     ...KEPT, queryKey: ['post', projectId, 'claims', view], queryFn: () => postClaimsService.list(projectId, view), placeholderData: keepPreviousData,
   }),
   team: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'team'], queryFn: () => postService.team(projectId) }),
+  vendorSummary: (projectId: string, vendorId: string) => queryOptions({
+    ...KEPT,
+    queryKey: ['post', projectId, 'vendor-summary', vendorId],
+    queryFn: () => postService.vendorSummary(projectId, vendorId),
+  }),
   audit: (projectId: string, area: PostArea | '' = '') => infiniteQueryOptions({
-    ...KEPT, queryKey: ['post', projectId, 'audit', area], queryFn: ({ pageParam }) => postService.audit(projectId, area, pageParam),
+    ...KEPT, queryKey: ['post', projectId, 'audit', area], queryFn: ({ pageParam, signal }) => postService.audit(projectId, area, pageParam, signal),
     initialPageParam: 0, getNextPageParam: page => page.nextOffset,
   }),
   flags: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'flags'], queryFn: () => postService.flags(projectId) }),
@@ -52,7 +58,10 @@ const LOAD: Record<PostTabId, (client: QueryClient, projectId: string) => Promis
       ])
     }
   },
-  delivery: (client, id) => client.prefetchQuery(postQueries.deliverables(id)),
+  delivery: (client, id) => Promise.all([
+    client.prefetchQuery(postQueries.deliverables(id)),
+    client.prefetchQuery(postQueries.deliverableIssues(id)),
+  ]),
   legal: async (client, id) => {
     const unit = (await client.fetchQuery(postQueries.clearances(id)).catch(() => null))?.units[0]
     if (unit && client.getQueryData(postQueries.overview(id).queryKey)?.me.tier !== 'vendor') await client.prefetchQuery(postQueries.cues(id, unit.id))
