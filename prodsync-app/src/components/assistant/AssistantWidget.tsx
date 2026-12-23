@@ -529,7 +529,7 @@ export function AssistantWidget() {
                 <h3 className="mt-4 text-lg font-semibold">How can I help?</h3>
                 <p className="mt-1 max-w-sm text-[13.5px] text-[color:var(--app-text-secondary)]">Ask a question or tell me what to change. I can only do what your role on this project allows.</p>
                 <div className="mt-6 grid w-full max-w-md gap-2">
-                  {(projectId ? (postOnly || pathname === '/post') ? POST_PROMPTS : PROJECT_PROMPTS.filter(prompt => canAccessRoute(projectUser, prompt.route)).map(prompt => prompt.text) : HUB_PROMPTS).map(prompt => (
+                  {(projectId ? (postOnly || /^\/post(\/|$)/.test(pathname)) ? POST_PROMPTS : PROJECT_PROMPTS.filter(prompt => canAccessRoute(projectUser, prompt.route)).map(prompt => prompt.text) : HUB_PROMPTS).map(prompt => (
                     <button key={prompt} type="button" disabled={Boolean(busy)} onClick={() => void send(prompt)} className={promptButton}>{prompt}</button>
                   ))}
                   {postOnly ? null : <button type="button" onClick={() => fileInput.current?.click()} className={promptButton}>{projectId ? 'Attach a wardrobe photo, script or budget sheet' : 'Create a project from a budget sheet (.xlsx, .csv)'}</button>}

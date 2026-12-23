@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import ts from 'typescript'
 
 const srcDir = fileURLToPath(new URL('../src/', import.meta.url))
 
@@ -20,7 +21,10 @@ export async function resolve(specifier, context, nextResolve) {
 
 // Vite fills in import.meta.env; here nothing is set.
 export async function load(url, context, nextLoad) {
-  const loaded = await nextLoad(url, context)
+  // Node strips types but does not read JSX.
+  const loaded = url.endsWith('.tsx')
+    ? { format: 'module', shortCircuit: true, source: ts.transpile(readFileSync(new URL(url), 'utf8'), { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext }) }
+    : await nextLoad(url, context)
   if (!url.includes('/prodsync-app/src/') || !loaded.source?.toString().includes('import.meta.env')) return loaded
   return { ...loaded, source: `import.meta.env ??= {};${loaded.source}` }
 }

@@ -1,4 +1,5 @@
 import { canViewBudget } from '@/features/auth/role-capabilities'
+import { POST_MODULES, postModuleFor, type PostModuleId } from '@/modules/post/tabs'
 import type { ProjectMember, ProjectUser, User, UserRole } from '@/types'
 
 export type AppRouteId =
@@ -17,7 +18,9 @@ export type AppRouteId =
   | 'locations'
   | 'approvals'
   | 'reports'
+  /** Anyone in Post Production. Its pages are the modules below. */
   | 'post'
+  | PostModuleId
   | 'settings'
 
 export const APP_NAV_ITEMS: { path: string; label: string; icon: string; routeId: AppRouteId; exact?: boolean }[] = [
@@ -34,7 +37,7 @@ export const APP_NAV_ITEMS: { path: string; label: string; icon: string; routeId
   { path: '/accommodation', label: 'Accommodation & Travel', icon: 'hotel', routeId: 'accommodation' },
   { path: '/food-beverages', label: 'Food & Beverages', icon: 'restaurant', routeId: 'food-beverages' },
   { path: '/locations', label: 'Locations', icon: 'place', routeId: 'locations' },
-  { path: '/post', label: 'Post Production', icon: 'movie_edit', routeId: 'post' },
+  ...POST_MODULES,
   { path: '/approvals', label: 'Approvals', icon: 'verified_user', routeId: 'approvals' },
   { path: '/reports', label: 'Reports', icon: 'analytics', routeId: 'reports' },
   { path: '/settings', label: 'Settings', icon: 'settings', routeId: 'settings' },
@@ -59,6 +62,7 @@ export function toProjectUser(user: User | null | undefined, member: ProjectMemb
     projectRoleTitle: member.role,
     departmentId: member.department,
     modules: member.modules,
+    post: member.post,
   }
 }
 
@@ -66,12 +70,18 @@ export function toProjectUser(user: User | null | undefined, member: ProjectMemb
 export function canAccessRoute(user: ProjectUser | null, routeId: AppRouteId) {
   // Not a module of its own: the sheet is open to whoever may see the project budget, which the API enforces too.
   if (routeId === 'budget') return canViewBudget(user)
+  if (routeId.startsWith('post-')) return Boolean(user?.modules.includes('post') && postModuleFor(user.post, routeId))
   return routeId === 'projects' || Boolean(user?.modules.includes(routeId))
 }
 
 /** Vendors, OTT executives and others who are on the project for Post Production only. The API refuses them everything else. */
 export function isPostOnly(user: Pick<ProjectUser, 'modules'> | null | undefined) {
   return user?.modules.length === 1 && user.modules[0] === 'post'
+}
+
+/** The sidebar entry an address belongs to. */
+export function navItemFor(pathname: string) {
+  return APP_NAV_ITEMS.find(item => pathname === item.path || (!item.exact && pathname.startsWith(`${item.path}/`))) ?? null
 }
 
 /** For links between modules, such as '/wardrobe': only shown to roles that can open the page. */

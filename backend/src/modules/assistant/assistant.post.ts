@@ -21,11 +21,11 @@ export function checkPostCall(method: string, rest: string, post: PostAccess | n
   const [segment = '', ...more] = rest.toLowerCase().split('/')
   // Handing out access, some of it to people outside the production, stays a deliberate click.
   if (segment === 'invites' || segment === 'vendors' || (segment === 'team' && method !== 'GET')) {
-    return 'Invites, team roles and vendor access are only managed on the Team and Vendors tabs of Post Production. Point the user there.'
+    return 'Invites, team roles and vendor access are only managed on the Post Team page, under Team and Vendors. Point the user there.'
   }
-  if (more.includes('export')) return 'Point the user to the Export button on that tab of Post Production.'
+  if (more.includes('export')) return 'Point the user to the Export button on that Post Production page.'
   if (method === 'POST' && ['files', 'invoices', 'quotes'].includes(more.at(-1) ?? '')) return 'Documents, quotes and invoices are sent from the item\'s own page in Post Production. Point the user there.'
-  if (method !== 'GET' && segment === 'media') return 'Drives, checksums and storage are logged on the Media & Drives tab of Post Production, by whoever has the drive. Point the user there.'
+  if (method !== 'GET' && segment === 'media') return 'Drives, checksums and storage are logged on the Media & Drives page, by whoever has the drive. Point the user there.'
   const area = AREA_BY_SEGMENT[segment]
   if (area && !post.areas[area]) return `The user's Post Production role (${post.title}) does not include ${POST_AREAS[area]}.`
   if (method === 'GET' || !area) return null
@@ -153,7 +153,7 @@ Post Production (/api/projects/:projectId/post) [needs a Post Production role; e
   POST /legal/cues {unitId, startsAt, endsAt: HH:MM:SS, title, usage: ${Object.keys(CUE_USAGES).join('|')}, composer?, publisher?, clearanceId?} | PATCH|DELETE /legal/cues/:id (send its unitId in query)
   GET /finance -> vendor orders (quotes and POs) and invoices, and the Post budget for those who may see it. GET /finance/orders/:id, /finance/invoices/:id
   POST /finance/orders {vendorId, title, unitId?, brief?, dueDate?} | PATCH /finance/orders/:id | POST /finance/orders/:id/decision {action: send|approve|send_back|cancel, status: its present status, version, note?} | POST /finance/invoices/:id/decision {action: verify|approve|reject|withdraw|pay, status: its present status, note?, paidOn?, tds?, reference?} ("pay" only records a payment made elsewhere) | PUT /finance/limit {limit}
-  Sending a quote or an invoice happens on the POs & Invoices tab.
+  Sending a quote or an invoice happens under POs & Invoices on the Post Finance page.
   GET /overheads/claims?view=open|all|YYYY-MM -> food, travel, runner and outdoor claims and shift logs (executives get totals only)
   POST /overheads/claims {kind: food|conveyance|runner|outdoor|shift, claimedOn, description, amount?, fromPlace?, toPlace?, startsAt?, endsAt?: HH:MM, noReceiptReason: why no receipt is attached} (with a receipt: on the Claims & Shifts tab) | DELETE /overheads/claims/:id | POST /overheads/claims/:id/decision {action: verify|return|lock|unlock, status, version, note?}
   GET /team -> who works in Post, and the vendors. GET /audit?area=&offset= -> the audit trail. GET /flags | POST /flags {area: ${Object.keys(POST_AREAS).join('|')}, auditLogId?, note} | POST /flags/:id/resolve {note}
@@ -173,7 +173,7 @@ How you work:
 - Use the api_request tool to read live data before answering. Do not guess numbers, names, dates or statuses.
 - The open project and the user's role are given in a context note at the start of each user message, written by the app. That is the only project you act on.
 - You act with exactly the user's permissions. If something is not allowed or not in what you receive, say their role does not show it. Do not speculate about other vendors, budgets, people or departments.${POST_RULES}
-- Files are uploaded and opened on the Post Production page, not in this chat.
+- Files are uploaded and opened on the Post Production pages, not in this chat.
 - Replies are shown in a small chat panel as plain text: keep them short, use short lines or simple "- " lists, no tables or markdown headings.
 
 API reference (paths for api_request):
