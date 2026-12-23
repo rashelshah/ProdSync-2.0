@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { AppModal } from '@/components/shared/AppModal'
-import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
+import { AppModal, FormField } from '@/components/shared/AppModal'
+import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
+import { isWebLink } from '@/modules/post/format'
 
 export const SMALL_BUTTON = `${FORM_BTN_SECONDARY} !h-8 text-[12px]`
 
@@ -82,4 +83,76 @@ export function SearchInput({ label, onSearch }: { label: string; onSearch: (sea
     return () => window.clearTimeout(timer)
   }, [text])
   return <input type="search" aria-label={label} placeholder={label} maxLength={80} className={`${FORM_INPUT_CLASS} sm:!w-56`} value={text} onChange={event => setText(event.target.value)} />
+}
+
+/** Where a file is. Links come from other people, so only real web addresses can be clicked. */
+export function FileLocation({ link, checksum }: { link: string | null; checksum: string | null }) {
+  return (
+    <>
+      {link ? (isWebLink(link)
+        ? <a href={link} target="_blank" rel="noopener noreferrer" className="block break-all text-[13px] text-[color:var(--app-accent)] hover:underline">{link}</a>
+        : <p className="break-all font-mono text-[12px] text-[color:var(--app-text-secondary)]">{link}</p>) : null}
+      {checksum ? <p className="break-all font-mono text-[12px] text-[color:var(--app-muted)]">Checksum {checksum}</p> : null}
+    </>
+  )
+}
+
+export function Facts({ facts }: { facts: Array<[string, ReactNode]> }) {
+  return (
+    <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+      {facts.map(([label, value]) => <div key={label}><dt className="text-[12px] text-[color:var(--app-muted)]">{label}</dt><dd className="break-words text-[13.5px] text-[color:var(--app-text)]">{value}</dd></div>)}
+    </dl>
+  )
+}
+
+/** The things someone can do in a drawer. Picking one opens its form; picking it again closes it. */
+export function ActionButtons<T extends string>({ actions, active, onPick }: { actions: Array<[T, string]>; active: T | null; onPick: (action: T | null) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {actions.map(([value, label]) => <button key={value} type="button" aria-pressed={active === value} className={`${SMALL_BUTTON} ${active === value ? '!border-[color:var(--app-accent)] !text-[color:var(--app-accent)]' : ''}`} onClick={() => onPick(active === value ? null : value)}>{label}</button>)}
+    </div>
+  )
+}
+
+export function VersionForm({ submitLabel, busy, onSubmit }: { submitLabel: string; busy: boolean; onSubmit: (version: { link: string; checksum: string; note: string }) => void }) {
+  const [form, setForm] = useState({ link: '', checksum: '', note: '' })
+  return (
+    <form className="space-y-4" onSubmit={event => { event.preventDefault(); onSubmit(form) }}>
+      <FormField label="Link or file location" required hint="The file stays where it is"><input aria-label="Link or file location" required maxLength={2000} placeholder="https://" className={FORM_INPUT_CLASS} value={form.link} onChange={event => setForm({ ...form, link: event.target.value })} /></FormField>
+      <FormField label="Checksum" hint="Optional"><input aria-label="Checksum" maxLength={128} className={`${FORM_INPUT_CLASS} font-mono`} value={form.checksum} onChange={event => setForm({ ...form, checksum: event.target.value })} /></FormField>
+      <FormField label="Note" hint="Optional"><textarea aria-label="Note" maxLength={4000} className={FORM_TEXTAREA_CLASS} value={form.note} onChange={event => setForm({ ...form, note: event.target.value })} /></FormField>
+      <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : submitLabel}</button>
+    </form>
+  )
+}
+
+export function ChangedMeanwhile({ onDone }: { onDone: () => void }) {
+  return (
+    <div className="space-y-3">
+      <p role="alert" className="text-[13px] text-[color:var(--app-text)]">This changed while you had it open. Look at the latest version in the history, then decide.</p>
+      <button type="button" className={FORM_BTN_SECONDARY} onClick={onDone}>OK</button>
+    </div>
+  )
+}
+
+/** A decision with a note. seen names what is on screen: once it differs from when the form opened, the decision is off. */
+export function DecisionForm({ seen, label, noteLabel = 'Note', noteRequired, hint, busy, onSubmit, onDone }: {
+  seen: string
+  label: string
+  noteLabel?: string
+  noteRequired?: boolean
+  hint?: string
+  busy: boolean
+  onSubmit: (note: string) => void
+  onDone: () => void
+}) {
+  const [opened] = useState(seen)
+  const [note, setNote] = useState('')
+  if (opened !== seen && !busy) return <ChangedMeanwhile onDone={onDone} />
+  return (
+    <form className="space-y-4" onSubmit={event => { event.preventDefault(); onSubmit(note) }}>
+      <FormField label={noteLabel} required={noteRequired} hint={hint ?? (noteRequired ? undefined : 'Optional')}><textarea aria-label={noteLabel} required={noteRequired} maxLength={4000} className={FORM_TEXTAREA_CLASS} value={note} onChange={event => setNote(event.target.value)} /></FormField>
+      <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : label}</button>
+    </form>
+  )
 }

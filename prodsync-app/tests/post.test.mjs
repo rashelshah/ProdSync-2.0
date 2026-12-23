@@ -2,7 +2,8 @@ import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { canAccessRoute, getDefaultAuthorizedPath, isPostOnly, rememberInvitePath, toProjectUser } from '../src/features/auth/access-rules.ts'
 import { postTabsFor } from '../src/modules/post/tabs.ts'
-import { changedFields, isWebLink, optionalNumber, parseCodes, storageLevel, today } from '../src/modules/post/format.ts'
+import { awaitsSignature, changedFields, fileSize, isWebLink, optionalNumber, parseCodes, storageLevel, today, USUAL_DELIVERABLES } from '../src/modules/post/format.ts'
+import { DELIVERABLE_KINDS } from '../../backend/src/utils/postDelivery.ts'
 import { POST_ROLES, resolvePostAccess } from '../../backend/src/utils/postRoles.ts'
 
 const store = new Map()
@@ -27,20 +28,20 @@ test('crew who also work in Post are not treated as Post-only, nor is someone wi
 })
 
 test('each role sees exactly its own tabs', () => {
-  const work = ['pipeline', 'media']
+  const work = ['overview', 'units', 'pipeline', 'media', 'delivery', 'legal']
   const expected = {
-    admin: ['units', ...work, 'team', 'vendors', 'audit', 'flags'],
-    executive: ['units', ...work, 'team', 'vendors', 'audit'],
-    auditor: ['units', ...work, 'team', 'vendors', 'audit', 'flags'],
-    dept_head: ['units', ...work, 'team', 'audit'],
-    crew: ['units', ...work],
-    qc: ['units', ...work, 'audit'],
-    vendor: work,
+    admin: [...work, 'team', 'vendors', 'audit', 'flags'],
+    executive: [...work, 'team', 'vendors', 'audit'],
+    auditor: [...work, 'team', 'vendors', 'audit', 'flags'],
+    dept_head: [...work, 'team', 'audit'],
+    crew: work.filter(tab => tab !== 'legal'),
+    qc: [...work, 'audit'],
+    vendor: ['pipeline', 'media', 'delivery', 'legal'],
   }
   for (const [key, role] of Object.entries(POST_ROLES)) {
     const projectRole = ['executive_producer', 'line_producer'].includes(key) ? key : 'post_member'
     const access = resolvePostAccess({ projectRole, postRole: key, vendorId: role.tier === 'vendor' ? 'v1' : null })
-    assert.deepEqual(postTabsFor(access), key === 'ott_post_executive' ? ['units', ...work, 'audit'] : expected[role.tier], role.title)
+    assert.deepEqual(postTabsFor(access), key === 'ott_post_executive' ? [...work, 'audit'] : expected[role.tier], role.title)
   }
   const owner = resolvePostAccess({ projectRole: 'executive_producer', isOwner: true })
   assert.deepEqual(postTabsFor(owner), expected.admin, 'the owner can set everything up')
@@ -92,4 +93,20 @@ test('forms send only what changed, and an empty number stays unknown', () => {
   assert.deepEqual(changedFields({ a: 1, b: null, c: 'x' }, { a: 1, b: 'new', c: '' }), { b: 'new', c: '' })
   assert.deepEqual([optionalNumber(''), optionalNumber(' '), optionalNumber('0'), optionalNumber('1.5')], [null, null, 0, 1.5])
   assert.match(today(), /^\d{4}-\d{2}-\d{2}$/)
+})
+
+test('the sign-off list holds only what this person can sign now and has not decided on yet', () => {
+  const ready = { status: 'ready', blockers: [], network: null }
+  const signed = { status: 'signed', blockers: [], network: null }
+  assert.deepEqual(['production', 'network', null].map(as => awaitsSignature(ready, as)), [true, true, false])
+  assert.deepEqual([awaitsSignature(signed, 'production'), awaitsSignature(signed, 'network')], [false, true])
+  for (const status of ['not_ready', 'declined']) assert.equal(awaitsSignature({ ...ready, status, blockers: status === 'not_ready' ? ['x'] : [] }, 'production'), false)
+  assert.equal(awaitsSignature({ ...ready, network: { current: true } }, 'network'), false)
+  assert.equal(awaitsSignature({ ...ready, network: { current: false } }, 'network'), true, 'it changed since they signed')
+})
+
+test('the usual delivery list is one the server accepts as it is', () => {
+  assert.ok(USUAL_DELIVERABLES.every(item => item.kind in DELIVERABLE_KINDS))
+  assert.equal(new Set(USUAL_DELIVERABLES.map(item => item.name.toLowerCase())).size, USUAL_DELIVERABLES.length)
+  assert.deepEqual([fileSize(10), fileSize(2048), fileSize(1.5 * 1024 * 1024)], ['1 KB', '2 KB', '1.5 MB'])
 })

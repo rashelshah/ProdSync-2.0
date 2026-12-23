@@ -84,7 +84,7 @@ const post = (as, method, url, body) => call(as, method, `/api/projects/${A}/pos
 // The client's sheet, written out on purpose: changing what a tier may do must also change this.
 const AREAS = ['setup', 'media', 'pipeline', 'deliverables', 'legal', 'finance', 'overheads', 'audit']
 const MATRIX = {
-  admin: ['read manage team', 'read write manage', 'read write manage', 'read write submit approve sign_off manage', 'read write approve manage', 'read write submit verify approve manage', 'read approve lock', 'read'],
+  admin: ['read manage team', 'read write manage', 'read write manage', 'read write submit approve manage', 'read write approve manage', 'read write submit verify approve manage', 'read approve lock', 'read'],
   dept_head: ['read team', 'read write manage', 'read write manage', 'read submit', 'read write', 'read submit verify', 'read verify', 'read'],
   crew: ['', 'read write', 'read write', 'read write', '', '', 'read submit', ''],
   vendor: ['', 'read', 'read write', 'read write', 'read write', 'read submit', 'read submit', ''],

@@ -1,3 +1,4 @@
+import type { Milestone, SignsAs } from '@/services/postDelivery.service'
 import { formatDate } from '@/utils'
 
 export const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -27,3 +28,23 @@ export const storageLevel = (usedTb: number, capacityTb: number) => {
   const percent = capacityTb > 0 ? (usedTb / capacityTb) * 100 : 0
   return { percent, tone: percent >= 95 ? 'full' as const : percent >= 85 ? 'low' as const : 'ok' as const }
 }
+
+/** Everything is in place for this person to sign, and they have not decided on exactly this yet. */
+export const awaitsSignature = (milestone: Pick<Milestone, 'status' | 'blockers' | 'network'>, signsAs: SignsAs) =>
+  signsAs === 'production' ? milestone.status === 'ready'
+    : signsAs === 'network' ? milestone.blockers.length === 0 && !milestone.network?.current
+      : false
+
+/** The usual delivery list. Specs are left open: they come from the platform's own delivery sheet. */
+export const USUAL_DELIVERABLES = [
+  { kind: 'picture_master', name: 'Picture master' },
+  { kind: 'textless', name: 'Textless elements' },
+  { kind: 'audio_mix', name: '5.1 mix' },
+  { kind: 'audio_mix', name: 'Stereo mix' },
+  { kind: 'music_effects', name: 'M&E track' },
+  { kind: 'subtitles', name: 'Subtitles' },
+  { kind: 'trailer', name: 'Trailer' },
+  { kind: 'other', name: 'Artwork and metadata' },
+]
+
+export const fileSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
