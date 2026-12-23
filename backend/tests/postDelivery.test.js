@@ -658,3 +658,120 @@ test('the checklist is listed by episode and then by name, whatever order it was
   assert.deepEqual(ok(await call('supervisor', 'GET', '/deliverables')).deliverables.map(item => [item.unitId === EP1 ? 1 : 2, item.name]),
     [1, 2].flatMap(number => ['Reel 9', 'Reel 10', 'Trailer'].map(name => [number, name])))
 })
+
+// ─── Found while trying to break Phase 3 ─────────────────────────────────────
+
+test('a refused entry says what is wrong with it, in words written for the person', async () => {
+  const key = await inQc()
+  refused(await issue('qc', key, { timecode: '14:22' }), 400, /^Write the timecode as HH:MM:SS/)
+  refused(await issue('qc', key, { note: ' ' }), 400, /^Describe the issue/)
+  refused(await cue('music head', { startsAt: '1:00' }), 400, /^Write times as HH:MM:SS/)
+  refused(await call('supervisor', 'POST', '/legal/clearances', { kind: 'music', title: 'x', expiresOn: '2027-02-31' }), 400, /^Use a valid date/)
+  refused(await call('supervisor', 'POST', '/deliverables', { unitIds: [EP1], items: [{ kind: 'nope', name: 'x' }] }), 400, /^Choose the kind/)
+  // The library's own wording is for developers.
+  refused(await issue('qc', key, { severity: 'huge' }), 400, /^Validation failed\.$/)
+})
+
+test('a song cleared for one episode does not count as cleared in another', async () => {
+  const pilotOnly = await cleared({ title: 'Pilot song', unitId: EP1 })
+  const everywhere = await cleared({ title: 'Theme', unitId: null })
+  const sheet = async unitId => ok(await call('music head', 'GET', `/legal/cues?unitId=${unitId}`))
+  assert.deepEqual((await sheet(EP1)).clearances.map(entry => entry.title).sort(), ['Pilot song', 'Theme'])
+  assert.deepEqual((await sheet(EP2)).clearances.map(entry => entry.title), ['Theme'])
+  refused(await cue('music head', { unitId: EP2, clearanceId: pilotOnly }), 400, /does not cover/)
+  const key = ok(await cue('music head', { unitId: EP2, clearanceId: everywhere }), 201).id
+  refused(await call('music head', 'PATCH', `/legal/cues/${key}`, { clearanceId: pilotOnly }), 400, /does not cover/)
+  assert.equal((await sheet(EP2)).cues[0].cleared, true)
+  // Narrowed to one episode afterwards: the other one loses it.
+  clearanceRow(everywhere).unit_id = EP1
+  assert.deepEqual([(await sheet(EP2)).cues[0].cleared, (await sheet(EP2)).cues[0].clearanceId], [null, null])
+})
+
+test('of the QC team, only S&P approves licences and opens their documents', async () => {
+  const key = await addClearance()
+  ok(await attach('music head', key), 201)
+  ok(await judge('music head', key, 'submit'))
+  const seen = ok(await call('qc', 'GET', `/legal/clearances/${key}`))
+  assert.deepEqual([seen.clearance.canJudge, seen.opensFiles, seen.files, seen.clearance.fileCount], [false, false, [], 1])
+  for (const action of ['approve', 'reject']) refused(await judge('qc', key, action, { note: 'x' }), 403)
+  ok(await judge('s&p', key, 'approve'))
+})
+
+test('a department head gives clearances only to vendors of their own department', async () => {
+  assert.deepEqual(ok(await call('music head', 'GET', '/legal/clearances')).vendors.map(entry => entry.name), ['Song House'])
+  assert.deepEqual(ok(await call('vfx head', 'GET', '/legal/clearances')).vendors, [])
+  assert.equal(ok(await call('supervisor', 'GET', '/legal/clearances')).vendors.length, 3)
+  refused(await call('music head', 'POST', '/legal/clearances', { kind: 'music', title: 'x', vendorId: LAB }), 400, /vendor/)
+  const key = await addClearance({}, 'music head')
+  refused(await call('music head', 'PATCH', `/legal/clearances/${key}`, { vendorId: LAB }), 400, /vendor/)
+  ok(await call('music head', 'PATCH', `/legal/clearances/${key}`, { vendorId: SONGS }))
+  // A Post admin gave it to someone else's vendor: the head can still correct the rest.
+  clearanceRow(key).vendor_id = LAB
+  ok(await call('music head', 'PATCH', `/legal/clearances/${key}`, { usage: 'Titles' }))
+})
+
+test('the reason one vendor was sent back does not reach the next one', async () => {
+  const key = await addClearance({ vendorId: SONGS })
+  ok(await attach('songs', key), 201)
+  ok(await judge('music head', key, 'submit'))
+  ok(await judge('s&p', key, 'reject', { note: 'Song House used the wrong rates' }))
+  assert.match((await call('songs', 'GET', `/legal/clearances/${key}`)).raw, /wrong rates/)
+  ok(await call('supervisor', 'PATCH', `/legal/clearances/${key}`, { vendorId: LAB }))
+  for (const url of ['/legal/clearances', `/legal/clearances/${key}`]) assert.ok(!/wrong rates|Song House/.test((await call('lab', 'GET', url)).raw), url)
+  assert.ok(db.post_audit_logs.some(entry => entry.details?.note === 'Song House used the wrong rates'), 'the audit trail keeps it')
+})
+
+test('the overview does not count an expired licence as cleared, and says when work belongs to no episode', async () => {
+  clearanceRow(await cleared({ unitId: EP1, expiresOn: '2099-01-01' })).expires_on = '2020-01-01'
+  await cleared({ unitId: EP1 })
+  addTask('vfx_shot', 'in_progress', null)
+  addTask('vfx_shot', 'approved', null)
+  addTask('vfx_shot', 'omitted', null)
+  const seen = ok(await call('supervisor', 'GET', '/deliverables/progress'))
+  assert.deepEqual(seen.units.find(unit => unit.id === EP1).clearances, { done: 1, total: 2 })
+  assert.equal(seen.unplaced, 1)
+})
+
+test('a licence is stored under a safe name and as the kind of file it really is', async () => {
+  const key = await addClearance()
+  for (const name of ['deal.पीडीएफ', 'deal.v1#2', 'deal', 'deal.PDF']) {
+    ok(await attach('music head', key, pdf(name, undefined, 'text/html')), 201)
+    const file = db.post_clearance_files.at(-1)
+    assert.match(file.storage_path, /^[\w/.-]+$/, name)
+    assert.equal(file.name, name)
+    assert.equal(Object.entries(db.__storage.files).find(([path]) => path.endsWith(file.storage_path))[1].contentType, 'application/pdf')
+  }
+})
+
+test('a long file name with an emoji at the cut, a broken request and an oversized one are handled, not crashed on', async () => {
+  const key = await addClearance()
+  ok(await attach('music head', key, pdf(`${'a'.repeat(199)}🎵🎵.pdf`)), 201)
+  assert.equal(db.post_clearance_files.at(-1).name, `${'a'.repeat(199)}🎵`)
+  const send = body => fetch(`${base}/api/projects/${A}/post/legal/clearances`, { method: 'POST', headers: { Authorization: `Bearer ${id('supervisor')}`, 'Content-Type': 'application/json' }, body })
+  assert.equal((await send('{"kind":')).status, 400)
+  assert.equal((await send(JSON.stringify({ kind: 'music', title: 'x'.repeat(1100000) }))).status, 413)
+})
+
+test('work added to an episode while it is being removed keeps the episode', async () => {
+  // The first count finds nothing; then someone adds a master before the removal lands.
+  let master
+  Object.defineProperty(db.post_units[1], 'deleted_at', {
+    configurable: true, enumerable: true, get() { return this._gone ?? null },
+    set(value) { this._gone = value; if (value && !master) db.post_deliverables.push(master = { id: crypto.randomUUID(), project_id: A, unit_id: EP2, kind: 'other', name: 'Late', status: 'waiting', version: 0, deleted_at: null }) },
+  })
+  refused(await call('supervisor', 'DELETE', `/units/${EP2}`), 409, /1 delivery checklist item/)
+  assert.equal(db.post_units[1].deleted_at, null)
+})
+
+test('work given to a new vendor waits for that vendor\'s file; taking it in-house keeps the file that is there', async () => {
+  const key = await addItem({ vendorId: LAB })
+  ok(await upload('lab', key), 201)
+  ok(await call('supervisor', 'PATCH', `/deliverables/${key}`, { vendorId: null }))
+  assert.equal(row(key).status, 'uploaded')
+  ok(await call('supervisor', 'PATCH', `/deliverables/${key}`, { vendorId: OTHER_LAB }))
+  assert.equal((await item('other lab', key)).deliverable.status, 'waiting')
+  refused(await decide('di head', key, 'submit'), 409)
+  ok(await upload('other lab', key), 201)
+  assert.deepEqual([row(key).status, row(key).version], ['uploaded', 2])
+  ok(await decide('di head', key, 'submit'))
+})

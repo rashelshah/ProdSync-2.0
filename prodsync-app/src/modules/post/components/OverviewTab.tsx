@@ -26,7 +26,7 @@ export function OverviewTab({ projectId }: { projectId: string }) {
 
   if (progress.isLoading) return <LoadingState message="Loading the overview..." />
   if (!progress.data) return <ErrorState message={resolveErrorMessage(progress.error)} retry={() => void progress.refetch()} />
-  const { units, signsAs } = progress.data
+  const { units, unplaced, signsAs } = progress.data
   if (units.length === 0) return <EmptyState icon="movie" title="No episodes or reels yet" description="Progress and sign-offs show up here once the first one is added." />
 
   const waiting = units.flatMap(unit => unit.milestones.filter(milestone => awaitsSignature(milestone, signsAs)).map(milestone => ({ unit, milestone })))
@@ -52,6 +52,7 @@ export function OverviewTab({ projectId }: { projectId: string }) {
 
       <div className="space-y-5">
         <Heading title="Progress" note="Each milestone needs the one before it. A change after a sign-off means signing again." />
+        {unplaced > 0 ? <p className="rounded-lg border border-[color:var(--app-border)] px-3 py-2 text-[13px] text-[color:var(--app-text)]">{unplaced === 1 ? '1 unfinished pipeline item belongs' : `${unplaced} unfinished pipeline items belong`} to no episode or reel, so {unplaced === 1 ? 'it holds' : 'they hold'} back no milestone.{signsAs ? '' : ' Set the episode in Pipeline.'}</p> : null}
         {units.map(unit => <UnitCard key={unit.id} unit={unit} onOpen={milestone => setOpen({ unitId: unit.id, milestone })} />)}
       </div>
 

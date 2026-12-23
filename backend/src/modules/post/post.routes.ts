@@ -228,20 +228,32 @@ postRouter.patch('/units/:unitId', requirePost('setup', 'manage'), asyncHandler(
 postRouter.delete('/units/:unitId', requirePost('setup', 'manage'), asyncHandler(async (req, res) => {
   const actor = actorOf(req)
   const unit = await loadUnit(actor.projectId, String(req.params.unitId))
-  const inUse = (await Promise.all([
-    adminClient.from('post_tasks').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).neq('status', 'omitted'),
-    adminClient.from('post_deliverables').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).is('deleted_at', null),
-    adminClient.from('post_clearances').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).is('deleted_at', null),
-    adminClient.from('post_cues').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id),
-  ])).flatMap(({ count, error }, index) => {
-    if (error) throw error
-    return count ? [`${count} ${['pipeline', 'delivery checklist', 'clearance', 'music cue'][index]} ${count === 1 ? 'item' : 'items'}`] : []
-  })
-  if (inUse.length > 0) throw new HttpError(409, `This still has ${inUse.join(', ')}. Move, omit or remove them first.`)
-  const { data, error } = await adminClient.from('post_units')
-    .update({ deleted_at: new Date().toISOString() }).eq('project_id', actor.projectId).eq('id', unit.id).is('deleted_at', null).select('id')
+  const assertUnused = async () => {
+    const inUse = (await Promise.all([
+      adminClient.from('post_tasks').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).neq('status', 'omitted'),
+      adminClient.from('post_deliverables').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).is('deleted_at', null),
+      adminClient.from('post_clearances').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).is('deleted_at', null),
+      adminClient.from('post_cues').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id),
+    ])).flatMap(({ count, error }, index) => {
+      if (error) throw error
+      return count ? [`${count} ${['pipeline', 'delivery checklist', 'clearance', 'music cue'][index]} ${count === 1 ? 'item' : 'items'}`] : []
+    })
+    if (inUse.length > 0) throw new HttpError(409, `This still has ${inUse.join(', ')}. Move, omit or remove them first.`)
+  }
+  const mark = (deleted_at: string | null) => adminClient.from('post_units').update({ deleted_at }).eq('project_id', actor.projectId).eq('id', unit.id)
+  await assertUnused()
+  const { data, error } = await mark(new Date().toISOString()).is('deleted_at', null).select('id')
   if (error) throw error
   if (!data?.length) throw new HttpError(404, UNIT_GONE)
+  // Someone may have added work between the check and the removal. Then the episode stays.
+  // ponytail: work landing after this second check stays listed under "A removed episode", to be moved or removed. A database trigger would close that.
+  try {
+    await assertUnused()
+  } catch (reason) {
+    const { error: undoError } = await mark(null)
+    if (undoError) throw undoError
+    throw reason
+  }
   await audit(actor, { area: 'setup', action: 'removed', entity: 'unit', entityId: unit.id, label: unitLabel(unit) })
   res.json({ ok: true })
 }))

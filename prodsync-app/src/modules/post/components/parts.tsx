@@ -136,11 +136,12 @@ export function ChangedMeanwhile({ onDone }: { onDone: () => void }) {
 }
 
 /** A decision with a note. seen names what is on screen: once it differs from when the form opened, the decision is off. */
-export function DecisionForm({ seen, label, noteLabel = 'Note', noteRequired, hint, busy, onSubmit, onDone }: {
+export function DecisionForm({ seen, label, noteLabel = 'Note', noteRequired, noteMax = 4000, hint, busy, onSubmit, onDone }: {
   seen: string
   label: string
   noteLabel?: string
   noteRequired?: boolean
+  noteMax?: number
   hint?: string
   busy: boolean
   onSubmit: (note: string) => void
@@ -151,7 +152,7 @@ export function DecisionForm({ seen, label, noteLabel = 'Note', noteRequired, hi
   if (opened !== seen && !busy) return <ChangedMeanwhile onDone={onDone} />
   return (
     <form className="space-y-4" onSubmit={event => { event.preventDefault(); onSubmit(note) }}>
-      <FormField label={noteLabel} required={noteRequired} hint={hint ?? (noteRequired ? undefined : 'Optional')}><textarea aria-label={noteLabel} required={noteRequired} maxLength={4000} className={FORM_TEXTAREA_CLASS} value={note} onChange={event => setNote(event.target.value)} /></FormField>
+      <FormField label={noteLabel} required={noteRequired} hint={hint ?? (noteRequired ? undefined : 'Optional')}><textarea aria-label={noteLabel} required={noteRequired} maxLength={noteMax} className={FORM_TEXTAREA_CLASS} value={note} onChange={event => setNote(event.target.value)} /></FormField>
       <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : label}</button>
     </form>
   )

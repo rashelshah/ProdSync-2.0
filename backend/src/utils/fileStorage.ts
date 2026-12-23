@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { adminClient } from '../config/supabaseClient'
+import { detectMagicSignature } from './fileValidation'
 import { deleteCacheKey, getCacheString, setCacheString } from '../services/cache.service'
 
 /**
@@ -71,6 +72,8 @@ export async function lockExistingBuckets(names: string[]) {
   }
 }
 
+const CONTENT_TYPES: Record<string, string> = { jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', pdf: 'application/pdf' }
+
 /** Saves a file under the project and returns the path to keep in the database. */
 export async function storeFile(projectId: string, folder: string, file: { buffer?: Uint8Array; originalname?: string; mimetype?: string }) {
   if (!file.buffer) {
@@ -78,11 +81,13 @@ export async function storeFile(projectId: string, folder: string, file: { buffe
   }
 
   await ensureBucket()
-  const extension = path.extname(file.originalname ?? '').toLowerCase()
+  // Storage refuses paths with characters such as # or Hindi letters.
+  const extension = /^\.[a-z0-9]{1,10}$/.exec(path.extname(file.originalname ?? '').toLowerCase())?.[0] ?? ''
   const storedName = `${randomUUID()}${extension}`
   const storagePath = `${projectId}/${folder}/${storedName}`
   const { error } = await adminClient.storage.from(BUCKET).upload(storagePath, file.buffer, {
-    contentType: file.mimetype || 'application/octet-stream',
+    // What the file is, where that can be told, rather than what the sender calls it.
+    contentType: CONTENT_TYPES[detectMagicSignature(file.buffer)] ?? (file.mimetype || 'application/octet-stream'),
     upsert: false,
   })
   if (error) {

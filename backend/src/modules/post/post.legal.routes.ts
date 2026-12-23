@@ -13,7 +13,7 @@ import {
   type ClearanceStatus,
 } from '../../utils/postDelivery'
 import { hidesPeople, type PostAccess } from '../../utils/postRoles'
-import { actorOf, audit, dateSchema, fetchAll, loadUnits, loadVendors, requirePost, throwConflict, toCsv } from './post.shared'
+import { actorOf, audit, canHire, dateSchema, fetchAll, loadUnits, loadVendors, requirePost, throwConflict, toCsv } from './post.shared'
 
 // Clearances, licences and music cue sheets: /api/projects/:projectId/post/legal
 export const legalRouter = Router({ mergeParams: true })
@@ -175,14 +175,14 @@ legalRouter.get('/clearances', asyncHandler(async (req, res) => {
     units: post.tier === 'vendor' ? units.filter(unit => rows.some(row => row.unit_id === unit.id)) : units,
     /** The kinds this person may add. */
     kinds,
-    vendors: kinds.length > 0 ? (await loadVendors(projectId)).filter(vendor => vendor.type).map(({ id: vendorId, name }) => ({ id: vendorId, name })) : [],
+    vendors: kinds.length > 0 ? (await loadVendors(projectId)).filter(vendor => canHire(post, vendor.type)).map(({ id: vendorId, name }) => ({ id: vendorId, name })) : [],
   })
 }))
 
-async function checkLinks(projectId: string, links: { unitId?: string | null; vendorId?: string | null }) {
+async function checkLinks(projectId: string, post: PostAccess, links: { unitId?: string | null; vendorId?: string | null }) {
   const [units, vendors] = await Promise.all([links.unitId ? loadUnits(projectId) : [], links.vendorId ? loadVendors(projectId) : []])
   if (links.unitId && !units.some(unit => unit.id === links.unitId)) throw new HttpError(400, 'That episode or reel no longer exists.')
-  if (links.vendorId && !vendors.some(vendor => vendor.id === links.vendorId && vendor.type)) throw new HttpError(400, 'That vendor is not in Post Production.')
+  if (links.vendorId && !vendors.some(vendor => vendor.id === links.vendorId && canHire(post, vendor.type))) throw new HttpError(400, 'Choose a vendor who works in Post Production for your department.')
 }
 
 const about = (row: { kind: string; title: string }) => ({ area: 'legal' as const, department: CLEARANCE_KINDS[row.kind]?.department ?? null, entity: 'clearance', label: row.title })
@@ -191,7 +191,7 @@ legalRouter.post('/clearances', requirePost('legal', 'write'), requireIdempotenc
   const actor = actorOf(req)
   const payload = createSchema.parse(req.body)
   if (!managesClearance(actor.post, payload.kind)) throw new HttpError(403, 'Your role does not cover this kind of clearance.')
-  await checkLinks(actor.projectId, payload)
+  await checkLinks(actor.projectId, actor.post, payload)
   const { data, error } = await adminClient.from('post_clearances').insert({
     project_id: actor.projectId, unit_id: payload.unitId, kind: payload.kind, title: payload.title, licensor: payload.licensor, usage: payload.usage,
     expires_on: payload.expiresOn, vendor_id: payload.vendorId, status: 'needed', version: 0, submitted_by: null, decision_note: '', created_by: actor.userId,
@@ -228,9 +228,13 @@ legalRouter.patch('/clearances/:clearanceId', requirePost('legal', 'write'), asy
   const changed = (Object.keys(FIELD_COLUMNS) as Array<keyof typeof FIELD_COLUMNS>).filter(key => payload[key] !== undefined && payload[key] !== row[FIELD_COLUMNS[key]])
   if (changed.length === 0) return res.json({ ok: true })
   if (!CLEARANCE_OPEN.includes(row.status)) throw new HttpError(409, LOCKED)
-  await checkLinks(actor.projectId, { ...(changed.includes('unitId') && { unitId: payload.unitId }), ...(changed.includes('vendorId') && { vendorId: payload.vendorId }) })
+  await checkLinks(actor.projectId, actor.post, { ...(changed.includes('unitId') && { unitId: payload.unitId }), ...(changed.includes('vendorId') && { vendorId: payload.vendorId }) })
 
-  const { data, error } = await adminClient.from('post_clearances').update(Object.fromEntries(changed.map(key => [FIELD_COLUMNS[key], payload[key]])))
+  const { data, error } = await adminClient.from('post_clearances').update({
+    ...Object.fromEntries(changed.map(key => [FIELD_COLUMNS[key], payload[key]])),
+    // Why one vendor was sent back is not the next one's business. The audit trail keeps it.
+    ...(changed.includes('vendorId') && { decided_at: null, decided_by_name: null, decision_note: '' }),
+  })
     .eq('project_id', actor.projectId).eq('id', row.id).is('deleted_at', null).in('status', CLEARANCE_OPEN).select('id')
   if (error) throw error
   if (!data?.length) throw new HttpError(409, 'Someone else just changed this. Reload and try again.')
@@ -318,7 +322,9 @@ legalRouter.post('/clearances/:clearanceId/files', gateLicence, requireIdempoten
   if (!file) throw new HttpError(400, 'Choose a file.')
   assertValidUploadedFiles([file], { allowedKinds: ['pdf', 'jpeg', 'png', 'webp', 'heic'], maxImageBytes: MAX_FILE_BYTES, maxPdfBytes: MAX_FILE_BYTES })
   // Browsers send the name as UTF-8, which the upload library reads as Latin-1.
-  const name = Buffer.from(file.originalname, 'latin1').toString('utf8').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 200) || 'Document'
+  const fullName = Buffer.from(file.originalname, 'latin1').toString('utf8').replace(/[\u0000-\u001f]/g, '').trim()
+  // Spread, so an emoji at the cut is not split in half.
+  const name = [...fullName].slice(0, 200).join('') || 'Document'
   const row = await loadClearance(actor.projectId, actor.post, req.params.clearanceId)
 
   const { storagePath } = await storeFile(actor.projectId, 'post-licences', file)
@@ -385,18 +391,22 @@ async function loadCueUnit(projectId: string, unitId: unknown) {
   return unit
 }
 
-async function checkMusic(projectId: string, clearanceId: string | null | undefined) {
+/** A licence for one episode says nothing about another. */
+const covers = (clearance: { unit_id: string | null }, unitId: string) => !clearance.unit_id || clearance.unit_id === unitId
+
+async function checkMusic(projectId: string, unitId: string, clearanceId: string | null | undefined) {
   if (!clearanceId) return
-  const { data, error } = await adminClient.from('post_clearances').select('id').eq('project_id', projectId).eq('id', clearanceId).eq('kind', 'music').is('deleted_at', null).maybeSingle()
+  const { data, error } = await adminClient.from('post_clearances').select('id, unit_id').eq('project_id', projectId).eq('id', clearanceId).eq('kind', 'music').is('deleted_at', null).maybeSingle()
   if (error) throw error
   if (!data) throw new HttpError(400, 'That music clearance no longer exists.')
+  if (!covers(data as { unit_id: string | null }, unitId)) throw new HttpError(400, 'That clearance does not cover this episode or reel.')
 }
 
 legalRouter.get('/cues', asyncHandler(async (req, res) => {
   const { post, projectId } = actorOf(req)
   const unit = await loadCueUnit(projectId, req.query.unitId)
   const [cues, clearances] = await Promise.all([loadCues(projectId, unit.id), loadClearances(projectId)])
-  const music = new Map(clearances.filter(row => row.kind === 'music').map(row => [row.id, row] as const))
+  const music = new Map(clearances.filter(row => row.kind === 'music' && covers(row, unit.id)).map(row => [row.id, row] as const))
   const canEdit = managesClearance(post, 'music')
   res.json({
     canEdit,
@@ -430,7 +440,7 @@ legalRouter.post('/cues', requireIdempotency('post:cues:create'), asyncHandler(a
   requireMusic(actor.post)
   const payload = createCueSchema.parse(req.body)
   assertOrder(payload.startsAt, payload.endsAt)
-  const [unit] = await Promise.all([loadCueUnit(actor.projectId, payload.unitId), checkMusic(actor.projectId, payload.clearanceId)])
+  const [unit] = await Promise.all([loadCueUnit(actor.projectId, payload.unitId), checkMusic(actor.projectId, payload.unitId, payload.clearanceId)])
   const { data, error } = await adminClient.from('post_cues').insert({
     project_id: actor.projectId, unit_id: unit.id, starts_at: payload.startsAt, ends_at: payload.endsAt, title: payload.title, composer: payload.composer,
     publisher: payload.publisher, usage: payload.usage, clearance_id: payload.clearanceId,
@@ -448,7 +458,7 @@ legalRouter.patch('/cues/:cueId', asyncHandler(async (req, res) => {
   const changed = (Object.keys(CUE_COLUMN_OF) as Array<keyof typeof CUE_COLUMN_OF>).filter(key => payload[key] !== undefined && payload[key] !== cue[CUE_COLUMN_OF[key]])
   if (changed.length === 0) return res.json({ ok: true })
   assertOrder(payload.startsAt ?? cue.starts_at, payload.endsAt ?? cue.ends_at)
-  if (changed.includes('clearanceId')) await checkMusic(actor.projectId, payload.clearanceId)
+  if (changed.includes('clearanceId')) await checkMusic(actor.projectId, cue.unit_id, payload.clearanceId)
   const { data, error } = await adminClient.from('post_cues').update(Object.fromEntries(changed.map(key => [CUE_COLUMN_OF[key], payload[key]])))
     .eq('project_id', actor.projectId).eq('id', cue.id).select('id')
   // Someone else moved the other end at the same moment.

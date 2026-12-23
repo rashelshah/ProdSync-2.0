@@ -106,7 +106,7 @@ const items = (projectId: string) => `${base(projectId)}/deliverables`
 const legal = (projectId: string) => `${base(projectId)}/legal`
 
 export const postDeliveryService = {
-  progress: (projectId: string) => send<{ signsAs: SignsAs; units: UnitProgress[] }>(`${items(projectId)}/progress`),
+  progress: (projectId: string) => send<{ signsAs: SignsAs; unplaced: number; units: UnitProgress[] }>(`${items(projectId)}/progress`),
   sign: (projectId: string, unitId: string, seen: Pick<Milestone, 'milestone' | 'state'>, decision: SignOff['decision'], note: string) =>
     send(`${items(projectId)}/sign-offs`, 'POST', { unitId, milestone: seen.milestone, state: seen.state, decision, note }),
 
