@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Flag } from 'lucide-react'
 import { useState } from 'react'
 import { AppModal, FormField } from '@/components/shared/AppModal'
@@ -8,7 +8,9 @@ import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_TEXTAREA_CLASS } from '@/com
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage } from '@/lib/toast'
 import { SMALL_BUTTON } from '@/modules/post/components/parts'
+import { Tag } from '@/modules/post/components/Tag'
 import { when } from '@/modules/post/format'
+import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { POST_AREA_LABELS, postService, type PostArea, type PostFlag, type PostOverview } from '@/services/post.service'
 
@@ -68,11 +70,15 @@ export function AuditTab({ projectId, overview }: { projectId: string; overview:
   const [area, setArea] = useState<PostArea | ''>('')
   const [flagging, setFlagging] = useState<{ id: string; label: string } | null>(null)
   const { run, busy } = usePostAction(projectId)
+  const client = useQueryClient()
   const log = useInfiniteQuery({
-    queryKey: ['post', projectId, 'audit', area],
-    queryFn: ({ pageParam }) => postService.audit(projectId, area, pageParam),
-    initialPageParam: 0,
-    getNextPageParam: page => page.nextOffset,
+    ...postQueries.audit(projectId, area),
+    // While one area loads: its entries among those already here.
+    placeholderData: () => {
+      const all = client.getQueryData(postQueries.audit(projectId).queryKey)
+      const pages = all?.pages.map(page => ({ nextOffset: null, entries: page.entries.filter(entry => entry.area === area) }))
+      return pages?.some(page => page.entries.length > 0) ? { pages, pageParams: all!.pages.map(() => 0) } : undefined
+    },
   })
   const can = (action: string) => overview.me.areas.audit?.includes(action)
   // Entries added while someone is paging push the list down, so one can come twice.
@@ -117,7 +123,7 @@ export function AuditTab({ projectId, overview }: { projectId: string; overview:
                     <div className="min-w-0 space-y-0.5">
                       <p className="break-words text-[13.5px] text-[color:var(--app-text)]"><strong className="font-semibold">{entry.actorName}</strong> {entry.action} <strong className="font-semibold">{entry.label}</strong></p>
                       {Object.keys(entry.details).length > 0 ? <p className="break-words text-[12.5px] text-[color:var(--app-text-secondary)]">{describe(entry.details)}</p> : null}
-                      <p className="text-[12px] text-[color:var(--app-muted)]">{when(entry.createdAt)} · {entry.actorRole} · {entry.areaTitle}</p>
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-[12px] text-[color:var(--app-muted)]"><Tag kind={entry.area} label={entry.areaTitle} />{when(entry.createdAt)} · {entry.actorRole}</p>
                     </div>
                     {can('flag') ? (
                       <button type="button" className={SMALL_BUTTON} disabled={busy} onClick={() => setFlagging({ id: entry.id, label: `${entry.action} ${entry.label}` })}>
@@ -151,7 +157,7 @@ export function AuditTab({ projectId, overview }: { projectId: string; overview:
 }
 
 export function FlagsTab({ projectId, overview }: { projectId: string; overview: PostOverview }) {
-  const flags = useQuery({ queryKey: ['post', projectId, 'flags'], queryFn: () => postService.flags(projectId) })
+  const flags = useQuery(postQueries.flags(projectId))
   const { run, busy } = usePostAction(projectId)
   const [resolving, setResolving] = useState<PostFlag | null>(null)
   const [raising, setRaising] = useState(false)
@@ -178,7 +184,7 @@ export function FlagsTab({ projectId, overview }: { projectId: string; overview:
               <div className="min-w-0 flex-1 space-y-1">
                 <p className="break-words text-[13.5px] text-[color:var(--app-text)]">{flag.note}</p>
                 {flag.resolutionNote ? <p className="break-words text-[12.5px] text-[color:var(--app-text-secondary)]">Resolved by {flag.resolvedBy}: {flag.resolutionNote}</p> : null}
-                <p className="text-[12px] text-[color:var(--app-muted)]">{flag.raisedBy} · {when(flag.createdAt)} · {flag.areaTitle}</p>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[color:var(--app-muted)]"><Tag kind={flag.area} label={flag.areaTitle} />{flag.raisedBy} · {when(flag.createdAt)}</p>
               </div>
               <div className="flex items-center gap-2">
                 <StatusBadge variant={flag.status === 'open' ? 'flagged' : 'completed'} label={flag.status} />

@@ -9,7 +9,9 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage } from '@/lib/toast'
 import { ActionButtons, ChangedMeanwhile, DecisionForm, DocumentField, DocumentLink, Facts, FormModal, Heading, MoneyField, SectionLabel, SMALL_BUTTON, Tiles, YourTurn } from '@/modules/post/components/parts'
+import { Tag } from '@/modules/post/components/Tag'
 import { money, recentMonths, showDate, today, when } from '@/modules/post/format'
+import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { postService, type PostOverview } from '@/services/post.service'
 import { postClaimsService, type Claim, type ClaimAction, type ClaimFields, type ClaimList, type ClaimStatus } from '@/services/postFinance.service'
@@ -36,7 +38,7 @@ export function ClaimsTab({ projectId, me }: { projectId: string; me: PostOvervi
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const { run, busy } = usePostAction(projectId)
-  const list = useQuery({ queryKey: ['post', projectId, 'claims', view], queryFn: () => postClaimsService.list(projectId, view), placeholderData: previous => previous })
+  const list = useQuery(postQueries.claims(projectId, view))
   if (list.isLoading) return <LoadingState message="Loading claims..." />
   if (!list.data) return <ErrorState message={resolveErrorMessage(list.error)} retry={() => void list.refetch()} />
 
@@ -59,7 +61,7 @@ export function ClaimsTab({ projectId, me }: { projectId: string; me: PostOvervi
       </div>
 
       {summary.length > 0 ? (
-        <Tiles tiles={summary.map(row => [row.title, row.hours !== null ? `${row.hours} h` : money(row.amount), row.hours !== null || view === 'open' ? `${row.count} ${row.count === 1 ? 'entry' : 'entries'}` : `${money(row.locked)} approved`])} />
+        <Tiles tiles={summary.map(row => [<Tag kind={row.kind} label={row.title} />, row.hours !== null ? `${row.hours} h` : money(row.amount), row.hours !== null || view === 'open' ? `${row.count} ${row.count === 1 ? 'entry' : 'entries'}` : `${money(row.locked)} approved`])} />
       ) : null}
 
       {claims === null ? (summary.length === 0 ? <EmptyState icon="receipt" title="Nothing in this period" description="Choose another month." /> : null)
@@ -76,7 +78,7 @@ export function ClaimsTab({ projectId, me }: { projectId: string; me: PostOvervi
                 key: 'what', label: 'What for', className: 'w-[36%]', render: item => (
                   <div className="min-w-0">
                     <button type="button" className="max-w-full truncate font-semibold text-[color:var(--app-text)] hover:underline" onClick={event => { event.stopPropagation(); setOpenId(item.id) }}>{item.description}</button>
-                    <p className="truncate text-[12px] text-[color:var(--app-muted)]">{[item.kindTitle, me.tier !== 'crew' && item.submittedBy, item.vendorName].filter(Boolean).join(', ')}</p>
+                    <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[color:var(--app-muted)]"><Tag kind={item.kind} label={item.kindTitle} /><span className="truncate">{[me.tier !== 'crew' && item.submittedBy, item.vendorName].filter(Boolean).join(', ')}</span></p>
                   </div>
                 ),
               },

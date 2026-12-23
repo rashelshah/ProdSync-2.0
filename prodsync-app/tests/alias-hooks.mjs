@@ -17,3 +17,10 @@ export async function resolve(specifier, context, nextResolve) {
   }
   return nextResolve(specifier, context)
 }
+
+// Vite fills in import.meta.env; here nothing is set.
+export async function load(url, context, nextLoad) {
+  const loaded = await nextLoad(url, context)
+  if (!url.includes('/prodsync-app/src/') || !loaded.source?.toString().includes('import.meta.env')) return loaded
+  return { ...loaded, source: `import.meta.env ??= {};${loaded.source}` }
+}

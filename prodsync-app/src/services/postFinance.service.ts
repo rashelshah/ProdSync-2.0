@@ -8,6 +8,8 @@ export type OrderAction = 'send' | 'approve' | 'send_back' | 'cancel'
 export interface OrderFields { unitId: string | null; title: string; brief: string; dueDate: string | null }
 export interface Order extends OrderFields {
   id: string
+  /** Not sent to vendors. */
+  department?: string | null
   unitLabel: string | null
   status: OrderStatus
   /** Counts the quotes, so a decision names the one it was made on. */

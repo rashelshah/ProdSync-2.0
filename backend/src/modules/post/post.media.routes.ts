@@ -225,10 +225,26 @@ function toCustody(move: MoveRow, post: PostAccess, userId: string) {
   }
 }
 
+/** The post team, who can be handed a drive. */
+async function loadRecipients(projectId: string) {
+  const people = (await loadMembers(projectId)).filter(member => member.post && !member.post.external)
+  return { people, names: await userNames(people.map(member => member.userId)) }
+}
+
 mediaRouter.get('/', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
-  const custody = await loadCustody(projectId)
-  const drives = await fetchAll<DriveRow>((from, to) => adminClient.from('post_drives').select(DRIVE_COLUMNS).eq('project_id', projectId).order('label').order('id').range(from, to))
+  const canWrite = canPost(post, 'media', 'write')
+  const inside = !post.vendorId
+  const [custody, drives, rolls, storageRows, { people, names }, vendors] = await Promise.all([
+    loadCustody(projectId),
+    fetchAll<DriveRow>((from, to) => adminClient.from('post_drives').select(DRIVE_COLUMNS).eq('project_id', projectId).order('label').order('id').range(from, to)),
+    inside ? loadRolls(projectId) : [],
+    inside ? adminClient.from('post_storages').select(STORAGE_COLUMNS).eq('project_id', projectId).is('deleted_at', null).order('name') : null,
+    inside && canWrite ? loadRecipients(projectId) : { people: [], names: new Map<string, string>() },
+    inside && canWrite ? loadVendors(projectId) : [],
+  ])
+  if (storageRows?.error) throw storageRows.error
+  const storages = storageRows?.data
   const custodyOf = new Map(custody.map(move => [move.drive_id, move] as const))
   const toDrive = (row: DriveRow) => {
     const move = custodyOf.get(row.id)
@@ -241,17 +257,6 @@ mediaRouter.get('/', asyncHandler(async (req, res) => {
     return res.json({ drives: own.map(row => ({ ...toDrive(row), rolls: null })), storages: [], recipients: null, summary: null, can: { write: false, manage: false } })
   }
 
-  const canWrite = canPost(post, 'media', 'write')
-  const [rolls, { data: storages, error }, members, vendors] = await Promise.all([
-    loadRolls(projectId),
-    adminClient.from('post_storages').select(STORAGE_COLUMNS).eq('project_id', projectId).is('deleted_at', null).order('name'),
-    canWrite ? loadMembers(projectId) : [],
-    canWrite ? loadVendors(projectId) : [],
-  ])
-  if (error) throw error
-
-  const people = members.filter(member => member.post && !member.post.external)
-  const names = await userNames(people.map(member => member.userId))
   res.json({
     drives: drives.map(row => {
       const carried = rolls.filter(roll => roll.driveId === row.id)
@@ -329,9 +334,10 @@ mediaRouter.patch('/drives/:driveId', requirePost('media', 'write'), asyncHandle
 mediaRouter.get('/drives/:driveId', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
   if (post.vendorId) throw new HttpError(403, 'Only the production can see a drive\'s history.')
-  const { drive } = await loadDrive(projectId, String(req.params.driveId))
-  const [moves, rolls] = await Promise.all([
-    fetchAll<MoveRow>((from, to) => adminClient.from('post_drive_moves').select(MOVE_COLUMNS).eq('project_id', projectId).eq('drive_id', drive.id).order('number', { ascending: false }).range(from, to)),
+  const driveId = id.parse(req.params.driveId)
+  const [{ drive }, moves, rolls] = await Promise.all([
+    loadDrive(projectId, driveId),
+    fetchAll<MoveRow>((from, to) => adminClient.from('post_drive_moves').select(MOVE_COLUMNS).eq('project_id', projectId).eq('drive_id', driveId).order('number', { ascending: false }).range(from, to)),
     loadRolls(projectId),
   ])
   res.json({

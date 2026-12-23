@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { AppDrawer, FormField } from '@/components/shared/AppModal'
@@ -10,13 +10,15 @@ import { TablePagination } from '@/components/shared/TablePagination'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage, showError } from '@/lib/toast'
 import { ActionButtons, ChangedMeanwhile, Facts, FileLocation, FormModal, Heading, LogLine, SearchInput, SectionLabel, VersionForm } from '@/modules/post/components/parts'
+import { Tag } from '@/modules/post/components/Tag'
 import { changedFields, parseCodes, showDate, today, when } from '@/modules/post/format'
+import { narrowTasks, NO_FILTERS, PAGE, postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import type { PostOverview } from '@/services/post.service'
 import { postPipelineService, type PipelineFilters, type PipelineOptions, type PipelinePage, type PostStage, type PostTask, type TaskEvent, type TaskFields, type TaskStatus } from '@/services/postWork.service'
 
-const PAGE = 100
-const STAGES: Array<[PostStage, string]> = [['editorial', 'Editorial'], ['vfx', 'VFX'], ['di', 'DI'], ['sound', 'Sound & Music']]
+/** With the colour of its tags. */
+const STAGES: Array<[PostStage, string, string]> = [['editorial', 'Editorial', 'border-sky-500'], ['vfx', 'VFX', 'border-violet-500'], ['di', 'DI', 'border-orange-500'], ['sound', 'Sound & Music', 'border-teal-500']]
 const STATUS: Record<TaskStatus, { label: string; variant: 'idle' | 'info' | 'pending' | 'flagged' | 'approved' | 'warning' }> = {
   not_started: { label: 'Not started', variant: 'idle' },
   in_progress: { label: 'In progress', variant: 'info' },
@@ -27,7 +29,6 @@ const STATUS: Record<TaskStatus, { label: string; variant: 'idle' | 'info' | 'pe
   omitted: { label: 'Omitted', variant: 'idle' },
 }
 const STATUS_OPTIONS = [{ value: '', label: 'Any status' }, ...(Object.keys(STATUS) as TaskStatus[]).map(value => ({ value, label: STATUS[value].label }))]
-const NO_FILTERS: PipelineFilters = { stage: '', status: '', unitId: '', mine: '', search: '' }
 
 const isOverdue = (task: PostTask) => Boolean(task.dueDate && task.dueDate < today() && !['approved', 'omitted', 'on_hold'].includes(task.status))
 
@@ -38,10 +39,10 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
   const [page, setPage] = useState(1)
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const client = useQueryClient()
   const list = useQuery({
-    queryKey: ['post', projectId, 'pipeline', filters, page],
-    queryFn: () => postPipelineService.list(projectId, filters, (page - 1) * PAGE),
-    placeholderData: keepPreviousData,
+    ...postQueries.pipeline(projectId, filters, page),
+    placeholderData: previous => narrowTasks(client.getQueryData(postQueries.pipeline(projectId).queryKey), filters) ?? previous,
   })
   const filter = (change: Partial<PipelineFilters>) => { setFilters(current => ({ ...current, ...change })); setPage(1) }
 
@@ -62,11 +63,11 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
 
       {stages.length > 0 ? (
         <div className="grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
-          {stages.map(([stage, label]) => {
+          {stages.map(([stage, label, color]) => {
             const { total: all, approved, inReview } = counts[stage]
             const active = filters.stage === stage
             return (
-              <button key={stage} type="button" aria-pressed={active} onClick={() => filter({ stage: active ? '' : stage })} className={`flex flex-col justify-start space-y-1.5 border-t-2 px-1 py-2.5 text-left transition-colors hover:bg-[color:var(--app-surface-muted)] ${active ? 'border-[color:var(--app-accent)]' : 'border-[color:var(--app-border)]'}`}>
+              <button key={stage} type="button" aria-pressed={active} onClick={() => filter({ stage: active ? '' : stage })} className={`flex flex-col justify-start space-y-1.5 border-t-[3px] px-1 py-2.5 text-left transition-colors hover:bg-[color:var(--app-surface-muted)] ${color} ${active ? 'bg-[color:var(--app-surface-muted)]' : ''}`}>
                 <span className="block text-[13px] font-semibold text-[color:var(--app-text)]">{label}</span>
                 <span className="block h-1.5 overflow-hidden rounded-full bg-[color:var(--app-surface-muted)]"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${all ? (approved / all) * 100 : 0}%` }} /></span>
                 <span className="block text-[12px] tabular-nums text-[color:var(--app-muted)]">{all === 0 ? 'Nothing yet' : `${approved} of ${all} approved${inReview ? `, ${inReview} in review` : ''}`}</span>
@@ -94,10 +95,10 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
             onRowClick={task => setOpenId(task.id)}
             columns={[
               {
-                key: 'code', label: 'Work', className: 'w-[23%]', render: task => (
+                key: 'code', label: 'Work', className: 'w-[28%]', render: task => (
                   <div className="min-w-0">
                     <button type="button" className="max-w-full truncate font-semibold text-[color:var(--app-text)] hover:underline" onClick={event => { event.stopPropagation(); setOpenId(task.id) }}>{task.code}</button>
-                    <p className="truncate text-[12px] text-[color:var(--app-muted)]" title={task.title}>{task.kindTitle}{task.title ? `: ${task.title}` : ''}</p>
+                    <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[color:var(--app-muted)]" title={task.title}><Tag kind={task.kind} label={task.kindTitle} /><span className="truncate">{task.title}</span></p>
                   </div>
                 ),
               },
@@ -110,7 +111,7 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
                 ),
               },
               ...(showsPeople ? [{ key: 'who', label: 'With', render: (task: PostTask) => <span className="block truncate">{task.vendorName ?? task.assigneeName ?? 'Nobody yet'}</span> }] : []),
-              { key: 'status', label: 'Status', className: 'w-[21%]', render: task => <StatusBadge {...STATUS[task.status]} /> },
+              { key: 'status', label: 'Status', className: 'w-[19%]', render: task => <StatusBadge {...STATUS[task.status]} /> },
               { key: 'version', label: 'Version', className: 'w-[10%]', render: task => (task.version ? `v${task.version}` : '-') },
               { key: 'due', label: 'Due', render: task => (isOverdue(task) ? <span className="font-medium text-red-600 dark:text-red-400">{showDate(task.dueDate)}, overdue</span> : task.dueDate ? showDate(task.dueDate) : '-') },
             ]}

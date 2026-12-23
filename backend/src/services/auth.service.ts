@@ -213,29 +213,36 @@ async function findUserByEmail(email: string) {
   return (data as UserProfileRow | null) ?? null
 }
 
-async function findCanonicalUser(authUser: User) {
+async function findLinkedUser(authUserId: string) {
   const { data, error } = await adminClient
     .from('users')
     .select('id, full_name, email, avatar_url, auth_provider, supabase_user_id, is_google_linked, onboarding_completed_at, metadata')
-    .or(`id.eq.${authUser.id},supabase_user_id.eq.${authUser.id}`)
+    .or(`id.eq.${authUserId},supabase_user_id.eq.${authUserId}`)
     .maybeSingle()
 
   if (error) {
     throw error
   }
 
-  if (data) {
-    return data as UserProfileRow
-  }
+  return (data as UserProfileRow | null) ?? null
+}
 
-  if (authUser.email) {
-    const byEmail = await findUserByEmail(authUser.email)
-    if (byEmail) {
-      return byEmail
-    }
-  }
+async function findProfileExtras(authUserId: string) {
+  // Non-fatal if migration 038 is not yet applied
+  const { data } = await adminClient.from('user_profiles').select('full_name, avatar_storage_path').eq('user_id', authUserId).maybeSingle()
+  return data as { full_name?: string | null; avatar_storage_path?: string | null } | null
+}
 
-  return null
+const loadProfile = (authUserId: string) => Promise.all([findLinkedUser(authUserId), findProfileExtras(authUserId).catch(() => null)])
+
+/** Who a token says it is for. Unverified: only good for starting a lookup early, never for trusting the answer. */
+function claimedUserId(accessToken: string) {
+  try {
+    const { sub } = JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString()) as { sub?: unknown }
+    return typeof sub === 'string' && /^[0-9a-f-]{36}$/i.test(sub) ? sub : null
+  } catch {
+    return null
+  }
 }
 
 function nextGoogleAuthProvider(currentProvider: AuthProvider | null) {
@@ -256,16 +263,31 @@ function assertGoogleSession(user: AuthenticatedUserContext) {
   }
 }
 
+const authLookups = new Map<string, Promise<AuthenticatedUserContext>>()
+
 export async function getUserFromAccessToken(accessToken: string, options?: { forceRefresh?: boolean }) {
-  if (!options?.forceRefresh) {
-    const cached = getCachedAuthContext(accessToken)
-    if (cached) {
-      return cached
-    }
+  if (options?.forceRefresh) return lookUpUser(accessToken)
+  const cached = getCachedAuthContext(accessToken)
+  if (cached) return cached
+
+  // A page asks for several things at once; they share one lookup.
+  let lookup = authLookups.get(accessToken)
+  if (!lookup) {
+    lookup = lookUpUser(accessToken).finally(() => authLookups.delete(accessToken))
+    authLookups.set(accessToken, lookup)
   }
+  return lookup
+}
+
+async function lookUpUser(accessToken: string) {
+  // The profile is fetched while the token is being verified, and dropped unless both name the same person.
+  const claimedId = claimedUserId(accessToken)
+  const early = claimedId ? loadProfile(claimedId) : null
+  early?.catch(() => {})
 
   const authUser = await getSupabaseUser(accessToken)
-  const canonicalUser = await findCanonicalUser(authUser)
+  const [linkedUser, extProfile] = await (early && claimedId === authUser.id ? early : loadProfile(authUser.id))
+  const canonicalUser = linkedUser ?? (authUser.email ? await findUserByEmail(authUser.email) : null)
 
   if (!canonicalUser) {
     throw new HttpError(404, 'Authenticated user profile could not be resolved.')
@@ -273,27 +295,20 @@ export async function getUserFromAccessToken(accessToken: string, options?: { fo
 
   const context = mapAuthenticatedUser(authUser, canonicalUser)
   try {
-    const { data: extProfile } = await adminClient
-      .from('user_profiles')
-      .select('full_name, avatar_storage_path')
-      .eq('user_id', authUser.id)
-      .maybeSingle()
-
     if (extProfile) {
-      const row = extProfile as { full_name?: string | null; avatar_storage_path?: string | null }
-      if (row.full_name?.trim()) {
-        context.fullName = row.full_name.trim()
+      if (extProfile.full_name?.trim()) {
+        context.fullName = extProfile.full_name.trim()
       }
-      if (row.avatar_storage_path) {
-        const urls = await signedFileUrls([row.avatar_storage_path])
-        const signed = urls.get(row.avatar_storage_path)
+      if (extProfile.avatar_storage_path) {
+        const urls = await signedFileUrls([extProfile.avatar_storage_path])
+        const signed = urls.get(extProfile.avatar_storage_path)
         if (signed) {
           context.avatarUrl = signed
         }
       }
     }
   } catch {
-    // Non-fatal if migration 038 is not yet applied
+    // A missing picture is no reason to refuse someone.
   }
 
   setCachedAuthContext(accessToken, context)

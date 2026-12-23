@@ -313,7 +313,7 @@ postRouter.get('/team', requirePost('setup', 'read'), asyncHandler(async (req, r
         vendorName: vendorNames.get(invite.vendor_id ?? '') ?? null,
         expiresAt: invite.expires_at,
       })),
-    vendors: vendors.filter(vendor => vendor.type).map(vendor => ({ ...vendor, typeTitle: getPostRole(vendor.type)?.title ?? 'Vendor' })),
+    vendors: vendors.filter(vendor => vendor.type).map(vendor => ({ ...vendor, typeTitle: getPostRole(vendor.type)?.title ?? 'Vendor', department: getPostRole(vendor.type)?.department ?? null })),
     // Vendors in the producers' ledger that are not in Post yet, to pick instead of typing the name again.
     ledgerVendors: canPost(post, 'setup', 'manage') ? vendors.filter(vendor => !vendor.type).map(({ id, name }) => ({ id, name })) : [],
   })

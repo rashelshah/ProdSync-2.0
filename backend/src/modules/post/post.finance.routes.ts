@@ -196,7 +196,7 @@ async function presenter(projectId: string, post: PostAccess, userId: string) {
       updatedAt: row.updated_at,
       approvedAt: row.approved_at,
       ...vendorOf(row.vendor_id),
-      ...(inside && { requestedBy: row.requested_by_name, approvedBy: row.approved_by_name, needsProducer: row.status === 'pending' && Number(row.amount) > limit }),
+      ...(inside && { department: row.department, requestedBy: row.requested_by_name, approvedBy: row.approved_by_name, needsProducer: row.status === 'pending' && Number(row.amount) > limit }),
       ...rights,
       canInvoice: canInvoice && left > 0,
       // The database keeps a PO open for as long as something is billed on it.
@@ -238,7 +238,9 @@ async function presenter(projectId: string, post: PostAccess, userId: string) {
 financeRouter.get('/', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
   // ponytail: reads everything and the page filters. A series has a few hundred orders and invoices.
-  const [orders, invoices, present] = await Promise.all([loadOrders(projectId, post), loadInvoices(projectId, post), presenter(projectId, post, userId)])
+  const [orders, invoices, present, spending] = await Promise.all([
+    loadOrders(projectId, post), loadInvoices(projectId, post), presenter(projectId, post, userId), seesPostBudget(post) ? loadSpending(projectId) : null,
+  ])
   const parents = new Map(orders.map(order => [order.id, order] as const))
   const bills = new Map<string, InvoiceRow[]>()
   for (const invoice of invoices) bills.set(invoice.order_id, [...(bills.get(invoice.order_id) ?? []), invoice])
@@ -254,16 +256,17 @@ financeRouter.get('/', asyncHandler(async (req, res) => {
     canExport: seesPostBudget(post) || post.tier === 'auditor',
     limit: post.tier === 'admin' || isProducer(post) ? present.limit : null,
     canSetLimit: isProducer(post),
-    summary: seesPostBudget(post) ? await summarise(projectId, orders, invoices) : null,
+    summary: spending && summarise(spending, orders, invoices),
   })
 }))
 
+const loadSpending = (projectId: string) => Promise.all([
+  listBudgetAllocations(projectId),
+  fetchAll<{ amount: number }>((from, to) => adminClient.from('post_claims').select('id, amount').eq('project_id', projectId).eq('status', 'locked').is('deleted_at', null).order('id').range(from, to)),
+])
+
 /** Post's own money, and nothing of the rest of the project's budget. */
-async function summarise(projectId: string, orders: OrderRow[], invoices: InvoiceRow[]) {
-  const [allocations, claims] = await Promise.all([
-    listBudgetAllocations(projectId),
-    fetchAll<{ amount: number }>((from, to) => adminClient.from('post_claims').select('id, amount').eq('project_id', projectId).eq('status', 'locked').is('deleted_at', null).order('id').range(from, to)),
-  ])
+function summarise([allocations, claims]: Awaited<ReturnType<typeof loadSpending>>, orders: OrderRow[], invoices: InvoiceRow[]) {
   const total = (rows: InvoiceRow[]) => sumMoney(rows.flatMap(row => [row.amount, row.gst]))
   const issued = orders.filter(order => order.status === 'approved')
   const budget = allocations.find(row => row.department === 'post')?.allocatedAmount ?? 0
@@ -307,10 +310,12 @@ financeRouter.post('/orders', requirePost('finance', 'submit'), requireIdempoten
 
 financeRouter.get('/orders/:orderId', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
-  const order = await loadOrder(projectId, post, req.params.orderId)
-  const [{ data, error }, bills, present] = await Promise.all([
-    adminClient.from('post_quotes').select(QUOTE_COLUMNS).eq('project_id', projectId).eq('order_id', order.id).order('version', { ascending: false }),
-    loadBills(projectId, order.id),
+  const orderId = id.parse(req.params.orderId)
+  // Side by side: when the order is not theirs to see, the first of these throws and the rest is never sent.
+  const [order, { data, error }, bills, present] = await Promise.all([
+    loadOrder(projectId, post, orderId),
+    adminClient.from('post_quotes').select(QUOTE_COLUMNS).eq('project_id', projectId).eq('order_id', orderId).order('version', { ascending: false }),
+    loadBills(projectId, orderId),
     presenter(projectId, post, userId),
   ])
   if (error) throw error
@@ -492,8 +497,10 @@ const aboutInvoice = (invoice: Pick<InvoiceRow, 'number'>, order: Pick<OrderRow,
 
 financeRouter.get('/invoices/:invoiceId', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
-  const { invoice, order } = await loadInvoice(projectId, post, req.params.invoiceId)
-  const [urls, present] = await Promise.all([signedFileUrls([invoice.file_path]), presenter(projectId, post, userId)])
+  const [{ invoice, order, urls }, present] = await Promise.all([
+    loadInvoice(projectId, post, req.params.invoiceId).then(async found => ({ ...found, urls: await signedFileUrls([found.invoice.file_path]) })),
+    presenter(projectId, post, userId),
+  ])
   res.json({ invoice: { ...present.invoice(invoice, order), url: urls.get(invoice.file_path) ?? null } })
 }))
 

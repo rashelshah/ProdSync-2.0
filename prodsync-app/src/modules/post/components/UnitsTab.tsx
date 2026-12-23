@@ -8,6 +8,7 @@ import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/compon
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage } from '@/lib/toast'
 import { showDate } from '@/modules/post/format'
+import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { postService, type PostUnit } from '@/services/post.service'
 
@@ -17,7 +18,7 @@ const DATES = [['pictureLockDate', 'Picture lock'], ['finishingDate', 'Finishing
 const unitName = (unit: PostUnit) => `${unit.kind === 'episode' ? 'Episode' : 'Reel'} ${unit.number}`
 
 export function UnitsTab({ projectId, canManage }: { projectId: string; canManage: boolean }) {
-  const units = useQuery({ queryKey: ['post', projectId, 'units'], queryFn: () => postService.units(projectId) })
+  const units = useQuery(postQueries.units(projectId))
   const { run, busy } = usePostAction(projectId)
   const [form, setForm] = useState<PostUnit | null>(null)
   const [original, setOriginal] = useState<PostUnit | null>(null)

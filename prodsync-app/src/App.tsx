@@ -20,6 +20,15 @@ const queryClient = new QueryClient({
   },
 })
 
+// Nobody who signs in after someone else on the same computer may see what that person had loaded.
+// Not at sign-out: screens still open then would ask for everything again, with no login.
+let lastUserId: string | undefined
+useAuthStore.subscribe(({ user }) => {
+  if (!user || user.id === lastUserId) return
+  if (lastUserId) queryClient.clear()
+  lastUserId = user.id
+})
+
 function AppToaster() {
   const { theme } = useTheme()
   const isDark = theme === 'dark'

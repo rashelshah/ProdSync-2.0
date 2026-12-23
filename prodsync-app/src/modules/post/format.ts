@@ -57,3 +57,13 @@ export const USUAL_DELIVERABLES = [
 ]
 
 export const fileSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
+
+export type Tone = 'sky' | 'violet' | 'orange' | 'teal' | 'pink' | 'indigo' | 'fuchsia' | 'grey'
+/** Kinds of work, deliverables and licences take the colour of the department they belong to where they can. */
+export const KIND_TONES: Record<string, Tone> = {
+  offline_edit: 'sky', online_edit: 'sky', vfx_shot: 'violet', grade: 'orange', finishing: 'orange', dialogue_edit: 'teal', adr: 'teal', foley: 'teal', sound_design: 'teal', final_mix: 'teal', music: 'pink',
+  picture_master: 'orange', textless: 'orange', audio_mix: 'teal', music_effects: 'teal', music_stems: 'pink', subtitles: 'sky', trailer: 'sky', vfx_elements: 'violet',
+  stock_footage: 'violet', brand_logo: 'orange', font: 'sky', artwork: 'indigo', release: 'teal', compliance: 'fuchsia',
+  food: 'orange', conveyance: 'sky', runner: 'indigo', outdoor: 'teal', shift: 'violet',
+  media: 'indigo', pipeline: 'violet', deliverables: 'sky', legal: 'pink', finance: 'teal', overheads: 'orange',
+}

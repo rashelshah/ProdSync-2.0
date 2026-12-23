@@ -9,7 +9,9 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage, showError } from '@/lib/toast'
 import { ActionButtons, DecisionForm, Facts, FormModal, Heading, SectionLabel, SMALL_BUTTON } from '@/modules/post/components/parts'
+import { Tag } from '@/modules/post/components/Tag'
 import { changedFields, fileSize, showDate, when } from '@/modules/post/format'
+import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { postService, type PostOverview } from '@/services/post.service'
 import { postLegalService, type Clearance, type ClearanceAction, type ClearanceFields, type ClearanceList, type ClearanceStatus, type Cue, type CueFields, type CueSheet, type UnitOption } from '@/services/postDelivery.service'
@@ -27,7 +29,7 @@ const SECTIONS = [['clearances', 'Clearances'], ['cues', 'Music cue sheet']] as 
 
 export function LegalTab({ projectId, me }: { projectId: string; me: PostOverview['me'] }) {
   const [section, setSection] = useState<(typeof SECTIONS)[number][0]>('clearances')
-  const list = useQuery({ queryKey: ['post', projectId, 'clearances'], queryFn: () => postLegalService.list(projectId) })
+  const list = useQuery(postQueries.clearances(projectId))
   if (list.isLoading) return <LoadingState message="Loading clearances..." />
   if (!list.data) return <ErrorState message={resolveErrorMessage(list.error)} retry={() => void list.refetch()} />
   return (
@@ -72,10 +74,10 @@ function Clearances({ projectId, me, data }: { projectId: string; me: PostOvervi
           onRowClick={item => setOpenId(item.id)}
           columns={[
             {
-              key: 'title', label: 'What', className: 'w-[30%]', render: item => (
+              key: 'title', label: 'What', className: 'w-[34%]', render: item => (
                 <div className="min-w-0">
                   <button type="button" className="max-w-full truncate font-semibold text-[color:var(--app-text)] hover:underline" onClick={event => { event.stopPropagation(); setOpenId(item.id) }}>{item.title}</button>
-                  <p className="truncate text-[12px] text-[color:var(--app-muted)]">{item.kindTitle}{item.licensor ? `, from ${item.licensor}` : ''}</p>
+                  <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[color:var(--app-muted)]"><Tag kind={item.kind} label={item.kindTitle} /><span className="truncate">{item.licensor ? `from ${item.licensor}` : ''}</span></p>
                 </div>
               ),
             },
@@ -260,7 +262,7 @@ function Cues({ projectId, units }: { projectId: string; units: UnitOption[] }) 
   const { run, busy } = usePostAction(projectId)
   // Falls back when the chosen episode is removed by someone else.
   const unit = units.find(item => item.id === unitId) ?? units[0]
-  const sheet = useQuery({ queryKey: ['post', projectId, 'cues', unit?.id], queryFn: () => postLegalService.cues(projectId, unit!.id), enabled: Boolean(unit) })
+  const sheet = useQuery({ ...postQueries.cues(projectId, unit?.id ?? ''), enabled: Boolean(unit) })
   if (!unit) return <EmptyState icon="music_note" title="No episodes or reels yet" description="Each episode or reel has its own cue sheet." />
 
   return (

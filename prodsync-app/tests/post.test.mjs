@@ -2,8 +2,12 @@ import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { canAccessRoute, getDefaultAuthorizedPath, isPostOnly, rememberInvitePath, toProjectUser } from '../src/features/auth/access-rules.ts'
 import { postTabsFor } from '../src/modules/post/tabs.ts'
-import { awaitsSignature, changedFields, fileSize, isWebLink, money, optionalNumber, parseCodes, recentMonths, storageLevel, today, USUAL_DELIVERABLES } from '../src/modules/post/format.ts'
-import { DELIVERABLE_KINDS } from '../../backend/src/utils/postDelivery.ts'
+import { awaitsSignature, changedFields, fileSize, isWebLink, KIND_TONES, money, optionalNumber, parseCodes, recentMonths, storageLevel, today, USUAL_DELIVERABLES } from '../src/modules/post/format.ts'
+import { loadTabsAhead, narrowRolls, narrowTasks, NO_FILTERS, postQueries } from '../src/modules/post/queries.ts'
+import { QueryClient } from '@tanstack/react-query'
+import { CLEARANCE_KINDS, DELIVERABLE_KINDS } from '../../backend/src/utils/postDelivery.ts'
+import { CLAIM_KINDS } from '../../backend/src/utils/postFinance.ts'
+import { TASK_KINDS } from '../../backend/src/utils/postTasks.ts'
 import { POST_ROLES, resolvePostAccess } from '../../backend/src/utils/postRoles.ts'
 
 const store = new Map()
@@ -122,4 +126,50 @@ test('the month list crosses the new year and never skips a short month', () => 
   const months = recentMonths(new Date(2026, 2, 31)).map(month => month.value)
   assert.equal(months.length, 12)
   assert.deepEqual([months[0], months[1], months[2], months[3], months[11]], ['2026-03', '2026-02', '2026-01', '2025-12', '2025-04'])
+})
+
+test('every kind of work, deliverable, licence and claim has its own tag colour', () => {
+  for (const kind of [TASK_KINDS, DELIVERABLE_KINDS, CLEARANCE_KINDS, CLAIM_KINDS].flatMap(Object.keys)) if (kind !== 'other') assert.ok(KIND_TONES[kind], kind)
+})
+
+const task = (code, over = {}) => ({ code, title: '', sceneNumber: null, stage: 'vfx', status: 'approved', unitId: 'u1', ...over })
+test('filters show at once what the server would send, and stay out of it when the list is not all there', () => {
+  const tasks = [task('VFX_1'), task('ED-1', { stage: 'editorial', title: 'Reel cut', unitId: null }), task('VFX_2', { status: 'in_review', sceneNumber: '12A' })]
+  const all = { tasks, total: 3 }
+  const codes = filters => narrowTasks(all, { ...NO_FILTERS, ...filters })?.tasks.map(row => row.code)
+  assert.deepEqual([codes({}), codes({ stage: 'vfx' }), codes({ stage: 'vfx', status: 'in_review' }), codes({ unitId: 'u1', search: ' vfx_1 ' }), codes({ search: '12a' }), codes({ search: 'reel' }), codes({ search: 'zz' })],
+    [['VFX_1', 'ED-1', 'VFX_2'], ['VFX_1', 'VFX_2'], ['VFX_2'], ['VFX_1'], ['VFX_2'], ['ED-1'], []])
+  assert.equal(narrowTasks(all, { ...NO_FILTERS, stage: 'vfx' }).total, 2)
+  assert.equal(narrowTasks({ tasks, total: 101 }, NO_FILTERS), undefined)
+  assert.equal(narrowTasks(all, { ...NO_FILTERS, mine: '1' }), undefined, 'the list does not say whose work it is')
+  assert.equal(narrowTasks(undefined, NO_FILTERS), undefined)
+
+  const roll = (name, san, lto, proxyStatus) => ({ roll: name, camera: 'A', scenes: '1, 2', san: { state: san }, lto: { state: lto }, proxyStatus })
+  const rolls = { rolls: [roll('A1', 'verified', 'verified', 'done'), roll('A2', 'mismatch', 'none', 'pending'), roll('A3', 'verified', 'verified', 'failed')], total: 3 }
+  const names = (state, search = '') => narrowRolls(rolls, state, search)?.rolls.map(row => row.roll)
+  assert.deepEqual([names(''), names('attention'), names('not_on_san'), names('not_on_lto'), names('no_proxy'), names('', 'a3')], [['A1', 'A2', 'A3'], ['A2', 'A3'], ['A2'], ['A2'], ['A2', 'A3'], ['A3']])
+  assert.equal(narrowRolls({ ...rolls, total: 101 }, '', ''), undefined)
+})
+
+test('loading ahead asks only for the tabs a role has, and stops when told to', async () => {
+  const askedBy = async (title, reply = {}) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const asked = []
+    client.fetchQuery = client.prefetchQuery = async options => { asked.push(options.queryKey[2]); return reply[options.queryKey[2]] }
+    client.prefetchInfiniteQuery = client.prefetchQuery
+    client.setQueryData(postQueries.overview('p').queryKey, { me: resolvePostAccess({ projectRole: 'post_member', postRole: title, vendorId: title.endsWith('_vendor') ? 'v' : null }) })
+    const stop = loadTabsAhead(client, 'p')
+    if (reply.stop) stop()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    return asked
+  }
+  const full = { media: { summary: {} }, clearances: { units: [{ id: 'u' }] } }
+  const vendor = await askedBy('vfx_vendor', { media: { summary: null }, clearances: { units: [{ id: 'u' }] } })
+  for (const key of ['rolls', 'cues', 'team', 'audit', 'flags', 'progress']) assert.ok(!vendor.includes(key), `a vendor must not ask for ${key}`)
+  assert.ok(vendor.includes('pipeline'))
+  const ott = await askedBy('ott_post_executive', full)
+  for (const key of ['finance', 'claims', 'team']) assert.ok(!ott.includes(key), `an OTT executive must not ask for ${key}`)
+  const supervisor = await askedBy('post_supervisor', full)
+  for (const key of ['progress', 'units', 'pipeline', 'media', 'rolls', 'deliverables', 'clearances', 'cues', 'finance', 'claims', 'team', 'audit', 'flags']) assert.ok(supervisor.includes(key), key)
+  assert.ok((await askedBy('post_supervisor', { ...full, stop: true })).length <= 3)
 })

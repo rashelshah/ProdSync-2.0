@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { AppDrawer, ConfirmAppModal, FormField } from '@/components/shared/AppModal'
@@ -11,13 +11,13 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/system/System
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
 import { FormModal, Heading, LogLine, Row, SearchInput, SectionLabel, SMALL_BUTTON } from '@/modules/post/components/parts'
 import { changedFields, optionalNumber, showDate, storageLevel, today, when } from '@/modules/post/format'
+import { narrowRolls, PAGE, postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import type { PostOverview } from '@/services/post.service'
 import {
   postMediaService, type ChecksumAlgorithm, type DriveCustody, type DriveMoveInput, type PostDrive, type PostMedia, type PostRoll, type PostStorage, type ProxyStatus, type RollCheck, type RollInput,
 } from '@/services/postWork.service'
 
-const PAGE = 100
 const ALGORITHMS = (['xxh64', 'xxh128', 'md5', 'sha1', 'sha256'] as const).map(value => ({ value, label: value.toUpperCase() }))
 const PROXY: Record<ProxyStatus, { label: string; variant: 'idle' | 'info' | 'active' | 'critical' }> = {
   not_started: { label: 'Not started', variant: 'idle' },
@@ -42,7 +42,7 @@ type Dialog =
   | { type: 'remove-storage'; storage: PostStorage }
 
 export function MediaTab({ projectId, me }: { projectId: string; me: PostOverview['me'] }) {
-  const media = useQuery({ queryKey: ['post', projectId, 'media'], queryFn: () => postMediaService.overview(projectId) })
+  const media = useQuery(postQueries.media(projectId))
   const { run, busy } = usePostAction(projectId)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const close = () => setDialog(null)
@@ -195,10 +195,10 @@ function Rolls({ projectId, media, summary, open }: { projectId: string; media: 
   const [state, setState] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
+  const client = useQueryClient()
   const rolls = useQuery({
-    queryKey: ['post', projectId, 'rolls', state, search, page],
-    queryFn: () => postMediaService.rolls(projectId, { state, search }, (page - 1) * PAGE),
-    placeholderData: keepPreviousData,
+    ...postQueries.rolls(projectId, state, search, page),
+    placeholderData: previous => narrowRolls(client.getQueryData(postQueries.rolls(projectId).queryKey), state, search) ?? previous,
   })
   // The last roll of the last page can go away while someone is on it.
   if (page > 1 && rolls.data?.rolls.length === 0 && !rolls.isPlaceholderData) setPage(1)

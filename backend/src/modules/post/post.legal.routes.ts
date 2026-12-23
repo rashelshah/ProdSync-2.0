@@ -124,9 +124,15 @@ const loadFiles = (projectId: string, post: PostAccess, clearanceId?: string) =>
 const canAddFiles = (post: PostAccess, row: ClearanceRow) =>
   managesClearance(post, row.kind) || (post.tier === 'vendor' && Boolean(post.vendorId) && row.vendor_id === post.vendorId)
 
-async function present(projectId: string, post: PostAccess, userId: string, rows: ClearanceRow[], files: FileRow[]) {
-  const hidden = post.tier === 'vendor' || hidesPeople(post)
-  const [units, vendors] = await Promise.all([loadUnits(projectId), hidden || !rows.some(row => row.vendor_id) ? [] : loadVendors(projectId)])
+const isHidden = (post: PostAccess) => post.tier === 'vendor' || hidesPeople(post)
+/** Everything a clearance is shown with. Loaded next to the clearances, not after them. */
+async function loadContext(projectId: string, post: PostAccess) {
+  const [units, vendors] = await Promise.all([loadUnits(projectId), isHidden(post) ? [] : loadVendors(projectId)])
+  return { units, vendors }
+}
+
+function present(post: PostAccess, userId: string, rows: ClearanceRow[], files: FileRow[], { units, vendors }: Awaited<ReturnType<typeof loadContext>>) {
+  const hidden = isHidden(post)
   const unitLabels = new Map(units.map(unit => [unit.id, unit.label] as const))
   const vendorNames = new Map(vendors.map(vendor => [vendor.id, vendor.name] as const))
   return rows.map(row => {
@@ -164,14 +170,15 @@ async function present(projectId: string, post: PostAccess, userId: string, rows
 legalRouter.get('/clearances', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
   // ponytail: reads the whole list, which the page filters. A feature has a few hundred clearances.
-  const [rows, files, units] = await Promise.all([loadClearances(projectId, post.vendorId), loadFiles(projectId, post), loadUnits(projectId)])
+  const [rows, files, context] = await Promise.all([loadClearances(projectId, post.vendorId), loadFiles(projectId, post), loadContext(projectId, post)])
+  const { units, vendors } = context
   const kinds = Object.entries(CLEARANCE_KINDS).filter(([key]) => managesClearance(post, key)).map(([key, { title }]) => ({ key, title }))
   res.json({
-    clearances: await present(projectId, post, userId, rows, files),
+    clearances: present(post, userId, rows, files, context),
     units: post.tier === 'vendor' ? units.filter(unit => rows.some(row => row.unit_id === unit.id)) : units,
     /** The kinds this person may add. */
     kinds,
-    vendors: kinds.length > 0 ? (await loadVendors(projectId)).filter(vendor => canHire(post, vendor.type)).map(({ id: vendorId, name }) => ({ id: vendorId, name })) : [],
+    vendors: kinds.length > 0 ? vendors.filter(vendor => canHire(post, vendor.type)).map(({ id: vendorId, name }) => ({ id: vendorId, name })) : [],
   })
 }))
 
@@ -199,11 +206,12 @@ legalRouter.post('/clearances', requirePost('legal', 'write'), requireIdempotenc
 
 legalRouter.get('/clearances/:clearanceId', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
-  const row = await loadClearance(projectId, post, req.params.clearanceId)
-  const files = await loadFiles(projectId, post, row.id)
+  const clearanceId = id.parse(req.params.clearanceId)
+  // Side by side: when the clearance is not theirs to see, the first of these throws and the rest is never sent.
+  const [row, files, context] = await Promise.all([loadClearance(projectId, post, clearanceId), loadFiles(projectId, post, clearanceId), loadContext(projectId, post)])
   const opens = opensLicences(post, row.kind)
   const urls = opens ? await signedFileUrls(files.map(file => file.storage_path)) : new Map<string, string>()
-  const [clearance] = await present(projectId, post, userId, [row], files)
+  const [clearance] = present(post, userId, [row], files, context)
   res.json({
     clearance,
     opensFiles: opens,
@@ -396,8 +404,8 @@ async function checkMusic(projectId: string, unitId: string, clearanceId: string
 
 legalRouter.get('/cues', asyncHandler(async (req, res) => {
   const { post, projectId } = actorOf(req)
-  const unit = await loadCueUnit(projectId, req.query.unitId)
-  const [cues, clearances] = await Promise.all([loadCues(projectId, unit.id), loadClearances(projectId)])
+  const unitId = id.parse(req.query.unitId)
+  const [unit, cues, clearances] = await Promise.all([loadCueUnit(projectId, unitId), loadCues(projectId, unitId), loadClearances(projectId)])
   const music = new Map(clearances.filter(row => row.kind === 'music' && covers(row, unit.id)).map(row => [row.id, row] as const))
   const canEdit = managesClearance(post, 'music')
   res.json({

@@ -8,6 +8,8 @@ import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/compon
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
 import { Heading, Row, SMALL_BUTTON } from '@/modules/post/components/parts'
+import { DepartmentTag } from '@/modules/post/components/Tag'
+import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { POST_TIER_LABELS, postService, type PostOverview, type PostTeam, type PostTeamMember, type PostTier } from '@/services/post.service'
 import { formatDate } from '@/utils'
@@ -15,7 +17,7 @@ import { formatDate } from '@/utils'
 const NEW_PERSON = 'new'
 
 function usePostTeam(projectId: string) {
-  return useQuery({ queryKey: ['post', projectId, 'team'], queryFn: () => postService.team(projectId) })
+  return useQuery(postQueries.team(projectId))
 }
 
 /** The link is shown once: the server keeps only a hash of it. */
@@ -126,7 +128,7 @@ export function TeamTab({ projectId, overview }: { projectId: string; overview: 
             {staff.filter(member => member.tier === tier).map(member => (
               <Row
                 key={member.userId}
-                title={<>{member.name}{member.isYou ? ' (you)' : ''}{member.external ? <StatusBadge variant="info" label="External" /> : null}</>}
+                title={<>{member.name}{member.isYou ? ' (you)' : ''}<DepartmentTag department={member.department} />{member.external ? <StatusBadge variant="info" label="External" /> : null}</>}
                 note={member.title}
               >
                 {member.canRemove ? <button type="button" className={SMALL_BUTTON} disabled={busy} onClick={() => setRemoving(member)}>Remove</button> : null}
@@ -228,7 +230,7 @@ export function VendorsTab({ projectId, overview }: { projectId: string; overvie
             const people = members.filter(member => member.vendorId === vendor.id)
             return (
               <div key={vendor.id} className="py-2">
-                <Row title={vendor.name} note={`${vendor.typeTitle} · ${people.length === 1 ? '1 person' : `${people.length} people`}`}>
+                <Row title={<>{vendor.name}<DepartmentTag department={vendor.department} /></>} note={`${vendor.typeTitle} · ${people.length === 1 ? '1 person' : `${people.length} people`}`}>
                   {canManage ? (
                     <>
                       <button
