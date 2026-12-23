@@ -235,6 +235,11 @@ export function hidesPeople(post: PostAccess) {
   return post.external && post.tier === 'executive'
 }
 
+/** Whether a line was written by an OTT executive, going by the role title kept on it. */
+export function isNetworkRole(title: string) {
+  return Object.values(POST_ROLES).some(definition => definition.tier === 'executive' && definition.external && definition.title === title)
+}
+
 /** The name on a log line, as this person may see it. Lines keep the writer's role title, which tells vendors apart. */
 export function visibleAuthor(post: PostAccess, author: { name: string; role: string }) {
   const isVendor = Object.values(POST_ROLES).some(definition => definition.tier === 'vendor' && definition.title === author.role)

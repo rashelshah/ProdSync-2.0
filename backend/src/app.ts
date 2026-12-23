@@ -191,6 +191,11 @@ export function createApp() {
       return res.status(400).json({ error: 'That address is not valid.' })
     }
 
+    // Text with a character the database cannot store, such as a null byte pasted from a broken file.
+    if (dbCode === '22P05') {
+      return res.status(400).json({ error: 'The text contains a character that cannot be saved. Remove it and try again.' })
+    }
+
     if (dbCode === '42703') {
       return res.status(500).json({
         error: 'The server database schema is missing a required column. Please run the latest migration.',

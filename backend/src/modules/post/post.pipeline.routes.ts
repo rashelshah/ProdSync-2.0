@@ -4,7 +4,7 @@ import { adminClient } from '../../config/supabaseClient'
 import { requireIdempotency } from '../../middleware/idempotency.middleware'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
-import { canPost, getPostRole, hidesPeople, visibleAuthor, type PostAccess } from '../../utils/postRoles'
+import { canPost, getPostRole, hidesPeople, isNetworkRole, visibleAuthor, type PostAccess } from '../../utils/postRoles'
 import { getTaskKind, managesTask, nextStatuses, POST_STAGES, TASK_KINDS, TASK_STATUSES, worksOnTask, type PostStage, type TaskStatus } from '../../utils/postTasks'
 import { actorOf, audit, dateSchema, fetchAll, loadMembers, loadVendors, requirePost, unitLabel, userNames } from './post.shared'
 
@@ -48,7 +48,8 @@ const listSchema = z.object({
   search: text(80).optional(),
   offset: z.coerce.number().int().min(0).default(0),
 })
-const statusSchema = z.object({ status: z.enum(TASK_STATUSES), note: text(4000).default('') })
+/** from and version are what the person was looking at, so nobody approves a version they have not seen. */
+const statusSchema = z.object({ status: z.enum(TASK_STATUSES), from: z.enum(TASK_STATUSES), version: z.number().int().min(0), note: text(4000).default('') })
 const versionSchema = z.object({ link: text(2000).min(1, 'Paste a link or the file\'s location.'), checksum: text(128).default(''), note: text(4000).default('') })
 const noteSchema = z.object({ body: text(4000).min(1, 'Write a note.'), shared: z.boolean().default(false) })
 
@@ -151,9 +152,9 @@ async function present(projectId: string, post: PostAccess, userId: string, task
       }),
       ...(!hidden && {
         assigneeId: task.assignee_id,
-        assigneeName: names.get(task.assignee_id ?? '') ?? null,
+        assigneeName: task.assignee_id ? names.get(task.assignee_id) ?? 'Former member' : null,
         vendorId: task.vendor_id,
-        vendorName: vendorNames.get(task.vendor_id ?? '') ?? null,
+        vendorName: task.vendor_id ? vendorNames.get(task.vendor_id) ?? 'Former vendor' : null,
       }),
       canManage: managesTask(post, task.kind),
       canWork: worksOnTask(post, userId, task),
@@ -181,8 +182,11 @@ pipelineRouter.get('/', asyncHandler(async (req, res) => {
     && (!mine || task.assignee_id === userId)
     && (!term || [task.code, task.title, task.scene_number ?? ''].some(value => value.toLowerCase().includes(term))))
 
+  // Vendors are offered only the episodes they have work in.
+  const [tasks, units] = await Promise.all([present(projectId, post, userId, matching.slice(offset, offset + PAGE)), loadUnits(projectId)])
   res.json({
-    tasks: await present(projectId, post, userId, matching.slice(offset, offset + PAGE)),
+    tasks,
+    units: post.tier === 'vendor' ? units.filter(unit => all.some(task => task.unit_id === unit.id)) : units,
     total: matching.length,
     counts,
     kinds: Object.entries(TASK_KINDS).filter(([key]) => managesTask(post, key)).map(([key, kind]) => ({ key, ...kind })),
@@ -268,13 +272,15 @@ pipelineRouter.get('/:taskId', asyncHandler(async (req, res) => {
     if (hidesPeople(post)) query = query.eq('internal', false)
     return query.order('seq', { ascending: false }).range(from, to)
   })
+  // OTT executives are not told which vendor has a shot, so what they write must not go straight to that vendor.
+  const fromNetwork = (row: EventRow) => Boolean(row.vendor_id) && isNetworkRole(row.author_role)
   res.json({
     task: (await present(projectId, post, userId, [task]))[0],
     canComment: canComment(post, userId, task),
     // Only the production can decide what a vendor gets to read.
     canShare: post.tier !== 'vendor' && Boolean(task.vendor_id) && !hidesPeople(post),
-    events: rows.map(row => ({
-      id: row.id, kind: row.kind, internal: row.internal, body: row.body, version: row.version, link: row.link, checksum: row.checksum,
+    events: rows.filter(row => post.tier !== 'vendor' || !fromNetwork(row)).map(row => ({
+      id: row.id, kind: row.kind, internal: row.internal || (fromNetwork(row) && !hidesPeople(post)), body: row.body, version: row.version, link: row.link, checksum: row.checksum,
       from: row.from_status, to: row.to_status, createdAt: row.created_at,
       author: visibleAuthor(post, { name: row.author_name, role: row.author_role }),
     })),
@@ -349,10 +355,12 @@ async function moveTask(projectId: string, task: TaskRow, change: Partial<Pick<T
 
 pipelineRouter.post('/:taskId/status', requirePost('pipeline', 'write'), asyncHandler(async (req, res) => {
   const actor = actorOf(req)
-  const { status, note } = statusSchema.parse(req.body)
+  const { status, from, version, note } = statusSchema.parse(req.body)
   const task = await loadTask(actor.projectId, actor.post, req.params.taskId)
+  if (!worksOnTask(actor.post, actor.userId, task)) throw new HttpError(403, 'You cannot set this status.')
   if (status === task.status) throw new HttpError(409, 'It already has that status.')
   if (!nextStatuses(actor.post, actor.userId, task).includes(status)) throw new HttpError(403, 'You cannot set this status.')
+  if (from !== task.status || version !== task.version) throw new HttpError(409, 'This changed while you had it open. Look at the latest version, then decide.')
   if (status === 'changes_requested' && !note) throw new HttpError(400, 'Say what needs to change.')
 
   await moveTask(actor.projectId, task, { status })
