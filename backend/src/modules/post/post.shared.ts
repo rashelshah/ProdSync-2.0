@@ -2,10 +2,13 @@ import type { NextFunction, Request, Response } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
+import { deleteCacheKey } from '../../services/cache.service'
 import { assertValidUploadedFiles } from '../../utils/fileValidation'
 import { HttpError } from '../../utils/httpError'
+import { formatPostUnitTitle, normalizeProductionFormat, type ProductionFormat } from '../../utils/postFormats'
 import { getPostRole, postCan, resolvePostAccess, type PostAccess, type PostAction, type PostArea } from '../../utils/postRoles'
 import { resolveProjectRole } from '../../utils/projectRoles'
+import { postChanged } from './post.cache'
 
 /** The first digit keeps out the year 0000, which the database does not have, and half-typed years. */
 export const dateSchema = z.string().regex(/^[12]\d{3}-\d{2}-\d{2}$/, 'Use a valid date.')
@@ -53,8 +56,109 @@ export async function audit(
   if (error) throw error
 }
 
-export function unitLabel(unit: { kind: string; number: number; title: string }) {
-  return `${unit.kind === 'episode' ? 'Episode' : 'Reel'} ${unit.number}${unit.title ? `: ${unit.title}` : ''}`
+export function unitLabel(unit: { kind: string; number: number; title: string }, format?: ProductionFormat | null) {
+  return format ? formatPostUnitTitle(unit, format) : `${unit.kind === 'episode' ? 'Episode' : 'Reel'} ${unit.number}${unit.title ? `: ${unit.title}` : ''}`
+}
+
+export function isPostSchemaError(error: unknown) {
+  if (!error || typeof error !== 'object') return false
+  const err = error as { code?: unknown; message?: unknown }
+  const code = typeof err.code === 'string' ? err.code : ''
+  const message = typeof err.message === 'string' ? err.message.toLowerCase() : ''
+  return code === '42P01' || code === '42703' || code === 'PGRST204' || code === 'PGRST205' || message.includes('column') || message.includes('schema cache')
+}
+
+export async function loadProjectFormat(projectId: string): Promise<ProductionFormat> {
+  const { data, error } = await adminClient
+    .from('projects')
+    .select('production_format')
+    .eq('id', projectId)
+    .maybeSingle()
+  if (error) {
+    if (isPostSchemaError(error)) return 'ott_series'
+    throw error
+  }
+  return normalizeProductionFormat((data as { production_format?: string | null } | null)?.production_format)
+}
+
+export async function invalidateBudgetAndReportCaches(projectId: string) {
+  await Promise.all([
+    postChanged(projectId),
+    deleteCacheKey(`reports:summary:${projectId}`).catch(() => {}),
+    deleteCacheKey(`reports:departments:${projectId}`).catch(() => {}),
+    deleteCacheKey(`reports:burn-chart:${projectId}`).catch(() => {}),
+  ])
+}
+
+/**
+ * Syncs a settled Post Invoice (`paid`) or Claim (`locked` / `unlocked`) into `public.expenses`
+ * without duplicating rows across retries or trigger runs.
+ */
+export async function syncPostExpenseToMainBudget(params: {
+  projectId: string
+  recordId: string
+  source: 'post_invoice' | 'post_claim'
+  targetTable: 'post_invoices' | 'post_claims'
+  title: string
+  vendorName: string | null
+  incurredOn: string
+  amount: number
+  currencyCode: string
+  requestedBy: string
+  status: 'paid' | 'approved' | 'cancelled'
+  metadata: Record<string, unknown>
+}) {
+  if (params.status === 'cancelled') {
+    const { error: cancelErr } = await adminClient
+      .from('expenses')
+      .update({ status: 'cancelled' })
+      .eq('project_id', params.projectId)
+      .eq('id', params.recordId)
+    if (cancelErr && !isPostSchemaError(cancelErr)) throw cancelErr
+    await invalidateBudgetAndReportCaches(params.projectId)
+    return
+  }
+
+  const basePayload = {
+    id: params.recordId,
+    project_id: params.projectId,
+    department: 'post',
+    category: 'Post Production',
+    title: params.title,
+    vendor_name: params.vendorName,
+    incurred_on: params.incurredOn,
+    amount: params.amount,
+    currency_code: params.currencyCode,
+    requested_by: params.requestedBy,
+    status: params.status,
+    metadata: params.metadata,
+  }
+
+  const extended = await adminClient
+    .from('expenses')
+    .upsert({ ...basePayload, source: params.source, source_ref_id: params.recordId }, { onConflict: 'id' })
+    .select('id')
+    .maybeSingle()
+
+  if (extended.error && isPostSchemaError(extended.error)) {
+    const fallback = await adminClient
+      .from('expenses')
+      .upsert(basePayload, { onConflict: 'id' })
+      .select('id')
+      .maybeSingle()
+    if (fallback.error && !isPostSchemaError(fallback.error)) throw fallback.error
+  } else if (extended.error) {
+    throw extended.error
+  }
+
+  const linkRes = await adminClient
+    .from(params.targetTable)
+    .update({ budget_expense_id: params.recordId })
+    .eq('project_id', params.projectId)
+    .eq('id', params.recordId)
+  if (linkRes.error && !isPostSchemaError(linkRes.error)) throw linkRes.error
+
+  await invalidateBudgetAndReportCaches(params.projectId)
 }
 
 /** Episodes and reels, in order. */

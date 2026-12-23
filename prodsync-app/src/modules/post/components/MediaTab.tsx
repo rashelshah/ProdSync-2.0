@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { AppDrawer, ConfirmAppModal, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
 import { DataTable } from '@/components/shared/DataTable'
+import { SceneSelect } from '@/components/shared/SceneSelect'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { TablePagination } from '@/components/shared/TablePagination'
@@ -15,7 +16,7 @@ import { narrowRolls, PAGE, postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import type { PostOverview } from '@/services/post.service'
 import {
-  postMediaService, type ChecksumAlgorithm, type DriveCustody, type DriveMoveInput, type PostDrive, type PostMedia, type PostRoll, type PostStorage, type ProxyStatus, type RollCheck, type RollInput,
+  postMediaService, type AwaitingIngestScene, type ChecksumAlgorithm, type DriveCustody, type DriveMoveInput, type PostDrive, type PostMedia, type PostRoll, type PostStorage, type ProxyStatus, type RollCheck, type RollInput,
 } from '@/services/postWork.service'
 
 const ALGORITHMS = (['xxh64', 'xxh128', 'md5', 'sha1', 'sha256'] as const).map(value => ({ value, label: value.toUpperCase() }))
@@ -35,7 +36,7 @@ type Dialog =
   | { type: 'move'; drive: PostDrive; kind: 'handover' | 'missing' }
   | { type: 'retire'; drive: PostDrive }
   | { type: 'history'; drive: PostDrive }
-  | { type: 'roll'; roll?: PostRoll }
+  | { type: 'roll'; roll?: PostRoll; seedScene?: AwaitingIngestScene }
   | { type: 'checks'; roll: PostRoll }
   | { type: 'remove-roll'; roll: PostRoll }
   | { type: 'storage'; storage?: PostStorage }
@@ -43,6 +44,7 @@ type Dialog =
 
 export function MediaTab({ projectId, me }: { projectId: string; me: PostOverview['me'] }) {
   const media = useQuery(postQueries.media(projectId))
+  const awaiting = useQuery({ ...postQueries.awaitingIngest(projectId), enabled: me.tier !== 'vendor' })
   const { run, busy } = usePostAction(projectId)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const close = () => setDialog(null)
@@ -69,6 +71,39 @@ export function MediaTab({ projectId, me }: { projectId: string; me: PostOvervie
 
   return (
     <div className="space-y-10">
+      {awaiting.data && awaiting.data.length > 0 ? (
+        <section className="space-y-3 border-b border-[color:var(--app-hairline)] pb-6">
+          <Heading
+            title="Awaiting ingest"
+            note={`${awaiting.data.length} wrapped ${awaiting.data.length === 1 ? 'scene from Direction & Screenplay has' : 'scenes from Direction & Screenplay have'} no camera roll logged yet.`}
+          />
+          <div className="divide-y divide-[color:var(--app-hairline)]">
+            {awaiting.data.slice(0, 6).map(scene => (
+              <Row
+                key={scene.id}
+                title={`SC ${scene.sceneNumber} · ${scene.slugline}`}
+                note={`${Math.max(1, scene.pageEighths)}/8 pg${scene.wrappedAt ? ` · Wrapped ${when(scene.wrappedAt)}` : ''}`}
+              >
+                {can.write ? (
+                  <button
+                    type="button"
+                    className={SMALL_BUTTON}
+                    onClick={() => setDialog({ type: 'roll', seedScene: scene })}
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />Log roll
+                  </button>
+                ) : null}
+              </Row>
+            ))}
+          </div>
+          {awaiting.data.length > 6 ? (
+            <p className="text-[12px] text-[color:var(--app-muted)]">
+              Plus {awaiting.data.length - 6} more wrapped scenes waiting for camera reports.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
       <section className="space-y-4">
         <Heading title="Drives" note="Who has each drive now. Open one to follow it from set to SAN.">
           {can.write ? <button type="button" className={FORM_BTN_PRIMARY} onClick={() => setDialog({ type: 'drive' })}><Plus className="h-4 w-4" aria-hidden="true" />Add drive</button> : null}
@@ -98,7 +133,7 @@ export function MediaTab({ projectId, me }: { projectId: string; me: PostOvervie
       {dialog?.type === 'drive' ? <DriveForm projectId={projectId} drive={dialog.drive} onClose={close} /> : null}
       {dialog?.type === 'move' ? <MoveForm dialog={dialog} recipients={media.data.recipients} busy={busy} onClose={close} onMove={move} /> : null}
       {dialog?.type === 'history' ? <DriveHistory key={dialog.drive.id} projectId={projectId} drive={dialog.drive} onClose={close} /> : null}
-      {dialog?.type === 'roll' ? <RollForm projectId={projectId} roll={dialog.roll} drives={drives} onClose={close} /> : null}
+      {dialog?.type === 'roll' ? <RollForm projectId={projectId} roll={dialog.roll} seedScene={dialog.seedScene} drives={drives} onClose={close} /> : null}
       {dialog?.type === 'checks' ? <RollChecks key={dialog.roll.id} projectId={projectId} roll={dialog.roll} media={media.data} onClose={close} /> : null}
       {dialog?.type === 'storage' ? <StorageForm projectId={projectId} storage={dialog.storage} canManage={can.manage} onClose={close} /> : null}
       <ConfirmAppModal
@@ -361,24 +396,58 @@ function DriveHistory({ projectId, drive, onClose }: { projectId: string; drive:
   )
 }
 
-function RollForm({ projectId, roll, drives, onClose }: { projectId: string; roll?: PostRoll; drives: PostDrive[]; onClose: () => void }) {
+function RollForm({ projectId, roll, seedScene, drives, onClose }: { projectId: string; roll?: PostRoll; seedScene?: AwaitingIngestScene; drives: PostDrive[]; onClose: () => void }) {
   const { run, busy } = usePostAction(projectId)
+  const queryClient = useQueryClient()
   const [original] = useState<RollInput>(() => ({
-    roll: roll?.roll ?? '', shootDate: roll?.shootDate ?? today(), camera: roll?.camera ?? '', scenes: roll?.scenes ?? '', clipCount: roll?.clipCount ?? null, sizeGb: roll?.sizeGb ?? null, notes: roll?.notes ?? '', driveId: roll?.driveId ?? null,
+    roll: roll?.roll ?? '',
+    shootDate: roll?.shootDate ?? today(),
+    camera: roll?.camera ?? '',
+    scenes: roll?.scenes ?? (seedScene ? seedScene.sceneNumber : ''),
+    sceneId: roll?.sceneId ?? seedScene?.id ?? null,
+    sceneIds: roll?.sceneIds ?? (seedScene ? [seedScene.id] : []),
+    clipCount: roll?.clipCount ?? null,
+    sizeGb: roll?.sizeGb ?? null,
+    notes: roll?.notes ?? '',
+    driveId: roll?.driveId ?? null,
   }))
   const [form, setForm] = useState(original)
   const [check, setCheck] = useState<{ algorithm: ChecksumAlgorithm; checksum: string }>({ algorithm: 'xxh64', checksum: '' })
   const usable = drives.filter(drive => drive.custody?.kind !== 'retired' || drive.id === form.driveId)
   const save = () => run(
-    () => (roll ? postMediaService.updateRoll(projectId, roll.id, changedFields(original, form)) : postMediaService.addRoll(projectId, { ...form, ...(check.checksum.trim() && { check }) })),
-    `Roll ${form.roll} saved.`, onClose,
+    async () => {
+      if (roll) {
+        await postMediaService.updateRoll(projectId, roll.id, changedFields(original, form))
+      } else {
+        await postMediaService.addRoll(projectId, { ...form, ...(check.checksum.trim() && { check }) })
+      }
+      await queryClient.invalidateQueries({ queryKey: ['screenplay-scenes', projectId] })
+    },
+    `Roll ${form.roll} saved.`,
+    onClose,
   )
   return (
     <FormModal title={roll ? `Edit roll ${roll.roll}` : 'Log roll'} busy={busy} onSubmit={save} onClose={onClose}>
       <FormField label="Card or roll" required><input aria-label="Card or roll" required maxLength={60} placeholder="A001" className={FORM_INPUT_CLASS} value={form.roll} onChange={event => setForm({ ...form, roll: event.target.value })} /></FormField>
       <FormField label="Shoot date" required><input aria-label="Shoot date" type="date" required className={FORM_INPUT_CLASS} value={form.shootDate} onChange={event => setForm({ ...form, shootDate: event.target.value })} /></FormField>
       <FormField label="Camera" hint="Optional"><input aria-label="Camera" maxLength={60} placeholder="A" className={FORM_INPUT_CLASS} value={form.camera} onChange={event => setForm({ ...form, camera: event.target.value })} /></FormField>
-      <FormField label="Scenes" hint="Optional"><input aria-label="Scenes" maxLength={200} placeholder="12, 14A" className={FORM_INPUT_CLASS} value={form.scenes} onChange={event => setForm({ ...form, scenes: event.target.value })} /></FormField>
+      <FormField label="Linked scene" hint="From Direction & Screenplay">
+        <SceneSelect
+          projectId={projectId}
+          value={form.sceneId ?? null}
+          sceneLabel={form.scenes}
+          onChange={selection =>
+            setForm({
+              ...form,
+              sceneId: selection.sceneId,
+              sceneIds: selection.sceneId ? [selection.sceneId] : [],
+              scenes: selection.sceneNumber || selection.sceneLabel || form.scenes,
+            })
+          }
+          placeholder="Select wrapped scene..."
+        />
+      </FormField>
+      <FormField label="Scenes covered" hint="Comma-separated if multiple" className="sm:col-span-2"><input aria-label="Scenes covered" maxLength={200} placeholder="12, 14A" className={FORM_INPUT_CLASS} value={form.scenes} onChange={event => setForm({ ...form, scenes: event.target.value })} /></FormField>
       <FormField label="Clips" hint="Optional"><input aria-label="Clips" type="number" min={0} step={1} className={FORM_INPUT_CLASS} value={form.clipCount ?? ''} onChange={event => setForm({ ...form, clipCount: optionalNumber(event.target.value) })} /></FormField>
       <FormField label="Size (GB)" hint="Optional"><input aria-label="Size (GB)" type="number" min={0} step="any" className={FORM_INPUT_CLASS} value={form.sizeGb ?? ''} onChange={event => setForm({ ...form, sizeGb: optionalNumber(event.target.value) })} /></FormField>
       <FormField label="Drive" hint="Optional" className="sm:col-span-2"><AppSelect ariaLabel="Drive" value={form.driveId ?? ''} options={[{ value: '', label: 'Not on a drive yet' }, ...usable.map(drive => ({ value: drive.id, label: drive.label }))]} onChange={value => setForm({ ...form, driveId: value || null })} /></FormField>

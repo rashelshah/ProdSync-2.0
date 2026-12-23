@@ -413,10 +413,22 @@ legalRouter.get('/cues', asyncHandler(async (req, res) => {
     clearances: canEdit ? [...music.values()].map(row => ({ id: row.id, title: row.title })) : [],
     cues: cues.map(cue => {
       const clearance = music.get(cue.clearance_id ?? '')
+      const expired = clearance ? isExpired(clearance) : false
+      const clearanceStatus: 'cleared' | 'with_sp' | 'expired' | 'not_cleared' = !clearance
+        ? 'not_cleared'
+        : expired
+          ? 'expired'
+          : clearance.status === 'cleared'
+            ? 'cleared'
+            : clearance.status === 'submitted'
+              ? 'with_sp'
+              : 'not_cleared'
       return {
         id: cue.id, startsAt: cue.starts_at, endsAt: cue.ends_at, duration: duration(cue), title: cue.title, composer: cue.composer, publisher: cue.publisher,
         usage: cue.usage, usageTitle: CUE_USAGES[cue.usage] ?? cue.usage, clearanceId: clearance?.id ?? null,
-        cleared: clearance ? clearance.status === 'cleared' && !isExpired(clearance) : null,
+        clearanceTitle: clearance?.title ?? null,
+        clearanceStatus,
+        cleared: clearance ? clearance.status === 'cleared' && !expired : null,
       }
     }),
   })

@@ -36,6 +36,7 @@ import type { SheetColumn, SheetSection } from '@/modules/projects/utils/budgetS
 import { projectsService } from '@/services/projects.service'
 import { screenplayService } from '@/services/screenplay.service'
 import { cn, formatCurrency } from '@/utils'
+import { PRODUCTION_FORMAT_OPTIONS, type ProductionFormat } from '@/utils/postFormats'
 import type { PlanningSectionType, ProjectCurrency, ProjectPhase, ProjectPlanningSection, ProjectRecord, ProjectStage } from '@/types'
 
 type CastRow = { id: string; category: string; estimatedCount: number; estimatedRate: number; estimatedDays: number; sceneId?: string | null; sceneLabel?: string | null }
@@ -375,6 +376,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
     location: isDraftMode ? '' : (planning?.project.location === 'Location pending' ? '' : planning?.project.location ?? ''),
     description: isDraftMode ? '' : (planning?.project.description ?? ''),
     projectPhase: isDraftMode ? 'planning' : (planning?.project.projectPhase ?? 'planning'),
+    productionFormat: isDraftMode ? 'ott_series' : (planning?.project.productionFormat ?? 'ott_series'),
     budgetUSD: isDraftMode ? 0 : (planning?.project.budgetUSD ?? 0),
     currency: isDraftMode ? 'INR' : (planning?.project.currency ?? 'INR'),
   }), [isDraftMode, planning?.project])
@@ -583,6 +585,7 @@ function ProjectPlanningEditor({ projectId, budgetOnly = false }: { projectId: s
           ? 'post'
           : 'pre-production') as ProjectStage,
       projectPhase: String(info.projectPhase ?? 'planning') as ProjectPhase,
+      productionFormat: String(info.productionFormat ?? 'ott_series') as ProductionFormat,
       budgetUSD: Number(info.budgetUSD ?? 0) || 0,
       currency,
       activeCrew: 0,
@@ -954,6 +957,9 @@ function ProjectInfoSheet({ info, setInfo }: { info: Record<string, string | num
       {field('location', 'Location')}
       <InfoRow label="Project Phase">
         <AppSelect className="h-full" triggerClassName={infoSelect} value={String(info.projectPhase)} onChange={value => update('projectPhase', value)} ariaLabel="Project Phase" options={phaseOptions} />
+      </InfoRow>
+      <InfoRow label="Production Format">
+        <AppSelect className="h-full" triggerClassName={infoSelect} value={String(info.productionFormat ?? 'ott_series')} onChange={value => update('productionFormat', value)} ariaLabel="Production Format" options={PRODUCTION_FORMAT_OPTIONS} />
       </InfoRow>
       {field('startDate', 'Start Date', 'date')}
       {field('endDate', 'End Date', 'date')}

@@ -22,6 +22,7 @@ import { PipelineTab } from '@/modules/post/components/PipelineTab'
 import { UnitsTab } from '@/modules/post/components/UnitsTab'
 import { loadTabsAhead, postQueries } from '@/modules/post/queries'
 import { postModuleFor, resolvePostPage, TAB_LABELS, type PostTabId } from '@/modules/post/tabs'
+import { getPostFormatMeta } from '@/utils/postFormats'
 
 const ICONS: Record<PostTabId, LucideIcon> = {
   overview: Gauge, units: Film, pipeline: ListChecks, media: HardDrive, delivery: PackageCheck, legal: Scale,
@@ -47,7 +48,8 @@ export function PostView() {
     return <div className="page-shell"><ErrorState message={resolveErrorMessage(overviewQ.error, 'Could not load Post Production.')} retry={() => void overviewQ.refetch()} /></div>
   }
 
-  const { me } = overview
+  const { me, productionFormat } = overview
+  const formatMeta = getPostFormatMeta(productionFormat ?? activeProject?.productionFormat)
   const page = resolvePostPage(me, pathname, searchParams.get('tab'))
   if ('closed' in page) return <AccessRestricted />
   if ('goTo' in page) {
@@ -57,7 +59,7 @@ export function PostView() {
   }
 
   const { module, tab } = page
-  // While the shoot is on the sidebar leaves these two out, but someone has to add the first episode and the people who log the drives.
+  // While the shoot is on the sidebar leaves these two out, but someone has to add the first unit and the people who log the drives.
   const setup = me.areas.setup?.some(action => action === 'manage' || action === 'team')
     ? (['units', 'team'] as const).flatMap(target => {
         const item = postModuleFor(me, target === 'units' ? 'post-overview' : 'post-team')
@@ -65,18 +67,20 @@ export function PostView() {
       })
     : []
 
+  const tabLabel = (id: PostTabId) => (id === 'units' ? formatMeta.unitPlural : TAB_LABELS[id])
+
   return (
     <div className="page-shell space-y-7">
       <PageHeader
-        eyebrow={activeProject?.name}
+        eyebrow={activeProject?.name ? `${activeProject.name} · ${formatMeta.label}` : formatMeta.label}
         title={module.label}
         subtitle={`You are ${me.title}${me.vendorName ? ` for ${me.vendorName}` : ''} on this project.`}
-        actions={setup.length > 0 ? setup.map(item => <Link key={item.target} to={`${item.path}?tab=${item.target}`} className={SMALL_BUTTON}>{item.target === 'units' ? TAB_LABELS.units : item.label}</Link>) : undefined}
+        actions={setup.length > 0 ? setup.map(item => <Link key={item.target} to={`${item.path}?tab=${item.target}`} className={SMALL_BUTTON}>{item.target === 'units' ? formatMeta.unitPlural : item.label}</Link>) : undefined}
       />
 
       {module.tabs.length > 1 ? (
         <ModuleTabs
-          tabs={module.tabs.map(id => ({ id, label: TAB_LABELS[id], icon: ICONS[id], badge: id === 'flags' ? overview.openFlags || undefined : undefined }))}
+          tabs={module.tabs.map(id => ({ id, label: tabLabel(id), icon: ICONS[id], badge: id === 'flags' ? overview.openFlags || undefined : undefined }))}
           activeTab={tab}
           onChange={next => setSearchParams({ tab: next })}
           idPrefix="post-tabs"
@@ -84,12 +88,12 @@ export function PostView() {
         />
       ) : null}
       <div {...(module.tabs.length > 1 && { role: 'tabpanel', id: `post-tabs-panel-${tab}`, 'aria-labelledby': `post-tabs-${tab}` })}>
-        {tab === 'overview' ? <OverviewTab projectId={projectId} />
-          : tab === 'delivery' ? <DeliveryTab projectId={projectId} me={me} />
+        {tab === 'overview' ? <OverviewTab projectId={projectId} me={me} productionFormat={formatMeta.key} />
+          : tab === 'delivery' ? <DeliveryTab projectId={projectId} me={me} productionFormat={formatMeta.key} />
           : tab === 'legal' ? <LegalTab projectId={projectId} me={me} />
           : tab === 'finance' ? <FinanceTab projectId={projectId} me={me} />
           : tab === 'claims' ? <ClaimsTab projectId={projectId} me={me} />
-          : tab === 'units' ? <UnitsTab projectId={projectId} canManage={Boolean(me.areas.setup?.includes('manage'))} />
+          : tab === 'units' ? <UnitsTab projectId={projectId} canManage={Boolean(me.areas.setup?.includes('manage'))} productionFormat={formatMeta.key} />
           : tab === 'pipeline' ? <PipelineTab projectId={projectId} me={me} />
           : tab === 'media' ? <MediaTab projectId={projectId} me={me} />
           : tab === 'team' ? <TeamTab projectId={projectId} overview={overview} />

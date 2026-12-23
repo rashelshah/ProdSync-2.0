@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
-import { Download, Plus } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Download, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { AppDrawer, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
@@ -45,6 +45,7 @@ export function FinanceTab({ projectId, me }: { projectId: string; me: PostOverv
   const [open, setOpen] = useState<Open>(null)
   const [adding, setAdding] = useState(false)
   const [changingLimit, setChangingLimit] = useState(false)
+  const [editingCap, setEditingCap] = useState(false)
   const { run, busy } = usePostAction(projectId)
   const list = useQuery(postQueries.finance(projectId))
   if (list.isLoading) return <LoadingState message="Loading POs and invoices..." />
@@ -68,7 +69,22 @@ export function FinanceTab({ projectId, me }: { projectId: string; me: PostOverv
 
       {summary ? (
         <Tiles tiles={[
-          ['Post budget', summary.budget === null ? 'Not set' : money(summary.budget)],
+          [
+            'Post budget',
+            <span className="inline-flex items-center gap-2">
+              <span>{summary.budget === null ? 'Not set' : money(summary.budget)}</span>
+              {list.data.canSetBudgetCap ? (
+                <button
+                  type="button"
+                  aria-label="Edit Post budget cap"
+                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[color:var(--app-muted)] transition-colors hover:bg-[color:var(--app-surface-muted)] hover:text-[color:var(--app-text)]"
+                  onClick={() => setEditingCap(true)}
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : null}
+            </span>,
+          ],
           ['Still to be billed', money(summary.committed), 'On issued POs, before tax'],
           ['To be paid', money(summary.toPay), 'Approved invoices'],
           ['Paid', money(summary.paid)],
@@ -96,6 +112,7 @@ export function FinanceTab({ projectId, me }: { projectId: string; me: PostOverv
       {open?.type === 'invoice' ? <InvoiceDrawer key={open.id} projectId={projectId} invoiceId={open.id} canFlag={canFlag} onOrder={id => setOpen({ type: 'order', id })} onClose={() => setOpen(null)} /> : null}
       {adding ? <RequestQuote projectId={projectId} options={list.data} onClose={() => setAdding(false)} /> : null}
       {changingLimit ? <LimitForm projectId={projectId} limit={limit ?? 0} onClose={() => setChangingLimit(false)} /> : null}
+      {editingCap ? <BudgetCapForm projectId={projectId} cap={summary?.budget ?? null} onClose={() => setEditingCap(false)} /> : null}
     </section>
   )
 }
@@ -182,6 +199,33 @@ function LimitForm({ projectId, limit, onClose }: { projectId: string; limit: nu
   return (
     <FormModal title="PO approval limit" subtitle="Post admins can approve POs up to this amount, before tax. Set 0 to approve every PO yourself." busy={busy} onSubmit={() => run(() => postFinanceService.setLimit(projectId, value), 'Limit saved.', onClose)} onClose={onClose}>
       <MoneyField label="Limit" required value={value} onChange={setValue} />
+    </FormModal>
+  )
+}
+
+function BudgetCapForm({ projectId, cap, onClose }: { projectId: string; cap: number | null; onClose: () => void }) {
+  const { run, busy } = usePostAction(projectId)
+  const queryClient = useQueryClient()
+  const [value, setValue] = useState(cap !== null ? String(cap) : '')
+  return (
+    <FormModal
+      title="Post Production budget cap"
+      subtitle="Leave blank to fall back to the Post department allocation in the main project budget."
+      busy={busy}
+      onSubmit={() =>
+        run(async () => {
+          const next = value.trim() === '' ? null : value.trim()
+          await postFinanceService.setBudgetCap(projectId, next)
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['project-planning', projectId] }),
+            queryClient.invalidateQueries({ queryKey: ['reports-summary', projectId] }),
+            queryClient.invalidateQueries({ queryKey: ['projects'] }),
+          ])
+        }, 'Post budget cap updated.', onClose)
+      }
+      onClose={onClose}
+    >
+      <MoneyField label="Post budget cap" hint="Optional" value={value} onChange={setValue} />
     </FormModal>
   )
 }
@@ -404,9 +448,23 @@ function InvoiceDrawer({ projectId, invoiceId, canFlag, onOrder, onClose }: { pr
 
 function PaymentForm({ projectId, invoice, onDone }: { projectId: string; invoice: Invoice; onDone: () => void }) {
   const { run, busy } = usePostAction(projectId)
+  const queryClient = useQueryClient()
   const [form, setForm] = useState({ paidOn: today(), tds: '', reference: '' })
   return (
-    <form className="grid gap-4 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); run(() => postFinanceService.decideInvoice(projectId, invoice, 'pay', { ...form, tds: form.tds || '0' }), `Invoice ${invoice.number} marked as paid.`, onDone) }}>
+    <form
+      className="grid gap-4 sm:grid-cols-2"
+      onSubmit={event => {
+        event.preventDefault()
+        run(async () => {
+          await postFinanceService.decideInvoice(projectId, invoice, 'pay', { ...form, tds: form.tds || '0' })
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['project-planning', projectId] }),
+            queryClient.invalidateQueries({ queryKey: ['reports-summary', projectId] }),
+            queryClient.invalidateQueries({ queryKey: ['projects'] }),
+          ])
+        }, `Invoice ${invoice.number} marked as paid and synced to main Budget.`, onDone)
+      }}
+    >
       <p className="text-[13px] text-[color:var(--app-text-secondary)] sm:col-span-2">This notes a payment you made elsewhere. ProdSync does not move any money, and it cannot be undone.</p>
       <FormField label="Paid on" required><input aria-label="Paid on" type="date" required max={today()} className={FORM_INPUT_CLASS} value={form.paidOn} onChange={event => setForm({ ...form, paidOn: event.target.value })} /></FormField>
       <MoneyField label="TDS deducted" hint="If any" value={form.tds} onChange={tds => setForm({ ...form, tds })} />

@@ -285,7 +285,19 @@ function Cues({ projectId, units }: { projectId: string; units: UnitOption[] }) 
               { key: 'duration', label: 'Length', className: 'w-[12%]', render: cue => <span className="font-mono text-[12.5px]">{cue.duration}</span> },
               { key: 'title', label: 'Music', render: cue => <div className="min-w-0"><p className="truncate font-semibold text-[color:var(--app-text)]" title={cue.title}>{cue.title}</p><p className="truncate text-[12px] text-[color:var(--app-muted)]">{cue.usageTitle}</p></div> },
               { key: 'composer', label: 'Composer and publisher', render: cue => <div className="min-w-0"><p className="truncate" title={cue.composer}>{cue.composer || 'No composer entered'}</p><p className="truncate text-[12px] text-[color:var(--app-muted)]" title={cue.publisher}>{cue.publisher || 'No publisher entered'}</p></div> },
-              { key: 'cleared', label: 'Licence', className: 'w-[14%]', render: cue => <StatusBadge {...(cue.cleared === null ? { variant: 'warning', label: 'Not linked' } : cue.cleared ? { variant: 'approved', label: 'Cleared' } : { variant: 'pending', label: 'Not cleared' })} /> },
+              {
+                key: 'cleared',
+                label: 'Licence',
+                className: 'w-[15%]',
+                render: cue => {
+                  const status = cue.clearanceStatus
+                  if (status === 'cleared') return <StatusBadge variant="approved" label="Cleared" />
+                  if (status === 'with_sp') return <StatusBadge variant="pending" label="With S&P" />
+                  if (status === 'expired') return <StatusBadge variant="critical" label="Expired" />
+                  if (cue.clearanceId) return <StatusBadge variant="flagged" label="Not cleared" />
+                  return <StatusBadge variant="warning" label="Not linked" />
+                },
+              },
               ...(sheet.data.canEdit ? [{
                 key: 'actions', label: '', align: 'right' as const, className: 'w-[12%]', render: (cue: Cue) => (
                   <div className="flex justify-end gap-1.5">

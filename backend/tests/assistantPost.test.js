@@ -143,9 +143,9 @@ test('ids become names, and a change that names something this person cannot see
 
 test('access, files and drives are never handled in the chat', async () => {
   for (const [method, rest, words] of [
-    ['POST', '/invites', /only managed on the Post Team page/], ['GET', '/invites', /only managed/], ['POST', '/team', /only managed/], ['DELETE', `/team/${id('qc')}`, /only managed/], ['POST', '/Vendors', /only managed/], ['DELETE', `/vendors/${VA}/`, /only managed/],
+    ['POST', '/invites', /only managed on the Crew & Vendors page/], ['GET', '/invites', /only managed/], ['POST', '/team', /only managed/], ['DELETE', `/team/${id('qc')}`, /only managed/], ['POST', '/Vendors', /only managed/], ['DELETE', `/vendors/${VA}/`, /only managed/],
     ['GET', '/audit/export', /Export button/], ['GET', '/finance/export', /Export button/],
-    ['POST', `/finance/orders/${id('Order A')}/invoices`, /own page/], ['POST', `/finance/orders/${id('Order A')}/quotes`, /own page/], ['POST', '/media/drives', /Media & Drives page/],
+    ['POST', `/finance/orders/${id('Order A')}/invoices`, /own page/], ['POST', `/finance/orders/${id('Order A')}/quotes`, /own page/], ['POST', '/media/drives', /Footage & Drives page/],
   ]) {
     const result = await attempt('owner', { method, path: url(rest), body: method === 'GET' ? undefined : {}, confirmed_by_user: true })
     assert.equal(result.pendingAction, undefined, rest)

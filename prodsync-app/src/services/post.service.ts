@@ -1,5 +1,6 @@
 import { apiFetch, readApiJson } from '@/lib/api'
 import { downloadResponse } from '@/services/reports.service'
+import type { ProductionFormat } from '@/utils/postFormats'
 
 // Mirrors backend/src/utils/postRoles.ts. The server decides; the app only shows what it was told.
 export type PostArea = 'setup' | 'media' | 'pipeline' | 'deliverables' | 'legal' | 'finance' | 'overheads' | 'audit'
@@ -43,9 +44,30 @@ export interface PostOverview {
     external: boolean
     vendorName: string | null
     areas: Partial<Record<PostArea, string[]>>
+    isOwner?: boolean
   }
+  productionFormat?: ProductionFormat
   openFlags: number
   assignableRoles: PostRole[]
+}
+
+export interface PostVendorSummary {
+  vendor: {
+    id: string
+    name: string
+    type: string
+    typeTitle: string
+    department: string | null
+  }
+  peopleCount: number
+  tasksCount: number
+  tasksApprovedCount: number
+  deliverablesCount: number
+  deliverablesPassedCount: number
+  openOrdersCount: number
+  totalCommitted: number
+  totalBilled: number
+  totalPaid: number
 }
 
 export interface PostUnit {
@@ -122,6 +144,10 @@ export const base = (projectId: string) => `/projects/${encodeURIComponent(proje
 
 export const postService = {
   overview: (projectId: string) => send<PostOverview>(base(projectId)),
+  setFormat: (projectId: string, productionFormat: ProductionFormat) =>
+    send<{ productionFormat: ProductionFormat }>(`${base(projectId)}/format`, 'PATCH', { productionFormat }),
+  vendorSummary: (projectId: string, vendorId: string) =>
+    send<PostVendorSummary>(`${base(projectId)}/vendors/${encodeURIComponent(vendorId)}/summary`),
   units: async (projectId: string) => (await send<{ units: PostUnit[] }>(`${base(projectId)}/units`)).units,
   addUnit: (projectId: string, unit: Omit<PostUnit, 'id'>) => send(`${base(projectId)}/units`, 'POST', unit),
   /** Sends only what was changed in the form, so it does not undo someone else's edit. */

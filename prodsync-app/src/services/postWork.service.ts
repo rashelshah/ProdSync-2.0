@@ -43,6 +43,8 @@ export interface PostRoll {
   shootDate: string
   camera: string
   scenes: string
+  sceneId?: string | null
+  sceneIds?: string[]
   clipCount: number | null
   sizeGb: number | null
   notes: string
@@ -54,9 +56,23 @@ export interface PostRoll {
   lto: CopyState
 }
 
+export interface AwaitingIngestScene {
+  id: string
+  sceneNumber: string
+  slugline: string
+  intExt: string
+  locationName: string | null
+  timeOfDay: string | null
+  pageEighths: number
+  wrappedAt: string | null
+}
+
 export interface RollCheck { target: 'set' | 'san' | 'lto'; where: string; algorithm: ChecksumAlgorithm; checksum: string; matched: boolean | null; loggedBy: string; createdAt: string }
 export type RollState = 'attention' | 'not_on_san' | 'not_on_lto' | 'no_proxy'
-export type RollInput = Pick<PostRoll, 'roll' | 'shootDate' | 'camera' | 'scenes' | 'clipCount' | 'sizeGb' | 'notes' | 'driveId'>
+export type RollInput = Pick<PostRoll, 'roll' | 'shootDate' | 'camera' | 'scenes' | 'clipCount' | 'sizeGb' | 'notes' | 'driveId'> & {
+  sceneId?: string | null
+  sceneIds?: string[]
+}
 export interface DriveMoveInput {
   after: number
   kind: DriveCustody['kind']
@@ -84,8 +100,14 @@ export interface PostTask {
   unitLabel: string | null
   sceneNumber: string | null
   sceneId?: string | null
-  scene?: { slugline: string; omitted: boolean } | null
+  sceneIds?: string[]
+  scene?: { slugline: string; omitted: boolean; status?: string } | null
   sceneGone?: boolean
+  flaggedForReshootAt?: string | null
+  ingestWarning?: boolean
+  ingestWarningReason?: string | null
+  canFlagReshoot?: boolean
+  canPromoteToDelivery?: boolean
   assigneeId?: string | null
   assigneeName?: string | null
   vendorId?: string | null
@@ -125,7 +147,19 @@ export interface TaskEvent {
   createdAt: string
 }
 
-export type TaskFields = Pick<PostTask, 'title' | 'brief' | 'unitId' | 'dueDate'> & { sceneId: string | null; assigneeId: string | null; vendorId: string | null }
+export interface SceneContinuityContext {
+  sceneId: string
+  sceneNumber: string
+  slugline: string
+  intExt: string
+  locationName: string | null
+  timeOfDay: string | null
+  status: string
+  locationsCount: number
+  wardrobeCount: number
+}
+
+export type TaskFields = Pick<PostTask, 'title' | 'brief' | 'unitId' | 'dueDate'> & { sceneId: string | null; sceneIds?: string[]; assigneeId: string | null; vendorId: string | null }
 export interface PipelineFilters { stage: string; status: string; unitId: string; mine: string; search: string }
 
 const query = (values: Record<string, string | number>) => {
@@ -138,6 +172,8 @@ const pipeline = (projectId: string) => `${base(projectId)}/pipeline`
 
 export const postMediaService = {
   overview: (projectId: string) => send<PostMedia>(media(projectId)),
+  awaitingIngest: async (projectId: string) =>
+    (await send<{ scenes: AwaitingIngestScene[] }>(`${media(projectId)}/awaiting-ingest`)).scenes,
   drive: (projectId: string, id: string) =>
     send<{ label: string; moves: Array<DriveCustody & { from: string | null; note: string; loggedBy: string }>; rolls: PostRoll[] }>(`${media(projectId)}/drives/${id}`),
   addDrive: (projectId: string, drive: { label: string; serial: string; capacityTb: number | null; location: string }) => send(`${media(projectId)}/drives`, 'POST', drive),
@@ -160,7 +196,8 @@ export const postMediaService = {
 export const postPipelineService = {
   list: (projectId: string, filters: PipelineFilters, offset: number) => send<PipelinePage>(`${pipeline(projectId)}${query({ ...filters, offset })}`),
   options: (projectId: string) => send<PipelineOptions>(`${pipeline(projectId)}/options`),
-  detail: (projectId: string, id: string) => send<{ task: PostTask; canComment: boolean; canShare: boolean; events: TaskEvent[] }>(`${pipeline(projectId)}/${id}`),
+  detail: (projectId: string, id: string) =>
+    send<{ task: PostTask; sceneContext?: SceneContinuityContext | null; canComment: boolean; canShare: boolean; events: TaskEvent[] }>(`${pipeline(projectId)}/${id}`),
   add: (projectId: string, work: TaskFields & { kind: string; codes: string[] }) => send<{ ids: string[] }>(pipeline(projectId), 'POST', work),
   update: (projectId: string, id: string, changes: Partial<TaskFields & { code: string }>) => send(`${pipeline(projectId)}/${id}`, 'PATCH', changes),
   /** Sends what was on screen too, so a decision never lands on a version the person has not seen. */
@@ -168,4 +205,8 @@ export const postPipelineService = {
     send(`${pipeline(projectId)}/${seen.id}/status`, 'POST', { status, from: seen.status, version: seen.version, note }),
   submitVersion: (projectId: string, id: string, version: { link: string; checksum: string; note: string }) => send<{ version: number }>(`${pipeline(projectId)}/${id}/versions`, 'POST', version),
   addNote: (projectId: string, id: string, body: string, shared: boolean) => send(`${pipeline(projectId)}/${id}/notes`, 'POST', { body, shared }),
+  flagReshoot: (projectId: string, id: string, note = '') =>
+    send<{ ok: boolean; scenesFlagged: string; flaggedAt: string }>(`${pipeline(projectId)}/${id}/flag-reshoot`, 'POST', { note }),
+  promoteToDelivery: (projectId: string, id: string, payload?: { deliverableId?: string; unitId?: string; name?: string; kind?: string; spec?: string }) =>
+    send<{ deliverableId: string; name: string; status: string }>(`${pipeline(projectId)}/${id}/promote-to-delivery`, 'POST', payload ?? {}),
 }

@@ -1,4 +1,5 @@
 import { apiFetch, readApiJson } from '@/lib/api'
+import type { ProductionFormat } from '@/utils/postFormats'
 import type { BudgetAllocationDepartment, PaginatedBudgetHistory, PostAreas, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, PlanningSectionType, ProjectTeamMember } from '@/types'
 
 interface BackendProject {
@@ -9,6 +10,7 @@ interface BackendProject {
   location: string
   status: ProjectRecord['status']
   projectPhase?: ProjectRecord['projectPhase']
+  productionFormat?: ProductionFormat
   projectType?: string
   productionHouse?: string
   client?: string
@@ -195,6 +197,7 @@ interface CreateProjectInput {
   location: string
   status: ProjectRecord['status']
   projectPhase?: ProjectRecord['projectPhase']
+  productionFormat?: ProductionFormat
   budgetUSD: number
   currency: ProjectCurrency
   activeCrew: number
@@ -233,6 +236,7 @@ function toProjectRecord(project: BackendProject): ProjectRecord {
     location: project.location,
     status: project.status,
     projectPhase: project.projectPhase ?? 'planning',
+    productionFormat: project.productionFormat ?? 'ott_series',
     projectType: project.projectType ?? '',
     productionHouse: project.productionHouse ?? '',
     client: project.client ?? '',

@@ -21,6 +21,7 @@ import { calculateTaxBreakdown, roundMoney, subtractMoney, sumMoney } from '../.
 import { buildDefaultCrewTemplatePayload, buildDefaultExpenseTemplatePayload, PLANNING_TEMPLATE_SEED_VERSION } from './expenseTemplate.registry'
 import { countsTowardProjectLimit, resolvePostAccess } from '../../utils/postRoles'
 import { getRoleDefinition, hasModule, requireBudgetAccess, requireModule, resolveProjectRole, roleSeesBudget } from '../../utils/projectRoles'
+import { normalizeProductionFormat, PRODUCTION_FORMATS, type ProductionFormat } from '../../utils/postFormats'
 
 export const projectsRouter = Router()
 
@@ -53,6 +54,7 @@ const frontendProjectRoleSchema = z.enum([
 ])
 
 const projectPhaseSchema = z.enum(['planning', 'pre_production', 'production', 'post_production', 'completed'])
+const productionFormatSchema = z.enum(PRODUCTION_FORMATS)
 const planningSectionSchema = z.enum(['project_information', 'crew_planning', 'cast_planning', 'expense_planning', 'budget_review'])
 
 const createProjectSchema = z.object({
@@ -60,6 +62,7 @@ const createProjectSchema = z.object({
   location: z.string().trim().max(150).optional().or(z.literal('')),
   status: frontendProjectStatusSchema.default('pre-production'),
   projectPhase: projectPhaseSchema.default('planning'),
+  productionFormat: productionFormatSchema.default('ott_series'),
   budgetUSD: z.coerce.number().min(0).max(1_000_000_000),
   currency: currencySchema.default('INR'),
   activeCrew: z.coerce.number().int().min(0).max(100_000).optional(),
@@ -255,6 +258,7 @@ interface ProjectRow {
   start_date: string | null
   end_date: string | null
   project_phase?: string | null
+  production_format?: string | null
   project_type?: string | null
   production_house?: string | null
   client_name?: string | null
@@ -309,6 +313,7 @@ type ProjectPayload = {
   location: string
   status: 'pre-production' | 'shooting' | 'post'
   projectPhase: z.infer<typeof projectPhaseSchema>
+  productionFormat: ProductionFormat
   projectType: string
   productionHouse: string
   client: string
@@ -365,7 +370,7 @@ function shiftIsoDate(isoDate: string, daysDelta: number) {
 async function fetchProjectRowsWithOptionalColumns(projectIds: string[]) {
   const extended = await adminClient
     .from('projects')
-    .select('id, name, owner_id, status, location, budget, currency_code, start_date, end_date, project_phase, project_type, production_house, client_name, director_name, language, description, auto_approve_threshold, approval_sla_hours')
+    .select('id, name, owner_id, status, location, budget, currency_code, start_date, end_date, project_phase, production_format, project_type, production_house, client_name, director_name, language, description, auto_approve_threshold, approval_sla_hours')
     .in('id', projectIds)
     .eq('is_archived', false)
 
@@ -477,6 +482,7 @@ async function buildProjectPayloads(projectIds: string[]) {
       location: row.location ?? 'Location pending',
       status: dbProjectStatusToFrontend[row.status] ?? 'pre-production',
       projectPhase: projectPhaseSchema.catch('planning').parse(row.project_phase ?? 'planning'),
+      productionFormat: normalizeProductionFormat(row.production_format),
       projectType: row.project_type ?? '',
       productionHouse: row.production_house ?? '',
       client: row.client_name ?? '',
@@ -1733,31 +1739,43 @@ projectsRouter.post(
       throw new HttpError(500, 'Could not generate a unique project code.')
     }
 
-    const { data: insertedProject, error: insertError } = await adminClient
+    const projectInsertBase = {
+      owner_id: ownerId,
+      name: payload.name,
+      slug: buildProjectSlug(payload.name, projectCode),
+      location: payload.location?.trim() || null,
+      status: frontendProjectStatusToDb[payload.status],
+      project_phase: payload.projectPhase,
+      project_type: payload.projectType?.trim() || null,
+      production_house: payload.productionHouse?.trim() || null,
+      client_name: payload.client?.trim() || null,
+      director_name: payload.director?.trim() || null,
+      language: payload.language?.trim() || null,
+      description: payload.description?.trim() || null,
+      budget: payload.budgetUSD,
+      currency_code: payload.currency,
+      progress_percent: 0,
+      start_date: payload.startDate || null,
+      end_date: payload.endDate || null,
+      invite_token: crypto.randomUUID(),
+      project_code: projectCode,
+    }
+
+    let insertResult = await adminClient
       .from('projects')
-      .insert({
-        owner_id: ownerId,
-        name: payload.name,
-        slug: buildProjectSlug(payload.name, projectCode),
-        location: payload.location?.trim() || null,
-        status: frontendProjectStatusToDb[payload.status],
-        project_phase: payload.projectPhase,
-        project_type: payload.projectType?.trim() || null,
-        production_house: payload.productionHouse?.trim() || null,
-        client_name: payload.client?.trim() || null,
-        director_name: payload.director?.trim() || null,
-        language: payload.language?.trim() || null,
-        description: payload.description?.trim() || null,
-        budget: payload.budgetUSD,
-        currency_code: payload.currency,
-        progress_percent: 0,
-        start_date: payload.startDate || null,
-        end_date: payload.endDate || null,
-        invite_token: crypto.randomUUID(),
-        project_code: projectCode,
-      })
+      .insert({ ...projectInsertBase, production_format: payload.productionFormat })
       .select('id')
       .single()
+
+    if (insertResult.error && isMissingSchemaObjectError(insertResult.error)) {
+      insertResult = await adminClient
+        .from('projects')
+        .insert(projectInsertBase)
+        .select('id')
+        .single()
+    }
+
+    const { data: insertedProject, error: insertError } = insertResult
 
     if (insertError || !insertedProject) {
       console.error('[projects][create] db insert error', insertError)
@@ -1868,6 +1886,7 @@ projectsRouter.put(
 
     const projectUpdateExtended = {
       ...projectUpdateBase,
+      production_format: payload.productionFormat,
       ...(payload.autoApproveThreshold !== undefined && roleSeesBudget(access.projectRole)
         ? { auto_approve_threshold: roundMoney(payload.autoApproveThreshold) }
         : {}),

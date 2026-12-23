@@ -1,6 +1,7 @@
 import { apiFetch, readApiJson } from '@/lib/api'
 import { downloadResponse } from '@/services/reports.service'
 import { base, send } from '@/services/post.service'
+import type { ProductionFormat } from '@/utils/postFormats'
 
 export type MilestoneKey = 'picture_lock' | 'finishing' | 'final_delivery'
 export type MilestoneStatus = 'not_ready' | 'ready' | 'declined' | 'signed'
@@ -30,6 +31,7 @@ export type SignsAs = 'production' | 'network' | null
 
 export type DeliverableStatus = 'waiting' | 'uploaded' | 'in_qc' | 'changes' | 'passed'
 export type Severity = 'critical' | 'major' | 'minor'
+export type QcIssueCategory = 'Video' | 'Audio' | 'Subtitles' | 'Sync' | 'S&P' | 'Other'
 export type DeliverableAction = 'submit' | 'pass' | 'reject' | 'reopen'
 export interface DeliverableFields { unitId: string; kind: string; name: string; spec: string; dueDate: string | null; vendorId: string | null }
 export interface Deliverable extends Omit<DeliverableFields, 'vendorId'> {
@@ -38,6 +40,7 @@ export interface Deliverable extends Omit<DeliverableFields, 'vendorId'> {
   kindTitle: string
   status: DeliverableStatus
   version: number
+  sourcePipelineItemId?: string | null
   openIssues: Record<Severity, number>
   /** Left out for people who are not shown who does the work. */
   vendorId?: string | null
@@ -54,6 +57,7 @@ export interface QcIssue {
   version: number
   timecode: string
   severity: Severity
+  category?: QcIssueCategory | null
   note: string
   loggedBy: string
   createdAt: string
@@ -99,14 +103,22 @@ export interface LicenceFile { id: string; name: string; size: number; url: stri
 export interface ClearanceList { clearances: Clearance[]; units: UnitOption[]; kinds: KindOption[]; vendors: Named[] }
 
 export interface CueFields { startsAt: string; endsAt: string; title: string; composer: string; publisher: string; usage: string; clearanceId: string | null }
-export interface Cue extends CueFields { id: string; duration: string; usageTitle: string; /** Null when no clearance is linked. */ cleared: boolean | null }
+export interface Cue extends CueFields {
+  id: string
+  duration: string
+  usageTitle: string
+  clearanceTitle?: string | null
+  clearanceStatus?: 'cleared' | 'with_sp' | 'expired' | 'not_cleared'
+  /** Null when no clearance is linked. */
+  cleared: boolean | null
+}
 export interface CueSheet { canEdit: boolean; cues: Cue[]; clearances: Array<{ id: string; title: string }> }
 
 const items = (projectId: string) => `${base(projectId)}/deliverables`
 const legal = (projectId: string) => `${base(projectId)}/legal`
 
 export const postDeliveryService = {
-  progress: (projectId: string) => send<{ signsAs: SignsAs; unplaced: number; units: UnitProgress[] }>(`${items(projectId)}/progress`),
+  progress: (projectId: string) => send<{ productionFormat?: ProductionFormat; signsAs: SignsAs; unplaced: number; units: UnitProgress[] }>(`${items(projectId)}/progress`),
   sign: (projectId: string, unitId: string, seen: Pick<Milestone, 'milestone' | 'state'>, decision: SignOff['decision'], note: string) =>
     send(`${items(projectId)}/sign-offs`, 'POST', { unitId, milestone: seen.milestone, state: seen.state, decision, note }),
 
@@ -114,12 +126,14 @@ export const postDeliveryService = {
   detail: (projectId: string, id: string) => send<{ deliverable: Deliverable; events: DeliverableEvent[]; issues: QcIssue[] }>(`${items(projectId)}/${id}`),
   add: (projectId: string, list: { unitIds: string[]; items: Array<{ kind: string; name: string; spec: string }>; dueDate: string | null; vendorId: string | null }) =>
     send<{ ids: string[] }>(items(projectId), 'POST', list),
+  seedPreset: (projectId: string, unitId: string) =>
+    send<{ addedCount: number; skippedCount: number; productionFormat: ProductionFormat; ids: string[] }>(`${items(projectId)}/seed-preset`, 'POST', { unitId }),
   update: (projectId: string, id: string, changes: Partial<DeliverableFields>) => send(`${items(projectId)}/${id}`, 'PATCH', changes),
   remove: (projectId: string, id: string) => send(`${items(projectId)}/${id}`, 'DELETE'),
   addVersion: (projectId: string, id: string, version: { link: string; checksum: string; note: string }) => send(`${items(projectId)}/${id}/versions`, 'POST', version),
   decide: (projectId: string, seen: Pick<Deliverable, 'id' | 'version'>, action: DeliverableAction, note: string) =>
     send(`${items(projectId)}/${seen.id}/decision`, 'POST', { action, version: seen.version, note }),
-  logIssue: (projectId: string, seen: Pick<Deliverable, 'id' | 'version'>, issue: { timecode: string; severity: Severity; note: string }) =>
+  logIssue: (projectId: string, seen: Pick<Deliverable, 'id' | 'version'>, issue: { timecode: string; severity: Severity; category?: QcIssueCategory | null; note: string }) =>
     send(`${items(projectId)}/${seen.id}/issues`, 'POST', { ...issue, version: seen.version }),
   closeIssue: (projectId: string, id: string, issueId: string, note: string) => send(`${items(projectId)}/${id}/issues/${issueId}/close`, 'POST', { note }),
 }

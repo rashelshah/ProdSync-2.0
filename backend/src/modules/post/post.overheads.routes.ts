@@ -10,7 +10,7 @@ import { HttpError } from '../../utils/httpError'
 import { sumMoney } from '../../utils/money'
 import { CLAIM_KINDS, claimKindsFor, claimRights, type ClaimStatus } from '../../utils/postFinance'
 import { canPost, getPostRole, type PostAccess } from '../../utils/postRoles'
-import { actorOf, audit, dateSchema, documentUpload, fetchAll, loadMembers, loadVendors, moneySchema, requirePost, sentDocument, throwConflict, toCsv } from './post.shared'
+import { actorOf, audit, dateSchema, documentUpload, fetchAll, loadMembers, loadVendors, moneySchema, requirePost, sentDocument, syncPostExpenseToMainBudget, throwConflict, toCsv } from './post.shared'
 
 // Food, travel, runner and outdoor claims, and shift logs: /api/projects/:projectId/post/overheads
 export const overheadsRouter = Router({ mergeParams: true })
@@ -312,6 +312,28 @@ overheadsRouter.post('/claims/:claimId/decision', asyncHandler(async (req, res) 
   }).eq('project_id', actor.projectId).eq('id', claim.id).eq('status', claim.status).eq('version', claim.version).is('deleted_at', null).select('id')
   if (error) throwConflict(error)
   if (!data?.length) throw new HttpError(409, CHANGED)
+
+  if ((action === 'lock' || action === 'unlock') && claim.kind !== 'shift') {
+    const [{ data: projectRow }, vendorMap] = await Promise.all([
+      adminClient.from('projects').select('currency_code').eq('id', actor.projectId).maybeSingle(),
+      loadNames(actor.projectId, actor.post),
+    ])
+    await syncPostExpenseToMainBudget({
+      projectId: actor.projectId,
+      recordId: claim.id,
+      source: 'post_claim',
+      targetTable: 'post_claims',
+      title: claim.description,
+      vendorName: claim.vendor_id ? vendorMap.get(claim.vendor_id) ?? null : null,
+      incurredOn: claim.claimed_on,
+      amount: Number(claim.amount),
+      currencyCode: (projectRow as { currency_code?: string | null } | null)?.currency_code ?? 'INR',
+      requestedBy: claim.submitted_by ?? actor.userId,
+      status: action === 'lock' ? 'approved' : 'cancelled',
+      metadata: { source: 'post_claim', claimKind: claim.kind },
+    })
+  }
+
   await audit(actor, {
     ...about(claim), action: step.action, entityId: claim.id,
     details: { ...amountOf(claim), by: claim.submitted_by_name, ...(action === 'lock' && claim.status === 'submitted' && { verified: 'no department head on this project who could' }), ...(note && { note }) },

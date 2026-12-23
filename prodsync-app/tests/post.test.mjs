@@ -11,6 +11,7 @@ import { CLEARANCE_KINDS, DELIVERABLE_KINDS } from '../../backend/src/utils/post
 import { CLAIM_KINDS } from '../../backend/src/utils/postFinance.ts'
 import { TASK_KINDS } from '../../backend/src/utils/postTasks.ts'
 import { POST_ROLES, resolvePostAccess } from '../../backend/src/utils/postRoles.ts'
+import { formatPostUnitTitle, getPostFormatMeta, getPostMilestoneTitle } from '../src/utils/postFormats.ts'
 
 const store = new Map()
 globalThis.window = { localStorage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key) } }
@@ -180,12 +181,12 @@ const accessOf = key => resolvePostAccess({ projectRole: ['executive_producer', 
 const memberOf = (key, modules = ['post']) => ({ ...userWith(modules), post: accessOf(key) })
 const producer = { ...memberOf('executive_producer', ['dashboard', 'screenplay', 'camera', 'crew', 'reports', 'approvals', 'settings', 'post']), role: 'EP' }
 const postLabels = (user, phase) => getPhaseNavItems(user, phase).filter(item => item.routeId.startsWith('post')).map(item => item.label)
-const ALL_SEVEN = ['Post Overview', 'Pipeline', 'Media & Drives', 'Delivery & QC', 'Legal & Music', 'Post Finance', 'Post Team']
+const ALL_SEVEN = ['Post Overview', 'Footage & Drives', 'Edit & Finishing', 'Delivery & QC', 'Rights & Music', 'Post Finance', 'Crew & Vendors']
 
 test('Post modules follow the project status', () => {
   assert.deepEqual(postLabels(producer, 'planning'), [])
   assert.deepEqual(postLabels(producer, 'pre_production'), [])
-  assert.deepEqual(postLabels(producer, 'production'), ['Pipeline', 'Media & Drives'])
+  assert.deepEqual(postLabels(producer, 'production'), ['Footage & Drives', 'Edit & Finishing'])
   assert.deepEqual(postLabels(producer, 'post_production'), ALL_SEVEN)
   assert.deepEqual(postLabels(producer, 'completed'), ALL_SEVEN)
   assert.ok(!getPhaseNavItems(producer, 'post_production').some(item => item.routeId === 'crew'), 'the shoot modules make room')
@@ -193,15 +194,26 @@ test('Post modules follow the project status', () => {
 
 test('people who are only in Post keep their modules whatever the status, and never see one their role has nothing in', () => {
   const expected = {
-    vfx_vendor: ['Pipeline', 'Media & Drives', 'Delivery & QC', 'Legal & Music', 'Post Finance'],
-    ott_post_executive: ['Post Overview', 'Pipeline', 'Media & Drives', 'Delivery & QC', 'Legal & Music', 'Audit Trail'],
+    vfx_vendor: ['Footage & Drives', 'Edit & Finishing', 'Delivery & QC', 'Rights & Music', 'Post Finance'],
+    ott_post_executive: ['Post Overview', 'Footage & Drives', 'Edit & Finishing', 'Delivery & QC', 'Rights & Music', 'Audit Trail'],
   }
   for (const phase of ['planning', 'pre_production', 'production', 'post_production', 'completed', null]) {
     for (const [key, labels] of Object.entries(expected)) assert.deepEqual(postLabels(memberOf(key), phase), labels, `${key} in ${phase}`)
   }
   const byTier = tier => Object.keys(POST_ROLES).find(key => POST_ROLES[key].tier === tier)
-  assert.deepEqual(postLabels(memberOf(byTier('crew')), 'planning'), ['Post Overview', 'Pipeline', 'Media & Drives', 'Delivery & QC', 'Claims & Shifts'])
-  assert.deepEqual(postLabels(memberOf(byTier('qc')), 'planning'), ['Post Overview', 'Pipeline', 'Media & Drives', 'Delivery & QC', 'Legal & Music', 'Audit Trail'])
+  assert.deepEqual(postLabels(memberOf(byTier('crew')), 'planning'), ['Post Overview', 'Footage & Drives', 'Edit & Finishing', 'Delivery & QC', 'Claims & Shifts'])
+  assert.deepEqual(postLabels(memberOf(byTier('qc')), 'planning'), ['Post Overview', 'Footage & Drives', 'Edit & Finishing', 'Delivery & QC', 'Rights & Music', 'Audit Trail'])
+})
+
+test('production formats adapt unit labels, milestone titles and deliverable presets', () => {
+  assert.equal(formatPostUnitTitle({ kind: 'episode', number: 2, title: 'Pilot' }, 'ott_series'), 'Episode 2: Pilot')
+  assert.equal(formatPostUnitTitle({ kind: 'reel', number: 3, title: '' }, 'feature_film'), 'Reel 3')
+  assert.equal(formatPostUnitTitle({ kind: 'reel', number: 1, title: 'Hero' }, 'ad_commercial'), 'Master Cut 1: Hero')
+  assert.equal(formatPostUnitTitle({ kind: 'reel', number: 4, title: '' }, 'short_reels'), 'Cut 4')
+  assert.equal(getPostMilestoneTitle('final_delivery', 'feature_film'), 'Theatrical / DCP')
+  assert.equal(getPostMilestoneTitle('picture_lock', 'ad_commercial'), 'Offline Lock')
+  assert.ok(getPostFormatMeta('ad_commercial').presets.some(item => item.name === '30s TVC'))
+  assert.ok(getPostFormatMeta('short_reels').presets.some(item => item.name === 'Captions SRT'))
 })
 
 test('no Post module opens without a Post role, nor when the server did not say what the role holds', () => {
@@ -229,10 +241,10 @@ test('every tab has exactly one module, and every role reaches each of its tabs 
 
 test('an address leads to its page, the first page someone has, or a closed door, and never in circles', () => {
   const vendor = accessOf('vfx_vendor')
-  assert.deepEqual(resolvePostPage(vendor, '/post', null), { goTo: '/post/pipeline' })
-  assert.deepEqual(resolvePostPage(vendor, '/post', 'team'), { goTo: '/post/pipeline' }, 'a tab they may not see')
+  assert.deepEqual(resolvePostPage(vendor, '/post', null), { goTo: '/post/media' })
+  assert.deepEqual(resolvePostPage(vendor, '/post', 'team'), { goTo: '/post/media' }, 'a tab they may not see')
   assert.deepEqual(resolvePostPage(vendor, '/post/team', null), { closed: true })
-  assert.deepEqual(resolvePostPage(vendor, '/post/typo', null), { goTo: '/post/pipeline' })
+  assert.deepEqual(resolvePostPage(vendor, '/post/typo', null), { goTo: '/post/media' })
   assert.equal(resolvePostPage(vendor, '/post/finance/', null).tab, 'finance')
   assert.deepEqual(resolvePostPage({ tier: 'crew', areas: {} }, '/post', null), { goTo: null })
   for (const key of Object.keys(POST_ROLES)) {
@@ -249,10 +261,10 @@ test('an address leads to its page, the first page someone has, or a closed door
 test('opening or switching to a project lands on a page this person has there', () => {
   const vendor = memberOf('vfx_vendor')
   const project = { id: 'p2', projectPhase: 'production', budgetHidden: true }
-  assert.equal(getDefaultWorkspacePath(vendor, 'planning'), '/post/pipeline')
+  assert.equal(getDefaultWorkspacePath(vendor, 'planning'), '/post/media')
   assert.equal(getPathAfterProjectSwitch('/post/finance', project, vendor, false), '/post/finance')
-  assert.equal(getPathAfterProjectSwitch('/post/team', project, vendor, false), '/post/pipeline')
-  assert.equal(getPathAfterProjectSwitch('/post', project, vendor, false), '/post/pipeline')
+  assert.equal(getPathAfterProjectSwitch('/post/team', project, vendor, false), '/post/media')
+  assert.equal(getPathAfterProjectSwitch('/post', project, vendor, false), '/post/media')
   assert.equal(getPathAfterProjectSwitch('/post/legal', project, userWith(['camera']), false), '/camera')
 })
 

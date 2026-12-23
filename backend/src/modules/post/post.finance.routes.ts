@@ -11,7 +11,7 @@ import { subtractMoney, sumMoney } from '../../utils/money'
 import { isExpired } from '../../utils/postDelivery'
 import { invoiceRights, lapsed, isProducer, LIVE_INVOICES, orderRights, poNumber, seesPostBudget, type InvoiceStatus, type OrderStatus } from '../../utils/postFinance'
 import { getPostRole, isVendorTitle, type PostAccess } from '../../utils/postRoles'
-import { actorOf, audit, canHire, dateSchema, documentUpload, fetchAll, loadAllUnits, loadUnits, loadVendors, moneySchema, optionalDateSchema, requirePost, sentDocument, throwConflict, toCsv } from './post.shared'
+import { actorOf, audit, canHire, dateSchema, documentUpload, fetchAll, invalidateBudgetAndReportCaches, isPostSchemaError, loadAllUnits, loadUnits, loadVendors, moneySchema, optionalDateSchema, requirePost, sentDocument, syncPostExpenseToMainBudget, throwConflict, toCsv } from './post.shared'
 
 // Vendor quotes, purchase orders and invoices: /api/projects/:projectId/post/finance
 // Recording a payment here moves no money: it notes one made elsewhere.
@@ -47,6 +47,7 @@ const invoiceDecisionSchema = z.object({
   paidOn: dateSchema.default(null), tds: moneySchema.default(0), reference: text(120).default(''),
 })
 const limitSchema = z.object({ limit: moneySchema })
+const budgetCapSchema = z.object({ cap: moneySchema.nullable() })
 
 interface OrderRow {
   id: string
@@ -157,10 +158,18 @@ async function loadBills(projectId: string, orderId: string) {
 }
 
 async function loadProject(projectId: string) {
-  const { data, error } = await adminClient.from('projects').select('post_po_limit, currency_code').eq('id', projectId).maybeSingle()
-  if (error) throw error
-  const project = data as { post_po_limit: number | string | null; currency_code: string | null } | null
-  return { limit: Number(project?.post_po_limit ?? 0), currency: project?.currency_code ?? 'INR' }
+  let res = await adminClient.from('projects').select('post_po_limit, post_budget_cap, currency_code').eq('id', projectId).maybeSingle()
+  if (res.error && isPostSchemaError(res.error)) {
+    res = await adminClient.from('projects').select('post_po_limit, currency_code').eq('id', projectId).maybeSingle()
+  }
+  if (res.error) throw res.error
+  const project = res.data as { post_po_limit?: number | string | null; post_budget_cap?: number | string | null; currency_code?: string | null } | null
+  const rawCap = project?.post_budget_cap
+  return {
+    limit: Number(project?.post_po_limit ?? 0),
+    postBudgetCap: rawCap === undefined || rawCap === null ? null : Number(rawCap),
+    currency: project?.currency_code ?? 'INR',
+  }
 }
 
 const live = (invoices: InvoiceRow[]) => invoices.filter(invoice => LIVE_INVOICES.includes(invoice.status))
@@ -168,7 +177,8 @@ const leftToBill = (order: OrderRow, bills: InvoiceRow[]) => (order.status === '
 
 /** What a row looks like to this person. Vendors never learn who inside the production decided, or what is needed to approve. */
 async function presenter(projectId: string, post: PostAccess, userId: string) {
-  const [allUnits, vendors, { limit }] = await Promise.all([loadAllUnits(projectId), post.tier === 'vendor' ? [] : loadVendors(projectId), loadProject(projectId)])
+  const [allUnits, vendors, projectMeta] = await Promise.all([loadAllUnits(projectId), post.tier === 'vendor' ? [] : loadVendors(projectId), loadProject(projectId)])
+  const { limit, postBudgetCap } = projectMeta
   const unitLabels = new Map(allUnits.map(unit => [unit.id, unit.label] as const))
   const vendorNames = new Map(vendors.map(vendor => [vendor.id, vendor.name] as const))
   const inside = post.tier !== 'vendor'
@@ -232,7 +242,7 @@ async function presenter(projectId: string, post: PostAccess, userId: string) {
       waitsForYou: rights.canVerify || rights.canApprove || rights.canPay,
     }
   }
-  return { order, invoice, limit, units: allUnits.flatMap(({ id: unitId, label, removed }) => (removed ? [] : [{ id: unitId, label }])), vendors }
+  return { order, invoice, limit, postBudgetCap, units: allUnits.flatMap(({ id: unitId, label, removed }) => (removed ? [] : [{ id: unitId, label }])), vendors }
 }
 
 financeRouter.get('/', asyncHandler(async (req, res) => {
@@ -256,7 +266,8 @@ financeRouter.get('/', asyncHandler(async (req, res) => {
     canExport: seesPostBudget(post) || post.tier === 'auditor',
     limit: post.tier === 'admin' || isProducer(post) ? present.limit : null,
     canSetLimit: isProducer(post),
-    summary: spending && summarise(spending, orders, invoices),
+    canSetBudgetCap: seesPostBudget(post) && (post.isOwner || post.tier === 'admin' || isProducer(post)),
+    summary: spending && summarise(spending, orders, invoices, present.postBudgetCap),
   })
 }))
 
@@ -266,10 +277,11 @@ const loadSpending = (projectId: string) => Promise.all([
 ])
 
 /** Post's own money, and nothing of the rest of the project's budget. */
-function summarise([allocations, claims]: Awaited<ReturnType<typeof loadSpending>>, orders: OrderRow[], invoices: InvoiceRow[]) {
+function summarise([allocations, claims]: Awaited<ReturnType<typeof loadSpending>>, orders: OrderRow[], invoices: InvoiceRow[], postBudgetCap: number | null) {
   const total = (rows: InvoiceRow[]) => sumMoney(rows.flatMap(row => [row.amount, row.gst]))
   const issued = orders.filter(order => order.status === 'approved')
-  const budget = allocations.find(row => row.department === 'post')?.allocatedAmount ?? 0
+  const allocated = allocations.find(row => row.department === 'post')?.allocatedAmount ?? 0
+  const budget = postBudgetCap !== null ? postBudgetCap : allocated > 0 ? allocated : null
   const approved = total(invoices.filter(invoice => invoice.status === 'approved'))
   const paid = total(invoices.filter(invoice => invoice.status === 'paid'))
   const overheads = sumMoney(claims.map(claim => claim.amount))
@@ -279,7 +291,7 @@ function summarise([allocations, claims]: Awaited<ReturnType<typeof loadSpending
     sumMoney(issued.map(order => order.amount)),
     sumMoney(invoices.filter(invoice => settled.has(invoice.order_id) && (invoice.status === 'approved' || invoice.status === 'paid')).map(invoice => invoice.amount)),
   )
-  return { budget: budget > 0 ? budget : null, committed, toPay: approved, paid, overheads, left: budget > 0 ? subtractMoney(budget, sumMoney([committed, approved, paid, overheads])) : null }
+  return { budget, committed, toPay: approved, paid, overheads, left: budget !== null ? subtractMoney(budget, sumMoney([committed, approved, paid, overheads])) : null }
 }
 
 const say = (currency: string, amount: unknown) => `${currency} ${Number(amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -540,12 +552,72 @@ financeRouter.post('/invoices/:invoiceId/decision', asyncHandler(async (req, res
   if (error) throwConflict(error)
   if (!data?.length) throw new HttpError(409, CHANGED)
   const { currency } = await loadProject(actor.projectId)
+  const vendorName = await nameOf(actor.projectId, invoice.vendor_id)
+  if (action === 'pay') {
+    await syncPostExpenseToMainBudget({
+      projectId: actor.projectId,
+      recordId: invoice.id,
+      source: 'post_invoice',
+      targetTable: 'post_invoices',
+      title: `Invoice ${invoice.number} · ${order.title}`,
+      vendorName,
+      incurredOn: paidOn!,
+      amount: total,
+      currencyCode: currency,
+      requestedBy: invoice.submitted_by ?? actor.userId,
+      status: 'paid',
+      metadata: { source: 'post_invoice', orderId: order.id, invoiceId: invoice.id },
+    })
+  } else if (action === 'reject' && invoice.status === 'paid') {
+    await syncPostExpenseToMainBudget({
+      projectId: actor.projectId,
+      recordId: invoice.id,
+      source: 'post_invoice',
+      targetTable: 'post_invoices',
+      title: `Invoice ${invoice.number} · ${order.title}`,
+      vendorName,
+      incurredOn: invoice.invoice_date,
+      amount: total,
+      currencyCode: currency,
+      requestedBy: invoice.submitted_by ?? actor.userId,
+      status: 'cancelled',
+      metadata: { source: 'post_invoice', orderId: order.id, invoiceId: invoice.id },
+    })
+  }
   await audit(actor, {
     ...aboutInvoice(invoice, order), action: step.action, entityId: invoice.id,
     // The payment reference stays out: it is encrypted on the invoice, and this log is not.
-    details: { vendor: await nameOf(actor.projectId, invoice.vendor_id), total: say(currency, total), ...(action === 'pay' && { paidOn, ...(tds > 0 && { taxDeducted: say(currency, tds) }) }), ...(note && { note }) },
+    details: { vendor: vendorName, total: say(currency, total), ...(action === 'pay' && { paidOn, ...(tds > 0 && { taxDeducted: say(currency, tds) }) }), ...(note && { note }) },
   })
   res.json({ ok: true })
+}))
+
+financeRouter.patch('/budget-cap', asyncHandler(async (req, res) => {
+  const actor = actorOf(req)
+  const allowed = seesPostBudget(actor.post) && (actor.post.isOwner || actor.post.tier === 'admin' || isProducer(actor.post))
+  if (!allowed) throw new HttpError(403, 'Only the Project Owner, Executive Producer, or a Post Admin can update the Post budget cap.')
+  const { cap } = budgetCapSchema.parse(req.body)
+  const before = await loadProject(actor.projectId)
+  if (before.postBudgetCap === cap) return res.json({ budgetCap: cap })
+
+  const { error } = await adminClient
+    .from('projects')
+    .update({ post_budget_cap: cap })
+    .eq('id', actor.projectId)
+  if (error) throw error
+
+  await audit(actor, {
+    area: 'finance',
+    action: 'changed',
+    entity: 'budget cap',
+    label: 'Post Production budget cap',
+    details: {
+      from: before.postBudgetCap !== null ? say(before.currency, before.postBudgetCap) : 'Not set',
+      to: cap !== null ? say(before.currency, cap) : 'Not set',
+    },
+  })
+  await invalidateBudgetAndReportCaches(actor.projectId)
+  res.json({ budgetCap: cap })
 }))
 
 financeRouter.put('/limit', asyncHandler(async (req, res) => {

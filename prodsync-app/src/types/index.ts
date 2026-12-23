@@ -1,4 +1,5 @@
 import type { PostArea, PostTier } from '@/services/post.service'
+import type { ProductionFormat } from '@/utils/postFormats'
 
 // ─── Core Domain Types ──────────────────────────────────────────────────────
 
@@ -74,6 +75,7 @@ export interface ProjectRecord {
   location: string
   status: ProjectStage
   projectPhase: ProjectPhase
+  productionFormat?: ProductionFormat
   projectType: string
   productionHouse: string
   client: string

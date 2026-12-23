@@ -11,25 +11,31 @@ import { showDate } from '@/modules/post/format'
 import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { postService, type PostUnit } from '@/services/post.service'
+import { formatPostUnitTitle, getPostFormatMeta, type ProductionFormat } from '@/utils/postFormats'
 
 const KINDS = [{ value: 'episode', label: 'Episode' }, { value: 'reel', label: 'Reel' }]
-const DATES = [['pictureLockDate', 'Picture lock'], ['finishingDate', 'Finishing'], ['deliveryDate', 'Final delivery']] as const
 
-const unitName = (unit: PostUnit) => `${unit.kind === 'episode' ? 'Episode' : 'Reel'} ${unit.number}`
+export function UnitsTab({ projectId, canManage, productionFormat }: { projectId: string; canManage: boolean; productionFormat?: ProductionFormat }) {
+  const formatMeta = getPostFormatMeta(productionFormat)
+  const unitName = (unit: PostUnit) => formatPostUnitTitle(unit, productionFormat)
+  const dates = [
+    ['pictureLockDate', formatMeta.milestones.picture_lock],
+    ['finishingDate', formatMeta.milestones.finishing],
+    ['deliveryDate', formatMeta.milestones.final_delivery],
+  ] as const
 
-export function UnitsTab({ projectId, canManage }: { projectId: string; canManage: boolean }) {
   const units = useQuery(postQueries.units(projectId))
   const { run, busy } = usePostAction(projectId)
   const [form, setForm] = useState<PostUnit | null>(null)
   const [original, setOriginal] = useState<PostUnit | null>(null)
   const [removing, setRemoving] = useState<PostUnit | null>(null)
 
-  if (units.isLoading) return <LoadingState message="Loading episodes and reels..." />
+  if (units.isLoading) return <LoadingState message={`Loading ${formatMeta.unitPlural.toLowerCase()}...`} />
   if (!units.data) return <ErrorState message={resolveErrorMessage(units.error)} retry={() => void units.refetch()} />
 
   const openNew = () => {
     const last = units.data[units.data.length - 1]
-    const kind = last?.kind ?? 'episode'
+    const kind = last?.kind ?? formatMeta.defaultUnitKind
     const number = Math.max(0, ...units.data.filter(unit => unit.kind === kind).map(unit => unit.number)) + 1
     setForm({ id: '', kind, number, title: '', pictureLockDate: null, finishingDate: null, deliveryDate: null })
   }
@@ -44,16 +50,16 @@ export function UnitsTab({ projectId, canManage }: { projectId: string; canManag
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-[15px] font-semibold text-[color:var(--app-text)]">Episodes &amp; reels</h2>
+          <h2 className="text-[15px] font-semibold text-[color:var(--app-text)]">{formatMeta.unitPlural}</h2>
           <p className="text-[12.5px] text-[color:var(--app-muted)]">Every cut, task and delivery in Post belongs to one of these.</p>
         </div>
         {canManage ? (
-          <button type="button" className={FORM_BTN_PRIMARY} onClick={openNew}><Plus className="h-4 w-4" aria-hidden="true" />Add episode or reel</button>
+          <button type="button" className={FORM_BTN_PRIMARY} onClick={openNew}><Plus className="h-4 w-4" aria-hidden="true" />Add {formatMeta.unitSingular.toLowerCase()}</button>
         ) : null}
       </div>
 
       {units.data.length === 0 ? (
-        <EmptyState icon="movie" title="No episodes or reels yet" description={canManage ? 'Add the first one to set its target dates.' : 'A Post Supervisor adds them.'} />
+        <EmptyState icon="movie" title={`No ${formatMeta.unitPlural.toLowerCase()} yet`} description={canManage ? 'Add the first one to set its target dates.' : 'A Post Supervisor adds them.'} />
       ) : (
         <DataTable
           className="[&_table]:min-w-[600px]"
@@ -61,14 +67,14 @@ export function UnitsTab({ projectId, canManage }: { projectId: string; canManag
           getKey={unit => unit.id}
           columns={[
             {
-              key: 'number', label: 'Item', render: unit => (
+              key: 'number', label: formatMeta.unitSingular, render: unit => (
                 <div className="min-w-0">
                   <p className="font-semibold text-[color:var(--app-text)]">{unitName(unit)}</p>
                   {unit.title ? <p className="truncate text-[12.5px] text-[color:var(--app-muted)]" title={unit.title}>{unit.title}</p> : null}
                 </div>
               ),
             },
-            ...DATES.map(([key, label]) => ({ key, label, render: (unit: PostUnit) => showDate(unit[key]) })),
+            ...dates.map(([key, label]) => ({ key, label, render: (unit: PostUnit) => showDate(unit[key]) })),
             ...(canManage ? [{
               key: 'actions', label: '', align: 'right' as const, render: (unit: PostUnit) => (
                 <div className="flex justify-end gap-1.5">
@@ -84,7 +90,7 @@ export function UnitsTab({ projectId, canManage }: { projectId: string; canManag
       <AppModal
         open={Boolean(form)}
         onClose={() => setForm(null)}
-        title={form?.id && original ? `Edit ${unitName(original)}` : 'Add episode or reel'}
+        title={form?.id && original ? `Edit ${unitName(original)}` : `Add ${formatMeta.unitSingular.toLowerCase()}`}
         subtitle="Dates are targets. You can change them later."
         isSubmitting={busy}
         footer={
@@ -105,13 +111,13 @@ export function UnitsTab({ projectId, canManage }: { projectId: string; canManag
             <FormField label="Title" hint="Optional" className="sm:col-span-2">
               <input aria-label="Title" maxLength={200} className={FORM_INPUT_CLASS} value={form.title} onChange={event => setForm({ ...form, title: event.target.value })} />
             </FormField>
-            {DATES.map(([key, label], index) => (
+            {dates.map(([key, label], index) => (
               <FormField key={key} label={label} hint="Optional">
                 <input
                   aria-label={label}
                   type="date"
                   className={FORM_INPUT_CLASS}
-                  min={DATES.slice(0, index).map(([earlier]) => form[earlier]).filter(Boolean).pop() ?? undefined}
+                  min={dates.slice(0, index).map(([earlier]) => form[earlier]).filter(Boolean).pop() ?? undefined}
                   value={form[key] ?? ''}
                   onChange={event => setForm({ ...form, [key]: event.target.value || null })}
                 />

@@ -84,6 +84,7 @@ export interface Finance {
   units: UnitOption[]
   limit: number | null
   canSetLimit: boolean
+  canSetBudgetCap?: boolean
   summary: FinanceSummary | null
 }
 
@@ -144,6 +145,7 @@ export const postFinanceService = {
   decideInvoice: (projectId: string, seen: Pick<Invoice, 'id' | 'status'>, action: InvoiceAction, details: { note?: string; paidOn?: string; tds?: string; reference?: string }) =>
     send(`${finance(projectId)}/invoices/${seen.id}/decision`, 'POST', { ...details, action, status: seen.status }),
   setLimit: (projectId: string, limit: string) => send(`${finance(projectId)}/limit`, 'PUT', { limit }),
+  setBudgetCap: (projectId: string, cap: string | null) => send<{ budgetCap: number | null }>(`${finance(projectId)}/budget-cap`, 'PATCH', { cap }),
   export: async (projectId: string, list: 'orders' | 'invoices') => downloadResponse(await apiFetch(`${finance(projectId)}/export?list=${list}`), `post-${list}.csv`),
 }
 

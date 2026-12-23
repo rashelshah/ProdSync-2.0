@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Plus, X } from 'lucide-react'
+import { Plus, Sparkles, X } from 'lucide-react'
 import { useState } from 'react'
 import { AppDrawer, ConfirmAppModal, FormField } from '@/components/shared/AppModal'
 import { AppSelect } from '@/components/shared/AppSelect'
@@ -14,7 +14,10 @@ import { changedFields, showDate, today, USUAL_DELIVERABLES, when } from '@/modu
 import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import type { PostOverview } from '@/services/post.service'
-import { postDeliveryService, type Deliverable, type DeliverableAction, type DeliverableEvent, type DeliverableList, type DeliverableStatus, type QcIssue, type Severity } from '@/services/postDelivery.service'
+import { postDeliveryService, type Deliverable, type DeliverableAction, type DeliverableEvent, type DeliverableList, type DeliverableStatus, type QcIssue, type QcIssueCategory, type Severity } from '@/services/postDelivery.service'
+import { getPostFormatMeta, type ProductionFormat } from '@/utils/postFormats'
+
+const ISSUE_CATEGORIES: QcIssueCategory[] = ['Video', 'Audio', 'Subtitles', 'Sync', 'S&P', 'Other']
 
 const STATUS: Record<DeliverableStatus, { label: string; variant: 'idle' | 'info' | 'pending' | 'flagged' | 'approved' }> = {
   waiting: { label: 'No file yet', variant: 'idle' },
@@ -33,12 +36,14 @@ const EVENTS: Record<DeliverableEvent['kind'], string> = { version: 'added', sub
 const isOverdue = (item: Deliverable) => Boolean(item.dueDate && item.dueDate < today() && item.status !== 'passed')
 const openIssues = (item: Deliverable) => (['critical', 'major', 'minor'] as const).flatMap(severity => (item.openIssues[severity] ? [`${item.openIssues[severity]} ${severity}`] : [])).join(', ')
 
-export function DeliveryTab({ projectId, me }: { projectId: string; me: PostOverview['me'] }) {
+export function DeliveryTab({ projectId, me, productionFormat }: { projectId: string; me: PostOverview['me']; productionFormat?: ProductionFormat }) {
   const isVendor = me.tier === 'vendor'
+  const formatMeta = getPostFormatMeta(productionFormat)
   const [unitId, setUnitId] = useState('')
   const [status, setStatus] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const { run, busy } = usePostAction(projectId)
   const list = useQuery(postQueries.deliverables(projectId))
 
   if (list.isLoading) return <LoadingState message="Loading the delivery checklist..." />
@@ -48,15 +53,35 @@ export function DeliveryTab({ projectId, me }: { projectId: string; me: PostOver
   const showsVendors = deliverables.some(item => item.vendorName)
   const shown = deliverables.filter(item => !status || item.status === status)
   const passed = deliverables.filter(item => item.status === 'passed').length
+  const seedTargetUnit = unitId || units[0]?.id || ''
+  const canSeedPreset = Boolean(kinds && seedTargetUnit && (me.isOwner || me.tier === 'admin' || me.role === 'executive_producer'))
 
   return (
     <section className="space-y-5">
       <Heading title={isVendor ? 'Your deliverables' : 'Delivery checklist'} note={deliverables.length > 0 ? `${passed} of ${deliverables.length} passed QC.` : 'What the platform or distributor has to receive, and whether it passed QC.'}>
-        {kinds && units.length > 0 ? <button type="button" className={FORM_BTN_PRIMARY} onClick={() => setAdding(true)}><Plus className="h-4 w-4" aria-hidden="true" />Add deliverables</button> : null}
+        <div className="flex flex-wrap gap-2">
+          {canSeedPreset ? (
+            <button
+              type="button"
+              className={FORM_BTN_SECONDARY}
+              disabled={busy}
+              onClick={() =>
+                run(
+                  () => postDeliveryService.seedPreset(projectId, seedTargetUnit),
+                  `${formatMeta.label} starter deliverables synced.`,
+                )
+              }
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Seed {formatMeta.label} pack</span>
+            </button>
+          ) : null}
+          {kinds && units.length > 0 ? <button type="button" className={FORM_BTN_PRIMARY} onClick={() => setAdding(true)}><Plus className="h-4 w-4" aria-hidden="true" />Add deliverables</button> : null}
+        </div>
       </Heading>
       {deliverables.length > 0 || unitId ? (
         <div className="flex flex-wrap gap-2">
-          {units.length > 1 ? <div className="w-full sm:w-64"><AppSelect ariaLabel="Episode or reel" value={unitId} options={[{ value: '', label: 'All episodes and reels' }, ...units.map(unit => ({ value: unit.id, label: unit.label }))]} onChange={setUnitId} /></div> : null}
+          {units.length > 1 ? <div className="w-full sm:w-64"><AppSelect ariaLabel={formatMeta.unitSingular} value={unitId} options={[{ value: '', label: `All ${formatMeta.unitPlural.toLowerCase()}` }, ...units.map(unit => ({ value: unit.id, label: unit.label }))]} onChange={setUnitId} /></div> : null}
           <div className="w-full sm:w-48"><AppSelect ariaLabel="Status" value={status} options={[{ value: '', label: 'Any status' }, ...Object.entries(STATUS).map(([value, { label }]) => ({ value, label }))]} onChange={setStatus} /></div>
         </div>
       ) : null}
@@ -264,11 +289,19 @@ function DeliverableDrawer({ projectId, itemId, options, isVendor, onClose }: { 
 /** Stays open after saving: QC usually logs several in a row. */
 function IssueForm({ projectId, item, vendorSees }: { projectId: string; item: Deliverable; vendorSees: boolean }) {
   const { run, busy } = usePostAction(projectId)
-  const [form, setForm] = useState<{ timecode: string; severity: Severity; note: string }>({ timecode: '', severity: 'major', note: '' })
+  const [form, setForm] = useState<{ timecode: string; severity: Severity; category: QcIssueCategory | ''; note: string }>({ timecode: '', severity: 'major', category: '', note: '' })
   return (
-    <form className="grid gap-4 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); run(() => postDeliveryService.logIssue(projectId, item, form), 'Issue logged.', () => setForm({ ...form, timecode: '', note: '' })) }}>
+    <form className="grid gap-4 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); run(() => postDeliveryService.logIssue(projectId, item, { timecode: form.timecode, severity: form.severity, category: form.category || null, note: form.note }), 'Issue logged.', () => setForm({ ...form, timecode: '', note: '' })) }}>
       <FormField label="Timecode" required hint="Frames are optional"><input aria-label="Timecode" required maxLength={11} pattern="\d{2}:[0-5]\d:[0-5]\d([:;]\d{2})?" title="HH:MM:SS, or HH:MM:SS:FF with frames" placeholder="00:14:22" className={`${FORM_INPUT_CLASS} font-mono`} value={form.timecode} onChange={event => setForm({ ...form, timecode: event.target.value })} /></FormField>
       <FormField label="Severity"><AppSelect ariaLabel="Severity" value={form.severity} options={(Object.keys(SEVERITY) as Severity[]).map(value => ({ value, label: SEVERITY[value].label, description: value === 'minor' ? 'Does not hold back a pass' : 'Has to be closed before it can pass' }))} onChange={value => setForm({ ...form, severity: value as Severity })} /></FormField>
+      <FormField label="Category" hint="Optional" className="sm:col-span-2">
+        <AppSelect
+          ariaLabel="Category"
+          value={form.category}
+          options={[{ value: '', label: 'General' }, ...ISSUE_CATEGORIES.map(c => ({ value: c, label: c }))]}
+          onChange={value => setForm({ ...form, category: value as QcIssueCategory | '' })}
+        />
+      </FormField>
       <FormField label="What is wrong?" required hint={vendorSees ? 'The vendor sees this' : undefined} className="sm:col-span-2"><textarea aria-label="What is wrong?" required maxLength={2000} placeholder="Dead pixel, audio pop..." className={FORM_TEXTAREA_CLASS} value={form.note} onChange={event => setForm({ ...form, note: event.target.value })} /></FormField>
       <div className="sm:col-span-2"><button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Log issue'}</button></div>
     </form>
@@ -281,7 +314,13 @@ function IssueLine({ projectId, item, issue }: { projectId: string; item: Delive
   const [note, setNote] = useState('')
   return (
     <LogLine
-      title={<><span className="font-mono">{issue.timecode}</span><StatusBadge {...(issue.closed ? { variant: 'completed' as const, label: `Closed ${issue.severity}` } : SEVERITY[issue.severity])} /></>}
+      title={
+        <>
+          <span className="font-mono">{issue.timecode}</span>
+          <StatusBadge {...(issue.closed ? { variant: 'completed' as const, label: `Closed ${issue.severity}` } : SEVERITY[issue.severity])} />
+          {issue.category ? <StatusBadge variant="idle" label={issue.category} /> : null}
+        </>
+      }
       note={issue.closed ? `Closed by ${issue.closed.by} on version ${issue.closed.version}${issue.closed.note ? `: ${issue.closed.note}` : ''}` : `Version ${issue.version}, ${issue.loggedBy}. ${when(issue.createdAt)}`}
     >
       <p className="whitespace-pre-wrap break-words text-[13px] text-[color:var(--app-text-secondary)]">{issue.note}</p>
