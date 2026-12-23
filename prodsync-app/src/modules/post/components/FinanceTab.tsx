@@ -9,7 +9,9 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage } from '@/lib/toast'
 import { ActionButtons, ChangedMeanwhile, DecisionForm, DocumentField, DocumentLink, Facts, FormModal, Heading, LogLine, MoneyField, SectionLabel, SMALL_BUTTON, Tiles, YourTurn } from '@/modules/post/components/parts'
+import { DepartmentTag } from '@/modules/post/components/Tag'
 import { changedFields, money, showDate, today, when } from '@/modules/post/format'
+import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { postService, type PostOverview } from '@/services/post.service'
 import { postFinanceService, type Finance, type Invoice, type InvoiceAction, type InvoiceStatus, type Order, type OrderAction, type OrderFields, type OrderStatus } from '@/services/postFinance.service'
@@ -44,7 +46,7 @@ export function FinanceTab({ projectId, me }: { projectId: string; me: PostOverv
   const [adding, setAdding] = useState(false)
   const [changingLimit, setChangingLimit] = useState(false)
   const { run, busy } = usePostAction(projectId)
-  const list = useQuery({ queryKey: ['post', projectId, 'finance'], queryFn: () => postFinanceService.all(projectId) })
+  const list = useQuery(postQueries.finance(projectId))
   if (list.isLoading) return <LoadingState message="Loading POs and invoices..." />
   if (!list.data) return <ErrorState message={resolveErrorMessage(list.error)} retry={() => void list.refetch()} />
 
@@ -113,7 +115,7 @@ function Orders({ orders, filtered, data, isVendor, onOpen }: { orders: Order[];
           key: 'title', label: 'Work', className: 'w-[32%]', render: item => (
             <div className="min-w-0">
               <button type="button" className="max-w-full truncate font-semibold text-[color:var(--app-text)] hover:underline" onClick={event => { event.stopPropagation(); onOpen(item.id) }}>{item.title}</button>
-              <p className="truncate text-[12px] text-[color:var(--app-muted)]">{[item.poNumber, item.vendorName, item.unitLabel].filter(Boolean).join(', ') || 'Whole project'}</p>
+              <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[color:var(--app-muted)]"><DepartmentTag department={item.department} /><span className="truncate">{[item.poNumber, item.vendorName, item.unitLabel].filter(Boolean).join(', ') || 'Whole project'}</span></p>
             </div>
           ),
         },

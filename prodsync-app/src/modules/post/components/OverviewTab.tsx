@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/system/System
 import { resolveErrorMessage } from '@/lib/toast'
 import { ActionButtons, DecisionForm, Facts, FileLocation, Heading, LogLine, Row, SectionLabel, SMALL_BUTTON } from '@/modules/post/components/parts'
 import { awaitsSignature, showDate, today, when } from '@/modules/post/format'
+import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { postDeliveryService, type Milestone, type MilestoneKey, type MilestoneStatus, type SignOff, type SignsAs, type Tally, type UnitProgress } from '@/services/postDelivery.service'
 
@@ -21,7 +22,7 @@ const isLate = (milestone: Milestone) => Boolean(milestone.targetDate && milesto
 const isOutdated = (milestone: Milestone) => milestone.status !== 'signed' && milestone.decision?.decision === 'approved'
 
 export function OverviewTab({ projectId }: { projectId: string }) {
-  const progress = useQuery({ queryKey: ['post', projectId, 'progress'], queryFn: () => postDeliveryService.progress(projectId) })
+  const progress = useQuery(postQueries.progress(projectId))
   const [open, setOpen] = useState<{ unitId: string; milestone: MilestoneKey } | null>(null)
 
   if (progress.isLoading) return <LoadingState message="Loading the overview..." />
@@ -94,7 +95,7 @@ function UnitCard({ unit, onOpen }: { unit: UnitProgress; onOpen: (milestone: Mi
           <SectionLabel>Latest cuts</SectionLabel>
           {unit.screeners.map(cut => (
             <div key={cut.code} className="text-[13px] text-[color:var(--app-text)]">
-              <span className="font-medium">{cut.code}, version {cut.version}</span> <span className="text-[color:var(--app-muted)]">{cut.approved ? 'approved' : 'not approved yet'}, {when(cut.at)}</span>
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="font-medium">{cut.code}, version {cut.version}</span><StatusBadge variant={cut.approved ? 'approved' : 'pending'} label={cut.approved ? 'Approved' : 'Not approved yet'} /><span className="text-[color:var(--app-muted)]">{when(cut.at)}</span></p>
               <FileLocation link={cut.link} checksum={null} />
             </div>
           ))}

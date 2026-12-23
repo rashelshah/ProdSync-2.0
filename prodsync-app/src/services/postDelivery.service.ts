@@ -110,7 +110,7 @@ export const postDeliveryService = {
   sign: (projectId: string, unitId: string, seen: Pick<Milestone, 'milestone' | 'state'>, decision: SignOff['decision'], note: string) =>
     send(`${items(projectId)}/sign-offs`, 'POST', { unitId, milestone: seen.milestone, state: seen.state, decision, note }),
 
-  list: (projectId: string, unitId: string) => send<DeliverableList>(`${items(projectId)}${unitId ? `?unitId=${unitId}` : ''}`),
+  list: (projectId: string) => send<DeliverableList>(items(projectId)),
   detail: (projectId: string, id: string) => send<{ deliverable: Deliverable; events: DeliverableEvent[]; issues: QcIssue[] }>(`${items(projectId)}/${id}`),
   add: (projectId: string, list: { unitIds: string[]; items: Array<{ kind: string; name: string; spec: string }>; dueDate: string | null; vendorId: string | null }) =>
     send<{ ids: string[] }>(items(projectId), 'POST', list),

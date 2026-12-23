@@ -195,11 +195,11 @@ export function DocumentLink({ name, url }: { name: string; url: string | null }
     : <span className="break-all text-[13.5px]">{name}</span>
 }
 
-export function Tiles({ tiles }: { tiles: Array<[string, ReactNode, string?]> }) {
+export function Tiles({ tiles }: { tiles: Array<[ReactNode, ReactNode, string?]> }) {
   return (
     <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-[color:var(--app-border)] py-4 sm:grid-cols-3 lg:grid-cols-6">
-      {tiles.map(([label, value, note]) => (
-        <div key={label} className="min-w-0">
+      {tiles.map(([label, value, note], index) => (
+        <div key={index} className="min-w-0">
           <dt className="text-[12px] text-[color:var(--app-muted)]">{label}</dt>
           <dd className="truncate text-[17px] font-semibold tabular-nums text-[color:var(--app-text)]">{value}</dd>
           {note ? <dd className="text-[11.5px] text-[color:var(--app-muted)]">{note}</dd> : null}

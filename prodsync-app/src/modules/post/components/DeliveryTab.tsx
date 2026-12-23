@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { AppDrawer, ConfirmAppModal, FormField } from '@/components/shared/AppModal'
@@ -9,7 +9,9 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage, showError } from '@/lib/toast'
 import { ActionButtons, DecisionForm, Facts, FileLocation, FormModal, Heading, LogLine, SectionLabel, SMALL_BUTTON, VersionForm } from '@/modules/post/components/parts'
+import { IssueTags, Tag } from '@/modules/post/components/Tag'
 import { changedFields, showDate, today, USUAL_DELIVERABLES, when } from '@/modules/post/format'
+import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import type { PostOverview } from '@/services/post.service'
 import { postDeliveryService, type Deliverable, type DeliverableAction, type DeliverableEvent, type DeliverableList, type DeliverableStatus, type QcIssue, type Severity } from '@/services/postDelivery.service'
@@ -37,11 +39,12 @@ export function DeliveryTab({ projectId, me }: { projectId: string; me: PostOver
   const [status, setStatus] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const list = useQuery({ queryKey: ['post', projectId, 'deliverables', unitId], queryFn: () => postDeliveryService.list(projectId, unitId), placeholderData: keepPreviousData })
+  const list = useQuery(postQueries.deliverables(projectId))
 
   if (list.isLoading) return <LoadingState message="Loading the delivery checklist..." />
   if (!list.data) return <ErrorState message={resolveErrorMessage(list.error)} retry={() => void list.refetch()} />
-  const { deliverables, units, kinds, vendors } = list.data
+  const { units, kinds, vendors } = list.data
+  const deliverables = list.data.deliverables.filter(item => !unitId || item.unitId === unitId)
   const showsVendors = deliverables.some(item => item.vendorName)
   const shown = deliverables.filter(item => !status || item.status === status)
   const passed = deliverables.filter(item => item.status === 'passed').length
@@ -68,16 +71,16 @@ export function DeliveryTab({ projectId, me }: { projectId: string; me: PostOver
           onRowClick={item => setOpenId(item.id)}
           columns={[
             {
-              key: 'name', label: 'Deliverable', className: 'w-[28%]', render: item => (
+              key: 'name', label: 'Deliverable', className: 'w-[32%]', render: item => (
                 <div className="min-w-0">
                   <button type="button" className="max-w-full truncate font-semibold text-[color:var(--app-text)] hover:underline" onClick={event => { event.stopPropagation(); setOpenId(item.id) }}>{item.name}</button>
-                  <p className="truncate text-[12px] text-[color:var(--app-muted)]" title={item.spec}>{item.spec || item.kindTitle}</p>
+                  <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[color:var(--app-muted)]" title={item.spec}><Tag kind={item.kind} label={item.kindTitle} /><span className="truncate">{item.spec}</span></p>
                 </div>
               ),
             },
             { key: 'unit', label: 'For', render: item => <span className="block truncate" title={item.unitLabel ?? undefined}>{item.unitLabel ?? 'A removed episode'}</span> },
             ...(showsVendors ? [{ key: 'vendor', label: 'With', render: (item: Deliverable) => <span className="block truncate">{item.vendorName ?? 'In-house'}</span> }] : []),
-            { key: 'status', label: 'Status', className: 'w-[20%]', render: item => <><StatusBadge {...STATUS[item.status]} />{openIssues(item) ? <p className="mt-1 text-[12px] text-[color:var(--app-text-secondary)]">{openIssues(item)} open</p> : null}</> },
+            { key: 'status', label: 'Status', className: 'w-[20%]', render: item => <div className="flex flex-wrap gap-1.5" title={openIssues(item) ? `${openIssues(item)} open` : undefined}><StatusBadge {...STATUS[item.status]} /><IssueTags issues={item.openIssues} /></div> },
             { key: 'version', label: 'Version', className: 'w-[10%]', render: item => (item.version ? `v${item.version}` : '-') },
             { key: 'due', label: 'Due', render: item => (isOverdue(item) ? <span className="font-medium text-red-600 dark:text-red-400">{showDate(item.dueDate)}, overdue</span> : item.dueDate ? showDate(item.dueDate) : '-') },
           ]}

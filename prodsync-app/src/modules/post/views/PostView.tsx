@@ -1,5 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Film, Flag, Gauge, HardDrive, ListChecks, PackageCheck, ReceiptIndianRupee, ReceiptText, Scale, ScrollText, UsersRound } from 'lucide-react'
+import { useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ModuleTabs, type ModuleTabItem } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
@@ -16,8 +17,8 @@ import { OverviewTab } from '@/modules/post/components/OverviewTab'
 import { TeamTab, VendorsTab } from '@/modules/post/components/PeopleTabs'
 import { PipelineTab } from '@/modules/post/components/PipelineTab'
 import { UnitsTab } from '@/modules/post/components/UnitsTab'
+import { loadTabsAhead, postQueries } from '@/modules/post/queries'
 import { postTabsFor, type PostTabId } from '@/modules/post/tabs'
-import { postService } from '@/services/post.service'
 
 const TABS: ModuleTabItem<PostTabId>[] = [
   { id: 'overview', label: 'Overview', icon: Gauge },
@@ -38,7 +39,11 @@ export function PostView() {
   const { activeProject } = useResolvedProjectContext()
   const projectId = activeProject?.id ?? ''
   const [searchParams, setSearchParams] = useSearchParams()
-  const overviewQ = useQuery({ queryKey: ['post', projectId, 'overview'], queryFn: () => postService.overview(projectId), enabled: Boolean(projectId) })
+  const overviewQ = useQuery({ ...postQueries.overview(projectId), enabled: Boolean(projectId) })
+  const client = useQueryClient()
+  const loadedAt = overviewQ.dataUpdatedAt
+  // Again after every change: that reloads the overview, and marks what the other tabs hold as out of date.
+  useEffect(() => (loadedAt ? loadTabsAhead(client, projectId) : undefined), [client, projectId, loadedAt])
 
   if (overviewQ.isLoading) return <LoadingState message="Loading Post Production..." />
   const overview = overviewQ.data

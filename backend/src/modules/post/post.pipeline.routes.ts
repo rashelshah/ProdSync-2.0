@@ -108,16 +108,18 @@ interface SceneRow { id: string; scene_number: string; slugline: string; status:
 const loadScenes = (projectId: string) => fetchAll<SceneRow>((from, to) => adminClient
   .from('script_scenes').select('id, scene_number, slugline, status').eq('project_id', projectId).order('sort_order').order('id').range(from, to))
 
+/** Everything a shot is shown with. Loaded next to the shots, not after them. */
+async function loadContext(projectId: string, post: PostAccess) {
+  const isVendor = post.tier === 'vendor'
+  const [units, scenes, vendors] = await Promise.all([loadUnits(projectId), isVendor ? [] : loadScenes(projectId), isVendor || hidesPeople(post) ? [] : loadVendors(projectId)])
+  return { units, scenes, vendors }
+}
+
 /** What this person may see of the shots. Vendors get their brief and nothing about who else is involved. */
-async function present(projectId: string, post: PostAccess, userId: string, tasks: TaskRow[]) {
+async function present(post: PostAccess, userId: string, tasks: TaskRow[], { units, scenes, vendors }: Awaited<ReturnType<typeof loadContext>>) {
   const isVendor = post.tier === 'vendor'
   const hidden = isVendor || hidesPeople(post)
-  const [units, scenes, vendors, names] = await Promise.all([
-    loadUnits(projectId),
-    isVendor || !tasks.some(task => task.scene_id) ? [] : loadScenes(projectId),
-    hidden || !tasks.some(task => task.vendor_id) ? [] : loadVendors(projectId),
-    hidden ? new Map<string, string>() : userNames([...new Set(tasks.flatMap(task => task.assignee_id ?? []))]),
-  ])
+  const names = hidden ? new Map<string, string>() : await userNames([...new Set(tasks.flatMap(task => task.assignee_id ?? []))])
   const unitLabels = new Map(units.map(unit => [unit.id, unit.label] as const))
   const vendorNames = new Map(vendors.map(vendor => [vendor.id, vendor.name] as const))
   const sceneOf = new Map(scenes.map(scene => [scene.id, scene] as const))
@@ -161,7 +163,8 @@ pipelineRouter.get('/', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
   const { stage, status, unitId, mine, search, offset } = listSchema.parse(req.query)
   // ponytail: loads all of a project's shots to count and filter them; fine for a few thousand. Count in the database if one outgrows that.
-  const all = await loadTasks(projectId, post.vendorId)
+  const [all, context] = await Promise.all([loadTasks(projectId, post.vendorId), loadContext(projectId, post)])
+  const { units } = context
   const term = search?.toLowerCase()
 
   const counts = Object.fromEntries((Object.keys(POST_STAGES) as PostStage[]).map(key => {
@@ -177,9 +180,8 @@ pipelineRouter.get('/', asyncHandler(async (req, res) => {
     && (!term || [task.code, task.title, task.scene_number ?? ''].some(value => value.toLowerCase().includes(term))))
 
   // Vendors are offered only the episodes they have work in.
-  const [tasks, units] = await Promise.all([present(projectId, post, userId, matching.slice(offset, offset + PAGE)), loadUnits(projectId)])
   res.json({
-    tasks,
+    tasks: await present(post, userId, matching.slice(offset, offset + PAGE), context),
     units: post.tier === 'vendor' ? units.filter(unit => all.some(task => task.unit_id === unit.id)) : units,
     total: matching.length,
     counts,
@@ -257,18 +259,19 @@ function throwCodeTaken(error: { code?: string }): never {
 
 pipelineRouter.get('/:taskId', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
-  const task = await loadTask(projectId, post, req.params.taskId)
-  const rows = await fetchAll<EventRow>((from, to) => {
-    let query = adminClient.from('post_task_events').select(EVENT_COLUMNS).eq('project_id', projectId).eq('task_id', task.id)
+  const taskId = id.parse(req.params.taskId)
+  // Side by side: when the shot is not theirs to see, the first of these throws and the rest is never sent.
+  const [task, context, rows] = await Promise.all([loadTask(projectId, post, taskId), loadContext(projectId, post), fetchAll<EventRow>((from, to) => {
+    let query = adminClient.from('post_task_events').select(EVENT_COLUMNS).eq('project_id', projectId).eq('task_id', taskId)
     // Only what happened while this vendor had the shot, and never the production's own notes.
     if (post.tier === 'vendor') query = query.eq('vendor_id', post.vendorId).eq('internal', false)
     if (hidesPeople(post)) query = query.eq('internal', false)
     return query.order('seq', { ascending: false }).range(from, to)
-  })
+  })])
   // OTT executives are not told which vendor has a shot, so what they write must not go straight to that vendor.
   const fromNetwork = (row: EventRow) => Boolean(row.vendor_id) && isNetworkRole(row.author_role)
   res.json({
-    task: (await present(projectId, post, userId, [task]))[0],
+    task: (await present(post, userId, [task], context))[0],
     canComment: canComment(post, userId, task),
     // Only the production can decide what a vendor gets to read.
     canShare: post.tier !== 'vendor' && Boolean(task.vendor_id) && !hidesPeople(post),

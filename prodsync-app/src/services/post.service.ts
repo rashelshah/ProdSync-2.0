@@ -76,7 +76,7 @@ export interface PostTeam {
   members: PostTeamMember[]
   candidates: Array<{ userId: string; name: string; projectRole: string }>
   invites: Array<{ id: string; title: string; vendorId: string | null; vendorName: string | null; expiresAt: string }>
-  vendors: Array<{ id: string; name: string; type: string; typeTitle: string }>
+  vendors: Array<{ id: string; name: string; type: string; typeTitle: string; department: string | null }>
   ledgerVendors: Array<{ id: string; name: string }>
 }
 

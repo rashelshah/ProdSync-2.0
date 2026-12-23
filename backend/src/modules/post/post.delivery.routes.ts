@@ -9,7 +9,7 @@ import {
   type DeliverableStatus, type Milestone, type SignOffRow,
 } from '../../utils/postDelivery'
 import { canPost, hidesPeople, visibleAuthor, type PostAccess } from '../../utils/postRoles'
-import { actorOf, audit, dateSchema, fetchAll, loadUnits, loadVendors, requirePost, throwConflict } from './post.shared'
+import { actorOf, audit, dateSchema, fetchAll, loadUnits, loadVendors, requirePost, throwConflict, unitLabel } from './post.shared'
 
 // Delivery checklist, QC and executive sign-off: /api/projects/:projectId/post/deliverables
 export const deliveryRouter = Router({ mergeParams: true })
@@ -113,14 +113,20 @@ async function labelOf(projectId: string, item: { name: string; unit_id: string 
   return `${item.name}, ${(await loadUnits(projectId)).find(unit => unit.id === item.unit_id)?.label ?? 'a removed episode'}`
 }
 
-async function present(projectId: string, post: PostAccess, userId: string, items: DeliverableRow[]) {
-  const hidden = post.tier === 'vendor' || hidesPeople(post)
+/** Everything an item is shown with. Loaded next to the items, not after them. */
+const loadContext = async (projectId: string, post: PostAccess) => {
   const [units, vendors, open] = await Promise.all([
     loadUnits(projectId),
-    hidden || !items.some(item => item.vendor_id) ? [] : loadVendors(projectId),
+    isHidden(post) ? [] : loadVendors(projectId),
     fetchAll<Pick<IssueRow, 'deliverable_id' | 'severity'>>((from, to) => adminClient.from('post_qc_issues').select('deliverable_id, severity')
       .eq('project_id', projectId).is('closed_at', null).order('seq').range(from, to)),
   ])
+  return { units, vendors, open }
+}
+const isHidden = (post: PostAccess) => post.tier === 'vendor' || hidesPeople(post)
+
+function present(post: PostAccess, userId: string, items: DeliverableRow[], { units, vendors, open }: Awaited<ReturnType<typeof loadContext>>) {
+  const hidden = isHidden(post)
   const unitLabels = new Map(units.map(unit => [unit.id, unit.label] as const))
   const vendorNames = new Map(vendors.map(vendor => [vendor.id, vendor.name] as const))
   const issues = new Map<string, Record<Severity, number>>()
@@ -150,16 +156,15 @@ deliveryRouter.get('/', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
   const { unitId } = z.object({ unitId: id.optional() }).parse(req.query)
   // ponytail: reads the whole checklist and filters it here; a long series has a few hundred items.
-  const all = await loadDeliverables(projectId, post.vendorId)
+  const [all, context] = await Promise.all([loadDeliverables(projectId, post.vendorId), loadContext(projectId, post)])
   const manages = canPost(post, 'deliverables', 'manage')
-  const units = await loadUnits(projectId)
+  const { units, vendors } = context
   const place = new Map(units.map((unit, index) => [unit.id, index] as const))
   // By episode, then by name: items added together share one timestamp, so sorting by date would shuffle them.
   const shown = all.filter(item => !unitId || item.unit_id === unitId).sort((a, b) =>
     (place.get(a.unit_id) ?? units.length) - (place.get(b.unit_id) ?? units.length) || a.name.localeCompare(b.name, 'en', { numeric: true }))
-  const [deliverables, vendors] = await Promise.all([present(projectId, post, userId, shown), manages ? loadVendors(projectId) : []])
   res.json({
-    deliverables,
+    deliverables: present(post, userId, shown, context),
     // Vendors are offered only the episodes they have work in.
     units: post.tier === 'vendor' ? units.filter(unit => all.some(item => item.unit_id === unit.id)) : units,
     ...(manages && {
@@ -177,7 +182,7 @@ type ClearanceItem = { id: string; unit_id: string | null; status: string; versi
 /** Every episode and reel with what its three milestones depend on, and the open work that belongs to none of them. */
 async function loadProgress(projectId: string) {
   const [units, tasks, deliverables, clearances, signOffs] = await Promise.all([
-    adminClient.from('post_units').select('id, picture_lock_date, finishing_date, delivery_date').eq('project_id', projectId).is('deleted_at', null),
+    adminClient.from('post_units').select('id, kind, number, title, picture_lock_date, finishing_date, delivery_date').eq('project_id', projectId).is('deleted_at', null).order('kind').order('number'),
     fetchAll<TaskItem>((from, to) => adminClient.from('post_tasks').select('id, unit_id, kind, code, status, version')
       .eq('project_id', projectId).neq('status', 'omitted').order('id').range(from, to)),
     loadDeliverables(projectId),
@@ -188,10 +193,9 @@ async function loadProgress(projectId: string) {
       .eq('project_id', projectId).order('seq', { ascending: false }).range(from, to)),
   ])
   if (units.error) throw units.error
-  const labels = await loadUnits(projectId)
-  const dates = new Map(((units.data ?? []) as Array<{ id: string; picture_lock_date: string | null; finishing_date: string | null; delivery_date: string | null }>).map(unit => [unit.id, unit] as const))
+  const rows = (units.data ?? []) as Array<{ id: string; kind: string; number: number; title: string; picture_lock_date: string | null; finishing_date: string | null; delivery_date: string | null }>
 
-  const progress = labels.map(unit => {
+  const progress = rows.map(unit => {
     const of = <T extends { unit_id: string | null }>(rows: T[]) => rows.filter(row => row.unit_id === unit.id)
     const own = {
       tasks: of(tasks),
@@ -199,12 +203,11 @@ async function loadProgress(projectId: string) {
       // One for the whole project holds back every episode.
       clearances: clearances.filter(row => !row.unit_id || row.unit_id === unit.id),
     }
-    const target = dates.get(unit.id)
-    const targets = { picture_lock: target?.picture_lock_date ?? null, finishing: target?.finishing_date ?? null, final_delivery: target?.delivery_date ?? null }
+    const targets = { picture_lock: unit.picture_lock_date, finishing: unit.finishing_date, final_delivery: unit.delivery_date }
     return {
       ...own,
       id: unit.id,
-      label: unit.label,
+      label: unitLabel(unit),
       milestones: readMilestones({ ...own, signOffs: of(signOffs) }).map(item => ({ ...item, targetDate: targets[item.milestone] })),
     }
   })
@@ -323,20 +326,23 @@ deliveryRouter.post('/', requirePost('deliverables', 'manage'), requireIdempoten
 
 deliveryRouter.get('/:itemId', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
-  const item = await loadDeliverable(projectId, post, req.params.itemId)
-  const [events, issues] = await Promise.all([
+  const itemId = id.parse(req.params.itemId)
+  // Side by side: when the item is not theirs to see, the first of these throws and the rest is never sent.
+  const [item, context, events, issues] = await Promise.all([
+    loadDeliverable(projectId, post, itemId),
+    loadContext(projectId, post),
     fetchAll<EventRow>((from, to) => {
-      const query = adminClient.from('post_deliverable_events').select(EVENT_COLUMNS).eq('project_id', projectId).eq('deliverable_id', item.id)
+      const query = adminClient.from('post_deliverable_events').select(EVENT_COLUMNS).eq('project_id', projectId).eq('deliverable_id', itemId)
       // Only what happened while this vendor had it.
       return (post.vendorId ? query.eq('vendor_id', post.vendorId) : query).order('seq', { ascending: false }).range(from, to)
     }),
     fetchAll<IssueRow>((from, to) => adminClient.from('post_qc_issues').select(ISSUE_COLUMNS)
-      .eq('project_id', projectId).eq('deliverable_id', item.id).order('seq', { ascending: false }).range(from, to)),
+      .eq('project_id', projectId).eq('deliverable_id', itemId).order('seq', { ascending: false }).range(from, to)),
   ])
   // What is still open has to be fixed by whoever has the item now; what was settled before a vendor got it is not theirs.
   const own = new Set(events.map(event => event.version))
   res.json({
-    deliverable: (await present(projectId, post, userId, [item]))[0],
+    deliverable: present(post, userId, [item], context)[0],
     events: events.map(event => ({
       id: event.id, kind: event.kind, version: event.version, body: event.body, link: event.link, checksum: event.checksum, createdAt: event.created_at,
       author: visibleAuthor(post, { name: event.author_name, role: event.author_role }),

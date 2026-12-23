@@ -1,7 +1,7 @@
 import { useState, type ComponentType } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BarChart3,
   BedDouble,
@@ -32,6 +32,7 @@ import { useAuthStore } from '@/features/auth/auth.store'
 import { type AppRouteId } from '@/features/auth/access-rules'
 import { useProjectAlerts } from '@/features/alerts/useProjectAlerts'
 import { useProjectWorkflow } from '@/features/workflow/projectWorkflow'
+import { loadPostAhead } from '@/modules/post/queries'
 import { approvalsService } from '@/services/approvals.service'
 
 interface SidebarProps {
@@ -120,6 +121,8 @@ export function Sidebar({
   const projectRole = useActiveProjectRole()
   const { activeProjectId } = useResolvedProjectContext()
   const logout = useAuthStore(s => s.logout)
+  const queryClient = useQueryClient()
+  const loadAhead = (routeId: AppRouteId) => { if (routeId === 'post' && activeProjectId) void loadPostAhead(queryClient, activeProjectId) }
   const { alerts } = useProjectAlerts()
   const criticalAlerts = alerts.filter(a => a.severity === 'critical' && !a.acknowledged)
   const location = useLocation()
@@ -330,23 +333,25 @@ export function Sidebar({
                             onMobileClose()
                           }
                         }}
-                        onMouseEnter={e =>
+                        onMouseEnter={e => {
+                          loadAhead(item.routeId)
                           showCollapsedTooltip(
                             e.currentTarget,
                             showPendingApprovalsBadge
                               ? `${item.label} (${pendingApprovalsCount})`
                               : item.label,
                           )
-                        }
+                        }}
                         onMouseLeave={hideCollapsedTooltip}
-                        onFocus={e =>
+                        onFocus={e => {
+                          loadAhead(item.routeId)
                           showCollapsedTooltip(
                             e.currentTarget,
                             showPendingApprovalsBadge
                               ? `${item.label} (${pendingApprovalsCount})`
                               : item.label,
                           )
-                        }
+                        }}
                         onBlur={hideCollapsedTooltip}
                         className={() =>
                           cn(
