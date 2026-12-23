@@ -64,13 +64,13 @@ function createFakeSupabase(db) {
     function run() {
       let result
       if (write?.type === 'insert' || write?.type === 'upsert') {
-        result = [].concat(write.payload).map(item => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(table === 'projects' && { is_archived: false }), seq: ++seq, ...item }))
+        result = [].concat(write.payload).map(item => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(table === 'projects' && { is_archived: false }), seq: ++seq, ...(table === 'post_orders' && { updated_at: `t${seq}` }), ...item }))
         if (write.type === 'insert' && clashes(table, result)) return { data: null, error: { code: '23505', message: 'duplicate key' } }
         rows(table).push(...result)
         result.forEach(row => afterInsert(table, row))
       } else {
         result = rows(table).filter(row => filters.every(filter => filter(row)))
-        if (write?.type === 'update') result.forEach(row => { Object.assign(row, write.payload); afterUpdate(table, row) })
+        if (write?.type === 'update') result.forEach(row => { Object.assign(row, write.payload, table === 'post_orders' && { updated_at: `t${++seq}` }); afterUpdate(table, row) })
         if (write?.type === 'delete') db[table] = rows(table).filter(row => !result.includes(row))
       }
       if (sorts.length > 0 && !write) {

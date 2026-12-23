@@ -20,6 +20,8 @@ export interface Order extends OrderFields {
   left: number
   note: string
   createdAt: string
+  /** Sent back with a quote, so it answers the work as the vendor read it. */
+  updatedAt: string
   approvedAt: string | null
   /** Left out for vendors. */
   vendorName?: string
@@ -104,6 +106,7 @@ export interface Claim extends Omit<ClaimFields, 'amount' | 'startsAt' | 'endsAt
   lockedAt: string | null
   note: string
   canEdit: boolean
+  canRemove: boolean
   canVerify: boolean
   canLock: boolean
   canReturn: boolean
@@ -129,8 +132,8 @@ export const postFinanceService = {
   order: (projectId: string, id: string) => send<{ order: Order; quotes: Quote[]; invoices: Invoice[] }>(`${finance(projectId)}/orders/${id}`),
   request: (projectId: string, order: OrderFields & { vendorId: string }) => send<{ id: string }>(`${finance(projectId)}/orders`, 'POST', order),
   update: (projectId: string, id: string, changes: Partial<OrderFields>) => send(`${finance(projectId)}/orders/${id}`, 'PATCH', changes),
-  quote: (projectId: string, seen: Pick<Order, 'id' | 'version'>, quote: { amount: string; validUntil: string; note: string }, file: File | null) =>
-    sendForm(`${finance(projectId)}/orders/${seen.id}/quotes`, { ...quote, version: seen.version }, file),
+  quote: (projectId: string, seen: Pick<Order, 'id' | 'version' | 'updatedAt'>, quote: { amount: string; validUntil: string; note: string }, file: File | null) =>
+    sendForm(`${finance(projectId)}/orders/${seen.id}/quotes`, { ...quote, version: seen.version, seen: seen.updatedAt }, file),
   decide: (projectId: string, seen: Pick<Order, 'id' | 'status' | 'version'>, action: OrderAction, note: string) =>
     send(`${finance(projectId)}/orders/${seen.id}/decision`, 'POST', { action, status: seen.status, version: seen.version, note }),
   bill: (projectId: string, orderId: string, invoice: { number: string; invoiceDate: string; dueDate: string; amount: string; gst: string }, file: File | null) =>

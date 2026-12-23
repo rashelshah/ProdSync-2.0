@@ -32,7 +32,7 @@ const claimSchema = z.object({
   version: z.coerce.number().int().min(1).optional(),
 })
 const decisionSchema = z.object({ action: z.enum(['verify', 'return', 'lock', 'unlock']), status: z.string(), version: z.number().int().min(1), note: text(2000).default('') })
-const viewSchema = z.string().regex(/^(open|[12]\d{3}-(0[1-9]|1[0-2]))$/, 'Choose a month.').default('open')
+const viewSchema = z.string().regex(/^(open|all|[12]\d{3}-(0[1-9]|1[0-2]))$/, 'Choose a month.').default('open')
 
 interface ClaimRow {
   id: string
@@ -77,7 +77,8 @@ function mayRead(post: PostAccess, userId: string, claim: Pick<ClaimRow, 'submit
 function loadClaims(projectId: string, post: PostAccess, userId: string, view: string) {
   return fetchAll<ClaimRow>((from, to) => {
     let query = adminClient.from('post_claims').select(COLUMNS).eq('project_id', projectId).is('deleted_at', null)
-    query = view === 'open' ? query.in('status', OPEN) : query.gte('claimed_on', `${view}-01`).lte('claimed_on', lastDay(view))
+    if (view === 'open') query = query.in('status', OPEN)
+    else if (view !== 'all') query = query.gte('claimed_on', `${view}-01`).lte('claimed_on', lastDay(view))
     if (post.tier === 'crew') query = query.eq('submitted_by', userId)
     if (post.tier === 'vendor') query = query.eq('vendor_id', post.vendorId)
     if (post.tier === 'dept_head') query = query.eq('department', post.department)
@@ -97,19 +98,22 @@ async function loadClaim(projectId: string, post: PostAccess, userId: string, cl
   return data as ClaimRow
 }
 
-/** The departments that have a head on this project to verify their claims. */
-async function headedDepartments(projectId: string) {
-  return new Set<string | null>((await loadMembers(projectId)).flatMap(member => (member.post?.tier === 'dept_head' ? [member.post.department] : [])))
+type Heads = Array<{ userId: string; department: string | null }>
+async function loadHeads(projectId: string): Promise<Heads> {
+  return (await loadMembers(projectId)).flatMap(member => (member.post?.tier === 'dept_head' ? [{ userId: member.userId, department: member.post.department }] : []))
 }
+
+/** Whether the department has a head who can verify this. Crew who became the head cannot verify what they sent in before. */
+const hasHead = (heads: Heads, claim: Pick<ClaimRow, 'department' | 'submitted_by'>) => heads.some(head => head.department === claim.department && head.userId !== claim.submitted_by)
 
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
 /** A shift can run past midnight. */
 export const shiftHours = (startsAt: string | null, endsAt: string | null) =>
   startsAt && endsAt ? Math.round(((minutes(endsAt) - minutes(startsAt) + 1440) % 1440) / 0.6) / 100 : null
 
-function present(post: PostAccess, userId: string, headed: Set<string | null>, vendors: Map<string, string>) {
+function present(post: PostAccess, userId: string, heads: Heads, vendors: Map<string, string>) {
   return (row: ClaimRow) => {
-    const rights = claimRights(post, userId, row, headed.has(row.department))
+    const rights = claimRights(post, userId, row, hasHead(heads, row))
     return {
       id: row.id,
       kind: row.kind,
@@ -145,10 +149,10 @@ const loadNames = async (projectId: string, post: PostAccess) =>
 overheadsRouter.get('/claims', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
   const view = viewSchema.parse(req.query.view) as string
-  const [rows, headed, vendors] = await Promise.all([loadClaims(projectId, post, userId, view), headedDepartments(projectId), loadNames(projectId, post)])
+  const [rows, heads, vendors] = await Promise.all([loadClaims(projectId, post, userId, view), loadHeads(projectId), loadNames(projectId, post)])
   const spent = rows.filter(row => row.status !== 'returned')
   res.json({
-    claims: post.tier === 'executive' ? null : rows.map(present(post, userId, headed, vendors)),
+    claims: post.tier === 'executive' ? null : rows.map(present(post, userId, heads, vendors)),
     summary: Object.entries(CLAIM_KINDS).flatMap(([kind, title]) => {
       const own = spent.filter(row => row.kind === kind)
       return own.length === 0 ? [] : [{
@@ -165,15 +169,15 @@ overheadsRouter.get('/claims/:claimId', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
   const row = await loadClaim(projectId, post, userId, req.params.claimId)
   const checks = post.tier === 'dept_head' || post.tier === 'admin' || post.tier === 'auditor'
-  const [headed, vendors, urls, same] = await Promise.all([
-    headedDepartments(projectId), loadNames(projectId, post), row.file_path ? signedFileUrls([row.file_path]) : new Map<string, string>(),
+  const [heads, vendors, urls, same] = await Promise.all([
+    loadHeads(projectId), loadNames(projectId, post), row.file_path ? signedFileUrls([row.file_path]) : new Map<string, string>(),
     checks && row.file_hash
       ? adminClient.from('post_claims').select('id, claimed_on, submitted_by_name').eq('project_id', projectId).eq('file_hash', row.file_hash).neq('id', row.id).is('deleted_at', null).limit(5)
       : null,
   ])
   if (same?.error) throw same.error
   res.json({
-    claim: present(post, userId, headed, vendors)(row),
+    claim: present(post, userId, heads, vendors)(row),
     receipt: row.file_path ? { name: row.file_name ?? 'Receipt', url: urls.get(row.file_path) ?? null } : null,
     /** Other claims with the very same file: often a receipt handed in twice. */
     sameReceipt: ((same?.data ?? []) as Array<{ claimed_on: string; submitted_by_name: string }>).map(other => ({ claimedOn: other.claimed_on, submittedBy: other.submitted_by_name })),
@@ -267,11 +271,12 @@ overheadsRouter.post('/claims/:claimId', requirePost('overheads', 'submit'), gat
   res.json({ ok: true })
 }))
 
-overheadsRouter.delete('/claims/:claimId', requirePost('overheads', 'submit'), asyncHandler(async (req, res) => {
+overheadsRouter.delete('/claims/:claimId', asyncHandler(async (req, res) => {
   const actor = actorOf(req)
   const claim = await loadClaim(actor.projectId, actor.post, actor.userId, req.params.claimId)
-  if (!claimRights(actor.post, actor.userId, { ...claim, status: 'returned' }, true).canEdit) throw new HttpError(403, NOT_ALLOWED)
+  if (!claimRights(actor.post, actor.userId, { ...claim, status: 'returned' }, true).canRemove) throw new HttpError(403, NOT_ALLOWED)
   if (claim.status === 'verified' || claim.status === 'locked') throw new HttpError(409, 'This was already verified, so it can no longer be removed.')
+  if (!claimRights(actor.post, actor.userId, claim, true).canRemove) throw new HttpError(409, 'Send it back first, so the person who sent it in can correct it.')
   const { data, error } = await adminClient.from('post_claims').update({ deleted_at: new Date().toISOString() })
     .eq('project_id', actor.projectId).eq('id', claim.id).eq('status', claim.status).is('deleted_at', null).select('id')
   if (error) throwConflict(error)
@@ -291,10 +296,10 @@ overheadsRouter.post('/claims/:claimId/decision', asyncHandler(async (req, res) 
   const actor = actorOf(req)
   const { action, status, version, note } = decisionSchema.parse(req.body)
   if (!canPost(actor.post, 'overheads', 'verify') && !canPost(actor.post, 'overheads', 'lock')) throw new HttpError(403, NOT_ALLOWED)
-  const [claim, headed] = await Promise.all([loadClaim(actor.projectId, actor.post, actor.userId, req.params.claimId), headedDepartments(actor.projectId)])
+  const [claim, heads] = await Promise.all([loadClaim(actor.projectId, actor.post, actor.userId, req.params.claimId), loadHeads(actor.projectId)])
   const step = STEPS[action]
   if (status !== claim.status || version !== claim.version || !(step.from as readonly string[]).includes(claim.status)) throw new HttpError(409, 'This changed while you had it open. Look at it again, then decide.')
-  const rights = claimRights(actor.post, actor.userId, claim, headed.has(claim.department))
+  const rights = claimRights(actor.post, actor.userId, claim, hasHead(heads, claim))
   if (action === 'lock' && !rights.canLock && actor.post.tier === 'admin' && claim.status === 'submitted' && claim.submitted_by !== actor.userId) throw new HttpError(409, 'The department head has to verify this first.')
   if (!{ verify: rights.canVerify, return: rights.canReturn, lock: rights.canLock, unlock: rights.canUnlock }[action]) throw new HttpError(403, claim.submitted_by === actor.userId ? 'This is your own claim. Someone else has to check it.' : NOT_ALLOWED)
   if ((action === 'return' || action === 'unlock') && !note) throw new HttpError(400, action === 'return' ? 'Say what is wrong.' : 'Say why it is being unlocked.')
@@ -309,7 +314,7 @@ overheadsRouter.post('/claims/:claimId/decision', asyncHandler(async (req, res) 
   if (!data?.length) throw new HttpError(409, CHANGED)
   await audit(actor, {
     ...about(claim), action: step.action, entityId: claim.id,
-    details: { ...amountOf(claim), by: claim.submitted_by_name, ...(action === 'lock' && claim.status === 'submitted' && { verified: 'no department head on this project' }), ...(note && { note }) },
+    details: { ...amountOf(claim), by: claim.submitted_by_name, ...(action === 'lock' && claim.status === 'submitted' && { verified: 'no department head on this project who could' }), ...(note && { note }) },
   })
   res.json({ ok: true })
 }))
@@ -319,7 +324,7 @@ overheadsRouter.get('/export', asyncHandler(async (req, res) => {
   if (actor.post.tier !== 'admin' && actor.post.tier !== 'auditor') throw new HttpError(403, NOT_ALLOWED)
   const view = viewSchema.parse(req.query.view) as string
   const [rows, vendors] = await withExportGuard(actor.userId, () => Promise.all([loadClaims(actor.projectId, actor.post, actor.userId, view), loadNames(actor.projectId, actor.post)]))
-  await audit(actor, { area: 'overheads', action: 'exported', entity: 'export', label: view === 'open' ? 'the open claims' : `the claims of ${view}`, details: { lines: rows.length } })
+  await audit(actor, { area: 'overheads', action: 'exported', entity: 'export', label: view === 'open' ? 'the open claims' : view === 'all' ? 'all claims' : `the claims of ${view}`, details: { lines: rows.length } })
   res.setHeader('Content-Type', 'text/csv; charset=utf-8')
   res.setHeader('Content-Disposition', `attachment; filename="post-claims-${view}.csv"`)
   res.send(toCsv([

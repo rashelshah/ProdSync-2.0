@@ -9,9 +9,9 @@ import { removeFile, signedFileUrls, storeFile } from '../../utils/fileStorage'
 import { HttpError } from '../../utils/httpError'
 import { subtractMoney, sumMoney } from '../../utils/money'
 import { isExpired } from '../../utils/postDelivery'
-import { invoiceRights, isProducer, LIVE_INVOICES, orderRights, poNumber, seesPostBudget, type InvoiceStatus, type OrderStatus } from '../../utils/postFinance'
+import { invoiceRights, lapsed, isProducer, LIVE_INVOICES, orderRights, poNumber, seesPostBudget, type InvoiceStatus, type OrderStatus } from '../../utils/postFinance'
 import { getPostRole, isVendorTitle, type PostAccess } from '../../utils/postRoles'
-import { actorOf, audit, canHire, dateSchema, documentUpload, fetchAll, loadUnits, loadVendors, moneySchema, optionalDateSchema, requirePost, sentDocument, throwConflict, toCsv } from './post.shared'
+import { actorOf, audit, canHire, dateSchema, documentUpload, fetchAll, loadAllUnits, loadUnits, loadVendors, moneySchema, optionalDateSchema, requirePost, sentDocument, throwConflict, toCsv } from './post.shared'
 
 // Vendor quotes, purchase orders and invoices: /api/projects/:projectId/post/finance
 // Recording a payment here moves no money: it notes one made elsewhere.
@@ -28,7 +28,8 @@ const orderFields = {
 }
 const createOrderSchema = z.object({ ...orderFields, vendorId: id, unitId: orderFields.unitId.default(null), brief: orderFields.brief.default(''), dueDate: dateSchema.default(null) })
 const updateOrderSchema = z.object(orderFields).partial()
-const quoteSchema = z.object({ version: z.coerce.number().int().min(0), amount: moneySchema, validUntil: optionalDateSchema, note: text(4000).default('') })
+/** seen is the order's updatedAt: a quote answers the work as it was described when the vendor read it. */
+const quoteSchema = z.object({ version: z.coerce.number().int().min(0), seen: z.string(), amount: moneySchema, validUntil: optionalDateSchema, note: text(4000).default('') })
 const orderDecisionSchema = z.object({
   action: z.enum(['send', 'approve', 'send_back', 'cancel']),
   status: z.string(), version: z.number().int().min(0), note: text(2000).default(''),
@@ -67,6 +68,7 @@ interface OrderRow {
   approved_at: string | null
   note: string
   created_at: string
+  updated_at: string
 }
 interface QuoteRow {
   id: string
@@ -105,7 +107,7 @@ interface InvoiceRow {
   created_at: string
 }
 
-const ORDER_COLUMNS = 'id, vendor_id, department, unit_id, title, brief, due_date, status, version, amount, valid_until, po_number, requested_by_name, quoted_by, sent_by, approved_by_name, approved_at, note, created_at'
+const ORDER_COLUMNS = 'id, vendor_id, department, unit_id, title, brief, due_date, status, version, amount, valid_until, po_number, requested_by_name, quoted_by, sent_by, approved_by_name, approved_at, note, created_at, updated_at'
 const QUOTE_COLUMNS = 'id, version, amount, valid_until, note, file_name, file_path, author_name, author_role, created_at'
 const INVOICE_COLUMNS = 'id, order_id, vendor_id, number, invoice_date, due_date, amount, gst, file_name, file_path, status, submitted_by, submitted_by_name, verified_by, verified_by_name, approved_by_name, approved_at, paid_on, tds, payment_reference, note, created_at'
 const FIELD_COLUMNS = { unitId: 'unit_id', title: 'title', brief: 'brief', dueDate: 'due_date' } as const
@@ -166,8 +168,8 @@ const leftToBill = (order: OrderRow, bills: InvoiceRow[]) => (order.status === '
 
 /** What a row looks like to this person. Vendors never learn who inside the production decided, or what is needed to approve. */
 async function presenter(projectId: string, post: PostAccess, userId: string) {
-  const [units, vendors, { limit }] = await Promise.all([loadUnits(projectId), post.tier === 'vendor' ? [] : loadVendors(projectId), loadProject(projectId)])
-  const unitLabels = new Map(units.map(unit => [unit.id, unit.label] as const))
+  const [allUnits, vendors, { limit }] = await Promise.all([loadAllUnits(projectId), post.tier === 'vendor' ? [] : loadVendors(projectId), loadProject(projectId)])
+  const unitLabels = new Map(allUnits.map(unit => [unit.id, unit.label] as const))
   const vendorNames = new Map(vendors.map(vendor => [vendor.id, vendor.name] as const))
   const inside = post.tier !== 'vendor'
   const vendorOf = (vendorId: string) => (inside ? { vendorName: vendorNames.get(vendorId) ?? 'Former vendor' } : {})
@@ -180,7 +182,7 @@ async function presenter(projectId: string, post: PostAccess, userId: string) {
       title: row.title,
       brief: row.brief,
       unitId: row.unit_id,
-      unitLabel: row.unit_id ? unitLabels.get(row.unit_id) ?? 'A removed episode' : null,
+      unitLabel: row.unit_id ? unitLabels.get(row.unit_id) ?? null : null,
       dueDate: row.due_date,
       status: row.status,
       version: row.version,
@@ -191,6 +193,7 @@ async function presenter(projectId: string, post: PostAccess, userId: string) {
       left,
       note: row.note,
       createdAt: row.created_at,
+      updatedAt: row.updated_at,
       approvedAt: row.approved_at,
       ...vendorOf(row.vendor_id),
       ...(inside && { requestedBy: row.requested_by_name, approvedBy: row.approved_by_name, needsProducer: row.status === 'pending' && Number(row.amount) > limit }),
@@ -199,7 +202,8 @@ async function presenter(projectId: string, post: PostAccess, userId: string) {
       // The database keeps a PO open for as long as something is billed on it.
       canCancel: rights.canCancel && live(bills).length === 0,
       ownWork,
-      waitsForYou: rights.canApprove || rights.canSend || (post.tier === 'vendor' && row.status === 'requested'),
+      // An expired quote can only go back to the vendor, and somebody has to do that.
+      waitsForYou: rights.canApprove || rights.canSend || (rights.canSendBack && lapsed(row)) || (post.tier === 'vendor' && row.status === 'requested'),
     }
   }
   const invoice = (row: InvoiceRow, parent: OrderRow) => {
@@ -228,7 +232,7 @@ async function presenter(projectId: string, post: PostAccess, userId: string) {
       waitsForYou: rights.canVerify || rights.canApprove || rights.canPay,
     }
   }
-  return { order, invoice, limit, units, vendors }
+  return { order, invoice, limit, units: allUnits.flatMap(({ id: unitId, label, removed }) => (removed ? [] : [{ id: unitId, label }])), vendors }
 }
 
 financeRouter.get('/', asyncHandler(async (req, res) => {
@@ -345,7 +349,7 @@ financeRouter.patch('/orders/:orderId', requirePost('finance', 'submit'), asyncH
 /** Moves an order on, unless someone else moved it in the meantime. */
 async function moveOrder(projectId: string, order: OrderRow, change: Record<string, unknown>) {
   const { data, error } = await adminClient.from('post_orders').update(change)
-    .eq('project_id', projectId).eq('id', order.id).eq('status', order.status).eq('version', order.version).select('id')
+    .eq('project_id', projectId).eq('id', order.id).eq('status', order.status).eq('version', order.version).eq('updated_at', order.updated_at).select('id')
   if (error?.code === '23505') return false
   if (error) throwConflict(error)
   if (!data?.length) throw new HttpError(409, CHANGED)
@@ -372,7 +376,7 @@ financeRouter.post('/orders/:orderId/quotes', gateQuote, requireIdempotency('pos
   if (payload.amount <= 0) throw new HttpError(400, 'Enter the amount before tax.')
   if (isExpired({ expires_on: payload.validUntil })) throw new HttpError(400, 'This quote has already expired.')
   const order = await loadOrder(actor.projectId, actor.post, req.params.orderId)
-  if (payload.version !== order.version || !['requested', 'quoted'].includes(order.status)) throw new HttpError(409, STALE)
+  if (payload.version !== order.version || payload.seen !== order.updated_at || !['requested', 'quoted'].includes(order.status)) throw new HttpError(409, 'This changed while you had it open. Look at it again, then quote.')
 
   const file = await storeDocument(actor, req)
   const version = order.version + 1
@@ -455,6 +459,8 @@ financeRouter.post('/orders/:orderId/invoices', gateInvoice, requireIdempotency(
   const actor = actorOf(req)
   const payload = invoiceSchema.parse(req.body)
   if (payload.amount <= 0) throw new HttpError(400, 'Enter the amount before tax.')
+  // A day of grace: it may already be tomorrow where they are.
+  if (Date.parse(payload.invoiceDate) > Date.now() + 86_400_000) throw new HttpError(400, 'The invoice date is in the future.')
   if (payload.gst > payload.amount) throw new HttpError(400, 'The tax cannot be more than the amount.')
   if (payload.dueDate && payload.dueDate < payload.invoiceDate) throw new HttpError(400, 'The due date is before the invoice date.')
   if (!sentDocument(req)) throw new HttpError(400, 'Attach the invoice.')
@@ -552,7 +558,7 @@ financeRouter.get('/export', asyncHandler(async (req, res) => {
   if (!seesPostBudget(actor.post) && actor.post.tier !== 'auditor') throw new HttpError(403, NOT_ALLOWED)
   const list = z.enum(['orders', 'invoices']).parse(req.query.list)
   const [orders, invoices, vendors, units] = await withExportGuard(actor.userId, () => Promise.all([
-    loadOrders(actor.projectId, actor.post), loadInvoices(actor.projectId, actor.post), loadVendors(actor.projectId), loadUnits(actor.projectId),
+    loadOrders(actor.projectId, actor.post), loadInvoices(actor.projectId, actor.post), loadVendors(actor.projectId), loadAllUnits(actor.projectId),
   ]))
   const names = new Map(vendors.map(vendor => [vendor.id, vendor.name] as const))
   const labels = new Map(units.map(unit => [unit.id, unit.label] as const))

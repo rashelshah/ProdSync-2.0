@@ -54,7 +54,7 @@ export function ClaimsTab({ projectId, me }: { projectId: string; me: PostOvervi
       </Heading>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="w-full sm:w-52"><AppSelect ariaLabel="Period" value={view} options={[{ value: 'open', label: 'Not yet approved' }, ...recentMonths()]} onChange={setView} /></div>
+        <div className="w-full sm:w-52"><AppSelect ariaLabel="Period" value={view} options={[{ value: 'open', label: 'Not yet approved' }, { value: 'all', label: 'Everything' }, ...recentMonths()]} onChange={setView} /></div>
         {claims?.length ? <div className="w-full sm:w-52"><AppSelect ariaLabel="Status" value={mine} options={[{ value: '', label: 'Any status' }, { value: 'mine', label: waiting > 0 ? `Waiting for you (${waiting})` : 'Waiting for you' }, ...Object.entries(STATUS).map(([value, { label }]) => ({ value, label }))]} onChange={setMine} /></div> : null}
       </div>
 
@@ -64,7 +64,7 @@ export function ClaimsTab({ projectId, me }: { projectId: string; me: PostOvervi
 
       {claims === null ? (summary.length === 0 ? <EmptyState icon="receipt" title="Nothing in this period" description="Choose another month." /> : null)
         : shown.length === 0 ? (
-          <EmptyState icon="receipt" title={claims.length > 0 ? 'Nothing matches' : view === 'open' ? 'Nothing waiting' : 'Nothing in this month'} description={claims.length > 0 ? 'Try another filter.' : view === 'open' ? 'Approved claims are listed under their month.' : 'Choose another month.'} />
+          <EmptyState icon="receipt" title={claims.length > 0 ? 'Nothing matches' : view === 'open' ? 'Nothing waiting' : view === 'all' ? 'Nothing here yet' : 'Nothing in this month'} description={claims.length > 0 ? 'Try another filter.' : view === 'open' ? 'Approved claims are listed under their month.' : view === 'all' ? 'Claims and shifts appear here once they are sent in.' : 'Choose another month.'} />
         ) : (
           <DataTable
             className="[&_table]:min-w-[760px]"
@@ -173,6 +173,7 @@ function ClaimDrawer({ projectId, claimId, kinds, canFlag, onClose }: { projectI
   ] as Array<[Action, string, boolean]>).flatMap(([value, label, allowed]) => (allowed ? [[value, label] as [Action, string]] : []))
   const active = actions.some(([value]) => value === action) ? action : null
   const decision = active && active in DECISIONS ? active as ClaimAction : null
+  const removeButton = <button type="button" className={`${SMALL_BUTTON} !text-red-600 dark:!text-red-400`} onClick={() => setRemoving(true)}>Remove it</button>
 
   return (
     <AppDrawer open onClose={onClose} kicker={claim.kindTitle} title={claim.description} subtitle={showDate(claim.claimedOn)} isSubmitting={busy}>
@@ -194,10 +195,11 @@ function ClaimDrawer({ projectId, claimId, kinds, canFlag, onClose }: { projectI
         ) : null}
 
         {claim.status === 'submitted' && claim.canReturn && !claim.canVerify && !claim.canLock ? <p className="text-[13px] text-[color:var(--app-text-secondary)]">The department head checks this first. Then you can approve it.</p> : null}
-        {actions.length > 0 ? (
+        {actions.length > 0 || claim.canRemove ? (
           <div className="space-y-4 border-y border-[color:var(--app-border)] py-4">
             <ActionButtons actions={actions} active={active} onPick={setAction} />
-            {active === 'edit' ? <><CorrectClaim projectId={projectId} claim={claim} kinds={kinds} onDone={done} /><button type="button" className={`${SMALL_BUTTON} !text-red-600 dark:!text-red-400`} onClick={() => setRemoving(true)}>Remove it</button></> : null}
+            {active === 'edit' ? <><CorrectClaim projectId={projectId} claim={claim} kinds={kinds} onDone={done} />{removeButton}</> : null}
+            {!claim.canEdit && claim.canRemove ? removeButton : null}
             {active === 'flag' ? <DecisionForm seen="flag" label="Raise flag" noteLabel="What looks wrong?" noteRequired noteMax={1400} busy={busy} onDone={done} onSubmit={note => run(() => postService.raiseFlag(projectId, { area: 'overheads', note: `${claim.description} (${claim.submittedBy}, ${showDate(claim.claimedOn)}): ${note}` }), 'Flag raised for the Post admins.', done)} /> : null}
             {decision ? (DECISIONS[decision].noteRequired
               ? <DecisionForm key={decision} seen={`${claim.status} ${claim.version}`} {...DECISIONS[decision]} noteMax={2000} busy={busy} onDone={done} onSubmit={note => run(() => postClaimsService.decide(projectId, claim, decision, note), DECISIONS[decision].done, done)} />

@@ -26,7 +26,7 @@ export function claimKindsFor(post: PostAccess) {
 
 export const poNumber = (number: number) => `PO-${String(number).padStart(3, '0')}`
 
-const lapsed = (order: { valid_until: string | null }) => isExpired({ expires_on: order.valid_until })
+export const lapsed = (order: { valid_until: string | null }) => isExpired({ expires_on: order.valid_until })
 
 /** Only the Executive Producer approves above the limit, and only they set it. */
 export const isProducer = (post: PostAccess) => post.role === 'executive_producer'
@@ -82,10 +82,14 @@ export function claimRights(post: PostAccess, userId: string, claim: {
   const { status } = claim
   const own = claim.submitted_by === userId || (Boolean(post.vendorId) && post.vendorId === claim.vendor_id)
   const heads = headsDepartment(post, claim.department)
+  // The vendor has to match too: someone who has since joined the crew cannot rewrite their old company's claim as their own.
+  const canEdit = own && claim.vendor_id === post.vendorId && canPost(post, 'overheads', 'submit') && (status === 'submitted' || status === 'returned')
   return {
-    canEdit: own && canPost(post, 'overheads', 'submit') && (status === 'submitted' || status === 'returned'),
+    canEdit,
+    // One sent back to someone who has left would otherwise stay open for good.
+    canRemove: canEdit || (isAdmin(post) && status === 'returned'),
     canVerify: status === 'submitted' && heads && !own,
-    // Without a head to verify it, a department's claims would wait forever.
+    // Without a head to verify it, a department's claims would wait forever. A head who sent it in themselves does not count.
     canLock: isAdmin(post) && !own && (status === 'verified' || (status === 'submitted' && !hasHead)),
     canReturn: !own && ((status === 'submitted' && (heads || isAdmin(post))) || (status === 'verified' && isAdmin(post))),
     canUnlock: status === 'locked' && isAdmin(post),

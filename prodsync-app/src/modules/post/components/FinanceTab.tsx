@@ -216,6 +216,7 @@ function OrderDrawer({ projectId, orderId, options, isVendor, canFlag, onInvoice
   const active = actions.some(([value]) => value === action) ? action : null
   const decision = active && active in ORDER_DECISIONS ? active as OrderAction : null
   const seen = `${order.status} ${order.version}`
+  const expired = Boolean(order.validUntil && order.validUntil < today() && ['quoted', 'pending'].includes(order.status))
 
   return (
     <AppDrawer open onClose={onClose} kicker={order.poNumber ?? 'Quote'} title={order.title} subtitle={order.unitLabel ?? 'Whole project'} isSubmitting={busy}>
@@ -232,7 +233,8 @@ function OrderDrawer({ projectId, orderId, options, isVendor, canFlag, onInvoice
           ...(order.approvedAt ? [['Approved', `${order.approvedBy ? `${order.approvedBy}, ` : ''}${when(order.approvedAt)}`] as [string, string]] : []),
         ]} />
         {order.brief ? <section className="space-y-1.5"><SectionLabel>What is needed</SectionLabel><p className="whitespace-pre-wrap break-words text-[13.5px] text-[color:var(--app-text-secondary)]">{order.brief}</p></section> : null}
-        {order.needsProducer && !order.canApprove && !order.ownWork ? <p className="text-[13px] text-[color:var(--app-text-secondary)]">Only the Executive Producer can approve this one.</p> : null}
+        {expired ? <p className="text-[13px] text-[color:var(--app-text-secondary)]">This quote has expired, so it cannot be approved. A new quote is needed.</p> : null}
+        {order.needsProducer && !order.canApprove && !order.ownWork && !expired ? <p className="text-[13px] text-[color:var(--app-text-secondary)]">Only the Executive Producer can approve this one.</p> : null}
         {order.ownWork ? <p className="text-[13px] text-[color:var(--app-text-secondary)]">You entered this quote or sent it for approval, so someone else has to approve it.</p> : null}
 
         {actions.length > 0 ? (
@@ -306,7 +308,7 @@ function QuoteForm({ projectId, order, onDone }: { projectId: string; order: Ord
   const [opened] = useState(order)
   const [form, setForm] = useState({ amount: '', validUntil: '', note: '' })
   const [file, setFile] = useState<File | null>(null)
-  if (opened.version !== order.version && !busy) return <ChangedMeanwhile onDone={onDone} />
+  if (opened.updatedAt !== order.updatedAt && !busy) return <ChangedMeanwhile onDone={onDone} />
   return (
     <form className="grid gap-4 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); run(() => postFinanceService.quote(projectId, opened, form, file), 'Quote added.', onDone) }}>
       <MoneyField label="Amount before tax" required value={form.amount} onChange={amount => setForm({ ...form, amount })} />
@@ -326,7 +328,7 @@ function InvoiceForm({ projectId, order, onDone }: { projectId: string; order: O
   return (
     <form className="grid gap-4 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); run(() => postFinanceService.bill(projectId, order.id, form, file), `Invoice ${form.number} sent.`, onDone) }}>
       <FormField label="Invoice number" required className="sm:col-span-2"><input aria-label="Invoice number" required maxLength={60} className={FORM_INPUT_CLASS} value={form.number} onChange={event => setForm({ ...form, number: event.target.value })} /></FormField>
-      <FormField label="Invoice date" required><input aria-label="Invoice date" type="date" required className={FORM_INPUT_CLASS} value={form.invoiceDate} onChange={event => setForm({ ...form, invoiceDate: event.target.value })} /></FormField>
+      <FormField label="Invoice date" required><input aria-label="Invoice date" type="date" required max={today()} className={FORM_INPUT_CLASS} value={form.invoiceDate} onChange={event => setForm({ ...form, invoiceDate: event.target.value })} /></FormField>
       <FormField label="Payment due" hint="Optional"><input aria-label="Payment due" type="date" min={form.invoiceDate} className={FORM_INPUT_CLASS} value={form.dueDate} onChange={event => setForm({ ...form, dueDate: event.target.value })} /></FormField>
       <MoneyField label="Amount before tax" required hint={`Up to ${money(order.left)}`} value={form.amount} onChange={amount => setForm({ ...form, amount })} />
       <MoneyField label="GST" hint={total > 0 ? `Total ${money(Math.round(total * 100) / 100)}` : 'If any'} value={form.gst} onChange={gst => setForm({ ...form, gst })} />
