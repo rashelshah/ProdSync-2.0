@@ -1,5 +1,6 @@
 import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { canAccessRoute, getDefaultAuthorizedPath, isPostOnly, rememberInvitePath, toProjectUser } from '../src/features/auth/access-rules.ts'
 import { POST_MODULES, postModuleFor, postTabsFor, resolvePostPage, TAB_LABELS } from '../src/modules/post/tabs.ts'
 import { getDefaultWorkspacePath, getPathAfterProjectSwitch, getPhaseNavItems } from '../src/features/workflow/projectWorkflow.ts'
@@ -253,4 +254,13 @@ test('opening or switching to a project lands on a page this person has there', 
   assert.equal(getPathAfterProjectSwitch('/post/team', project, vendor, false), '/post/pipeline')
   assert.equal(getPathAfterProjectSwitch('/post', project, vendor, false), '/post/pipeline')
   assert.equal(getPathAfterProjectSwitch('/post/legal', project, userWith(['camera']), false), '/camera')
+})
+
+test('every page of the app can be refreshed or opened by link on the live site, invites included', () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const served = JSON.parse(read('../vercel.json')).rewrites.map(({ source }) => new RegExp(`^${source.replace('/:path*', '(/.+)?')}$`))
+  const pages = [...read('../src/app/router/index.tsx').matchAll(/ path="(\/[^"]*)"/g)].map(([, path]) => path.replace('/:module?', '').replace('/*', '').replace(/:\w+/g, 'x'))
+  assert.ok(pages.length > 25)
+  for (const path of [...pages, ...POST_MODULES.map(item => item.path)]) assert.ok(served.some(source => source.test(path)), `${path} is missing from vercel.json`)
+  assert.ok(!served.some(source => source.test('/no-such-page')), 'unknown addresses still get the 404 page')
 })
