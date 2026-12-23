@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Building2, Film, Flag, ScrollText, UsersRound } from 'lucide-react'
+import { Building2, Film, Flag, HardDrive, ListChecks, ScrollText, UsersRound } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { ModuleTabs, type ModuleTabItem } from '@/components/shared/ModuleTabs'
 import { PageHeader } from '@/components/shared/PageHeader'
@@ -7,13 +7,17 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/system/System
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { resolveErrorMessage } from '@/lib/toast'
 import { AuditTab, FlagsTab } from '@/modules/post/components/AuditTabs'
+import { MediaTab } from '@/modules/post/components/MediaTab'
 import { TeamTab, VendorsTab } from '@/modules/post/components/PeopleTabs'
+import { PipelineTab } from '@/modules/post/components/PipelineTab'
 import { UnitsTab } from '@/modules/post/components/UnitsTab'
 import { postTabsFor, type PostTabId } from '@/modules/post/tabs'
 import { postService } from '@/services/post.service'
 
 const TABS: ModuleTabItem<PostTabId>[] = [
   { id: 'units', label: 'Episodes & Reels', icon: Film },
+  { id: 'pipeline', label: 'Pipeline', icon: ListChecks },
+  { id: 'media', label: 'Media & Drives', icon: HardDrive },
   { id: 'team', label: 'Team', icon: UsersRound },
   { id: 'vendors', label: 'Vendors', icon: Building2 },
   { id: 'audit', label: 'Audit Trail', icon: ScrollText },
@@ -50,6 +54,8 @@ export function PostView() {
           <ModuleTabs tabs={tabs} activeTab={active} onChange={tab => setSearchParams({ tab })} idPrefix="post-tabs" ariaLabel="Post Production sections" />
           <div role="tabpanel" id={`post-tabs-panel-${active}`} aria-labelledby={`post-tabs-${active}`}>
             {active === 'units' ? <UnitsTab projectId={projectId} canManage={Boolean(me.areas.setup?.includes('manage'))} />
+              : active === 'pipeline' ? <PipelineTab projectId={projectId} me={me} />
+              : active === 'media' ? <MediaTab projectId={projectId} me={me} />
               : active === 'team' ? <TeamTab projectId={projectId} overview={overview} />
                 : active === 'vendors' ? <VendorsTab projectId={projectId} overview={overview} />
                   : active === 'audit' ? <AuditTab projectId={projectId} overview={overview} />

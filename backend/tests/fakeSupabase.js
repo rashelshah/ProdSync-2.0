@@ -7,6 +7,15 @@ const SRC = path.join(__dirname, '..', 'src')
 
 function createFakeSupabase(db) {
   const rows = table => (db[table] ??= [])
+  let seq = 0
+
+  // db.__unique: { table: row => key } stands in for a unique index.
+  function clashes(table, added) {
+    const keyOf = db.__unique?.[table]
+    if (!keyOf) return false
+    const keys = [...rows(table), ...added].map(keyOf).filter(key => key !== null)
+    return new Set(keys).size !== keys.length
+  }
 
   // Mirrors the database triggers the API relies on.
   function afterInsert(table, row) {
@@ -26,6 +35,7 @@ function createFakeSupabase(db) {
     let write = null
     let one = null
     let page = null
+    const sorts = []
     const builder = new Proxy({}, {
       get(_target, name) {
         if (name === 'then') return (resolve, reject) => Promise.resolve().then(run).then(resolve, reject)
@@ -41,6 +51,8 @@ function createFakeSupabase(db) {
             const parts = column.split(',').map(part => part.split('.eq.'))
             if (parts.every(part => part.length === 2)) filters.push(row => parts.some(([key, expected]) => String(row[key]) === expected))
           } else if (name === 'insert' || name === 'update' || name === 'upsert' || name === 'delete') write = { type: name, payload: column }
+          else if (name === 'order') sorts.push([column, value?.ascending === false ? -1 : 1])
+          else if (name === 'limit') page = [0, column]
           else if (name === 'range') page = [column, value + 1]
           else if (name === 'single' || name === 'maybeSingle') one = name
           return builder
@@ -51,7 +63,8 @@ function createFakeSupabase(db) {
     function run() {
       let result
       if (write?.type === 'insert' || write?.type === 'upsert') {
-        result = [].concat(write.payload).map(item => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(table === 'projects' && { is_archived: false }), ...item }))
+        result = [].concat(write.payload).map(item => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(table === 'projects' && { is_archived: false }), seq: ++seq, ...item }))
+        if (write.type === 'insert' && clashes(table, result)) return { data: null, error: { code: '23505', message: 'duplicate key' } }
         rows(table).push(...result)
         result.forEach(row => afterInsert(table, row))
       } else {
@@ -59,6 +72,14 @@ function createFakeSupabase(db) {
         if (write?.type === 'update') result.forEach(row => { Object.assign(row, write.payload); afterUpdate(table, row) })
         if (write?.type === 'delete') db[table] = rows(table).filter(row => !result.includes(row))
       }
+      if (sorts.length > 0 && !write) {
+        result = [...result].sort((a, b) => {
+          for (const [key, direction] of sorts) if (a[key] !== b[key]) return (a[key] > b[key] ? 1 : -1) * direction
+          return 0
+        })
+      }
+      // Copies, as from a real database: a later update must not reach into what was read before it.
+      if (!write) result = result.map(row => ({ ...row }))
       if (page) result = result.slice(...page)
       if (!one) return { data: result, error: null, count: result.length }
       const error = one === 'single' && !result[0] ? { code: 'PGRST116', message: 'No rows' } : null

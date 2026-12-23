@@ -7,11 +7,11 @@ import { StatusBadge } from '@/components/shared/StatusBadge'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage } from '@/lib/toast'
+import { SMALL_BUTTON } from '@/modules/post/components/parts'
+import { when } from '@/modules/post/format'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { POST_AREA_LABELS, postService, type PostArea, type PostFlag, type PostOverview } from '@/services/post.service'
 
-const SMALL_BUTTON = `${FORM_BTN_SECONDARY} !h-8 text-[12px]`
-const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 const words = (key: string) => key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`).replace(/^./, letter => letter.toUpperCase())
 const plain = (value: unknown) => (value === null || value === '' ? 'nothing' : String(value))
 

@@ -224,3 +224,19 @@ export function countsTowardProjectLimit(projectRole: string | null, postRole: s
   const definition = getPostRole(postRole)
   return !(projectRole === 'post_member' && definition && (definition.external || definition.tier === 'auditor'))
 }
+
+/** Crew log custody and checks. Correcting, removing and retiring belong to the Post admins and the data department's heads. */
+export function managesMedia(post: PostAccess) {
+  return canPost(post, 'media', 'manage') && (post.tier !== 'dept_head' || post.department === 'data')
+}
+
+/** OTT executives follow the work, not who does it or which vendors are hired. */
+export function hidesPeople(post: PostAccess) {
+  return post.external && post.tier === 'executive'
+}
+
+/** The name on a log line, as this person may see it. Lines keep the writer's role title, which tells vendors apart. */
+export function visibleAuthor(post: PostAccess, author: { name: string; role: string }) {
+  const isVendor = Object.values(POST_ROLES).some(definition => definition.tier === 'vendor' && definition.title === author.role)
+  return hidesPeople(post) && isVendor ? { name: 'An outside vendor', role: '' } : author
+}

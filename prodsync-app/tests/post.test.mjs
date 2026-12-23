@@ -2,6 +2,7 @@ import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { canAccessRoute, getDefaultAuthorizedPath, isPostOnly, rememberInvitePath, toProjectUser } from '../src/features/auth/access-rules.ts'
 import { postTabsFor } from '../src/modules/post/tabs.ts'
+import { changedFields, isWebLink, optionalNumber, parseCodes, storageLevel, today } from '../src/modules/post/format.ts'
 import { POST_ROLES, resolvePostAccess } from '../../backend/src/utils/postRoles.ts'
 
 const store = new Map()
@@ -26,19 +27,20 @@ test('crew who also work in Post are not treated as Post-only, nor is someone wi
 })
 
 test('each role sees exactly its own tabs', () => {
+  const work = ['pipeline', 'media']
   const expected = {
-    admin: ['units', 'team', 'vendors', 'audit', 'flags'],
-    executive: ['units', 'team', 'vendors', 'audit'],
-    auditor: ['units', 'team', 'vendors', 'audit', 'flags'],
-    dept_head: ['units', 'team', 'audit'],
-    crew: ['units'],
-    qc: ['units', 'audit'],
-    vendor: [],
+    admin: ['units', ...work, 'team', 'vendors', 'audit', 'flags'],
+    executive: ['units', ...work, 'team', 'vendors', 'audit'],
+    auditor: ['units', ...work, 'team', 'vendors', 'audit', 'flags'],
+    dept_head: ['units', ...work, 'team', 'audit'],
+    crew: ['units', ...work],
+    qc: ['units', ...work, 'audit'],
+    vendor: work,
   }
   for (const [key, role] of Object.entries(POST_ROLES)) {
     const projectRole = ['executive_producer', 'line_producer'].includes(key) ? key : 'post_member'
     const access = resolvePostAccess({ projectRole, postRole: key, vendorId: role.tier === 'vendor' ? 'v1' : null })
-    assert.deepEqual(postTabsFor(access), key === 'ott_post_executive' ? ['units', 'audit'] : expected[role.tier], role.title)
+    assert.deepEqual(postTabsFor(access), key === 'ott_post_executive' ? ['units', ...work, 'audit'] : expected[role.tier], role.title)
   }
   const owner = resolvePostAccess({ projectRole: 'executive_producer', isOwner: true })
   assert.deepEqual(postTabsFor(owner), expected.admin, 'the owner can set everything up')
@@ -70,4 +72,24 @@ test('a tampered or unrelated saved path never becomes a redirect', () => {
     rememberInvitePath(path, false)
     assert.equal(getDefaultAuthorizedPath(), '/projects', path)
   }
+})
+
+test('shot codes can be pasted one per line or with commas, in any mess', () => {
+  assert.deepEqual(parseCodes(' VFX_010\r\n\nVFX_020, VFX_030,,\n '), ['VFX_010', 'VFX_020', 'VFX_030'])
+  assert.deepEqual(parseCodes(' \n, '), [])
+})
+
+test('only real web addresses become links', () => {
+  assert.ok(isWebLink('https://files.test/a.mov') && isWebLink('HTTP://files.test'))
+  for (const link of ['javascript:alert(1)', ' https://x', 'data:text/html,x', '/Volumes/SAN/a.mov', '//evil.test', 'ftp://x']) assert.equal(isWebLink(link), false, link)
+})
+
+test('storage warns at 85% and alarms at 95%', () => {
+  assert.deepEqual([[0, 100], [84.9, 100], [85, 100], [94.9, 100], [95, 100], [100, 100], [0, 0]].map(([used, capacity]) => storageLevel(used, capacity).tone), ['ok', 'ok', 'low', 'low', 'full', 'full', 'ok'])
+})
+
+test('forms send only what changed, and an empty number stays unknown', () => {
+  assert.deepEqual(changedFields({ a: 1, b: null, c: 'x' }, { a: 1, b: 'new', c: '' }), { b: 'new', c: '' })
+  assert.deepEqual([optionalNumber(''), optionalNumber(' '), optionalNumber('0'), optionalNumber('1.5')], [null, null, 0, 1.5])
+  assert.match(today(), /^\d{4}-\d{2}-\d{2}$/)
 })
