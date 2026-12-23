@@ -71,7 +71,10 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     project.id === liveProject?.id ? liveProject : project,
   )
 
+  const hasProjectList = accessibleProjectsQ.isSuccess
   useEffect(() => {
+    // Until the list is here nothing says the open project is gone, and forgetting it would open another one on every refresh.
+    if (!hasProjectList) return
     if (!resolvedActiveProjectId) {
       if (activeProjectId !== null || activeProjectCurrency !== 'INR') {
         setActiveProject(null, 'INR')
@@ -89,6 +92,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     activeProjectCurrency,
     activeProjectFallback?.currency,
     activeProjectId,
+    hasProjectList,
     liveProject?.currency,
     resolvedActiveProjectId,
     setActiveProject,
