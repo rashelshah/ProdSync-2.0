@@ -238,11 +238,13 @@ postRouter.delete('/units/:unitId', requirePost('setup', 'manage'), asyncHandler
       adminClient.from('post_deliverables').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).is('deleted_at', null),
       adminClient.from('post_clearances').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).is('deleted_at', null),
       adminClient.from('post_cues').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id),
+      // Issued POs do not hold an episode back: they cannot be moved, and keep its name.
+      adminClient.from('post_orders').select('id', { count: 'exact', head: true }).eq('project_id', actor.projectId).eq('unit_id', unit.id).in('status', ['requested', 'quoted', 'pending']),
     ])).flatMap(({ count, error }, index) => {
       if (error) throw error
-      return count ? [`${count} ${['pipeline', 'delivery checklist', 'clearance', 'music cue'][index]} ${count === 1 ? 'item' : 'items'}`] : []
+      return count ? [`${count} ${['pipeline', 'delivery checklist', 'clearance', 'music cue', 'open vendor order'][index]} ${count === 1 ? 'item' : 'items'}`] : []
     })
-    if (inUse.length > 0) throw new HttpError(409, `This still has ${inUse.join(', ')}. Move, omit or remove them first.`)
+    if (inUse.length > 0) throw new HttpError(409, `This still has ${inUse.join(', ')}. Move, omit, cancel or remove them first.`)
   }
   const mark = (deleted_at: string | null) => adminClient.from('post_units').update({ deleted_at }).eq('project_id', actor.projectId).eq('id', unit.id)
   await assertUnused()

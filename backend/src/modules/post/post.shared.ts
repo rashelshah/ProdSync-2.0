@@ -59,9 +59,15 @@ export function unitLabel(unit: { kind: string; number: number; title: string })
 
 /** Episodes and reels, in order. */
 export async function loadUnits(projectId: string) {
-  const { data, error } = await adminClient.from('post_units').select('id, kind, number, title').eq('project_id', projectId).is('deleted_at', null).order('kind').order('number')
+  return (await loadAllUnits(projectId)).filter(unit => !unit.removed).map(({ id, label }) => ({ id, label }))
+}
+
+/** Removed ones too: money spent on an episode keeps saying which one it was. */
+export async function loadAllUnits(projectId: string) {
+  const { data, error } = await adminClient.from('post_units').select('id, kind, number, title, deleted_at').eq('project_id', projectId).order('kind').order('number')
   if (error) throw error
-  return ((data ?? []) as Array<{ id: string; kind: string; number: number; title: string }>).map(unit => ({ id: unit.id, label: unitLabel(unit) }))
+  return ((data ?? []) as Array<{ id: string; kind: string; number: number; title: string; deleted_at: string | null }>)
+    .map(unit => ({ id: unit.id, label: unit.deleted_at ? `${unitLabel(unit)} (removed)` : unitLabel(unit), removed: Boolean(unit.deleted_at) }))
 }
 
 interface MemberRow {

@@ -12,7 +12,11 @@ export function usePostAction(projectId: string) {
     },
     onError: error => showError(resolveErrorMessage(error, 'That did not work. Please try again.')),
     // Also after a failure: it often means someone else changed the same thing.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['post', projectId] }),
+    onSettled: async () => {
+      // Lets a drawer that onDone closed go first, or it would ask again for what was just removed and report it missing.
+      await new Promise(resolve => setTimeout(resolve))
+      await queryClient.invalidateQueries({ queryKey: ['post', projectId] })
+    },
   })
   return {
     busy: mutation.isPending,

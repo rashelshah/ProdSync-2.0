@@ -93,7 +93,7 @@ const files = () => Object.keys(db.__storage?.files ?? {}).length
 
 const order = key => db.post_orders.find(row => row.id === key)
 const request = async (extra = {}, as = 'supervisor') => ok(await call(as, 'POST', '/finance/orders', { vendorId: LAB, title: `Grade ${++count}`, ...extra }), 201).id
-const quote = (as, key, amount = 100_000, extra = {}) => call(as, 'POST', `/finance/orders/${key}/quotes`, form({ version: order(key)?.version ?? 0, amount, ...extra }, extra.file ?? null))
+const quote = (as, key, amount = 100_000, extra = {}) => call(as, 'POST', `/finance/orders/${key}/quotes`, form({ version: order(key)?.version ?? 0, seen: order(key)?.updated_at ?? '', amount, ...extra }, extra.file ?? null))
 const step = (as, key, action, extra = {}) => call(as, 'POST', `/finance/orders/${key}/decision`, { action, status: order(key)?.status ?? 'requested', version: order(key)?.version ?? 0, note: 'Because', ...extra })
 const pending = async (amount, extra = {}) => { const key = await request(extra); ok(await quote('lab', key, amount), 201); ok(await step('di head', key, 'send')); return key }
 const issued = async (amount = 100_000) => { const key = await pending(amount); ok(await step('owner', key, 'approve')); return key }
@@ -326,6 +326,7 @@ test('an invoice needs its document, a number and sensible dates, and refusals l
   refused(await bill('lab', key, { invoiceDate: '' }), 400)
   refused(await bill('lab', key, { invoiceDate: '2026-02-31' }), 400, /valid date/)
   refused(await bill('lab', key, { dueDate: '2026-11-30' }), 400, /due date/)
+  refused(await bill('lab', key, { invoiceDate: '2099-01-01' }), 400, /future/)
   refused(await bill('lab', key, { gst: 40_001 }), 400, /tax/)
   refused(await bill('lab', key, { amount: 0 }), 400, /amount/)
   await billed(key, { number: 'GL-1', amount: 100, gst: 0 })
@@ -543,4 +544,90 @@ test('a head reads the money trail of their own department only', async () => {
   ok(await call('owner', 'PUT', '/finance/limit', { limit: 5 }))
   const seen = async as => ok(await call(as, 'GET', '/audit')).entries.filter(entry => entry.area === 'finance').length
   assert.deepEqual([await seen('music head'), await seen('di head'), await seen('supervisor'), await seen('ott exec'), await seen('qc')], [0, 4, 5, 0, 0])
+})
+
+// ─── Found while trying to break it ──────────────────────────────────────────
+
+test('crew who become the only head do not leave their own claims stuck', async () => {
+  const key = await sent('colorist')
+  const row = name => db.project_members.find(entry => entry.user_id === id(name) && entry.project_id === A)
+  row('di head').post_role = 'di_colorist'
+  row('colorist').post_role = 'di_producer'
+  try {
+    refused(await settle('colorist', key, 'verify'), 403, /your own claim/)
+    assert.equal((await claims('supervisor')).claims[0].canLock, true)
+    // With a second head it goes to them, as usual.
+    row('di head').post_role = 'di_producer'
+    refused(await settle('supervisor', key, 'lock'), 409, /department head/)
+    ok(await settle('di head', key, 'verify'))
+    ok(await settle('supervisor', key, 'lock'))
+  } finally {
+    row('di head').post_role = 'di_producer'
+    row('colorist').post_role = 'di_colorist'
+  }
+})
+
+test('a claim sent back to someone who has left can be cleared by a Post admin, but not one still waiting', async () => {
+  const key = await sent('colorist')
+  refused(await call('supervisor', 'DELETE', `/overheads/claims/${key}`), 409, /Send it back/)
+  ok(await settle('di head', key, 'return'))
+  for (const as of ['di head', 'accountant']) refused(await call(as, 'DELETE', `/overheads/claims/${key}`), 403)
+  for (const as of ['mixer', 'owner']) refused(await call(as, 'DELETE', `/overheads/claims/${key}`), 404)
+  assert.equal((await claims('supervisor')).claims[0].canRemove, true)
+  ok(await call('supervisor', 'DELETE', `/overheads/claims/${key}`))
+  assert.deepEqual((await claims('supervisor', 'all')).claims, [])
+})
+
+test('someone who moved from a vendor to the crew cannot rewrite the vendor\'s claim as theirs', async () => {
+  const key = await sent('trucks', { kind: 'outdoor' })
+  const row = db.project_members.find(entry => entry.user_id === id('trucks'))
+  Object.assign(row, { post_role: 'post_runner', vendor_id: null })
+  try {
+    refused(await call('trucks', 'POST', `/overheads/claims/${key}`, form({ kind: 'food', claimedOn: '2026-12-01', description: 'x', amount: 1, version: 1 })), 403)
+    refused(await call('trucks', 'DELETE', `/overheads/claims/${key}`), 403)
+  } finally { Object.assign(row, { post_role: 'outdoor_vendor', vendor_id: TRUCKS }) }
+})
+
+test('an episode with an open vendor order stays; one with only an issued PO can go, and the PO keeps its name', async () => {
+  const unit = db.post_units.find(row => row.id === EP1)
+  for (const table of ['post_tasks', 'post_deliverables', 'post_clearances', 'post_cues']) db[table] ??= []
+  const key = await request({ unitId: EP1 })
+  refused(await call('supervisor', 'DELETE', `/units/${EP1}`), 409, /1 open vendor order item\. Move, omit, cancel/)
+  ok(await quote('lab', key), 201); ok(await step('di head', key, 'send')); ok(await step('owner', key, 'approve'))
+  try {
+    ok(await call('supervisor', 'DELETE', `/units/${EP1}`))
+    assert.equal((await finance('lab')).orders[0].unitLabel, 'Episode 1: Pilot (removed)')
+    assert.deepEqual((await finance('supervisor')).units, [], 'but nothing new can be ordered for it')
+    refused(await call('supervisor', 'POST', '/finance/orders', { vendorId: LAB, title: 'x', unitId: EP1 }), 400, /no longer exists/)
+    assert.match((await call('accountant', 'GET', '/finance/export?list=orders')).raw, /Episode 1: Pilot \(removed\)/)
+  } finally { unit.deleted_at = null }
+})
+
+test('a quote for work that was described differently when the vendor read it does not count', async () => {
+  const key = await request({ brief: 'Grade the pilot' })
+  const read = (await finance('lab')).orders[0].updatedAt
+  ok(await call('di head', 'PATCH', `/finance/orders/${key}`, { brief: 'Grade the pilot and the trailer' }))
+  refused(await quote('lab', key, 100, { seen: read }), 409, /then quote/)
+  refused(await quote('lab', key, 100, { seen: undefined }), 400)
+  ok(await quote('lab', key, 150), 201)
+})
+
+test('all claims at once, however old', async () => {
+  await sent('colorist', { claimedOn: '2019-05-04' })
+  await sent('mixer', { claimedOn: '2026-12-01' })
+  assert.equal((await claims('supervisor', 'all')).claims.length, 2)
+  assert.equal((await claims('colorist', 'all')).claims.length, 1)
+  assert.match((await call('accountant', 'GET', '/overheads/export?view=all')).raw, /2019-05-04/)
+})
+
+test('a quote that expires while waiting stays on the list of whoever has to ask for a new one', async () => {
+  const key = await request()
+  ok(await quote('lab', key), 201)
+  order(key).valid_until = '2020-01-01'
+  assert.equal((await finance('di head')).orders[0].waitsForYou, true)
+  Object.assign(order(key), { status: 'pending', sent_by: id('di head') })
+  const [seen] = (await finance('owner')).orders
+  assert.deepEqual([seen.canApprove, seen.canSendBack, seen.waitsForYou], [false, true, true])
+  assert.equal((await finance('di head')).orders[0].waitsForYou, false)
+  assert.equal((await finance('lab')).orders[0].waitsForYou, false)
 })
