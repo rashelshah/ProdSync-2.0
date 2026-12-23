@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isPostOnly } from '@/features/auth/access-rules'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { useProjectWorkflow } from '@/features/workflow/projectWorkflow'
 import { alertsService } from '@/services/alerts.service'
@@ -7,11 +9,12 @@ export function useProjectAlerts() {
   const queryClient = useQueryClient()
   const { activeProjectId } = useResolvedProjectContext()
   const { phase } = useProjectWorkflow()
+  const postOnly = isPostOnly(useProjectUser())
 
   const alertsQuery = useQuery({
     queryKey: ['alerts', activeProjectId],
     queryFn: () => alertsService.getAlerts(activeProjectId!),
-    enabled: Boolean(activeProjectId),
+    enabled: Boolean(activeProjectId) && !postOnly,
     staleTime: 15_000,
   })
 

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
-import { APP_NAV_ITEMS, canAccessRoute, type AppRouteId } from '@/features/auth/access-rules'
+import { APP_NAV_ITEMS, canAccessRoute, isPostOnly, type AppRouteId } from '@/features/auth/access-rules'
 import { isProducerUser } from '@/features/auth/role-capabilities'
 import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
@@ -117,6 +117,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
       { routeId: 'camera' },
       { routeId: 'expenses', label: 'Art Department' },
       { routeId: 'locations' },
+      { routeId: 'post' },
       { routeId: 'approvals' },
       { routeId: 'reports' },
       { routeId: 'settings' },
@@ -139,6 +140,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'post_production',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'post' },
       { routeId: 'screenplay' },
       { routeId: 'budget' },
       { routeId: 'projects', label: 'Project Workspace' },
@@ -163,6 +165,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'completed',
     nav: [
       { routeId: 'dashboard' },
+      { routeId: 'post' },
       { routeId: 'budget' },
       { routeId: 'projects', label: 'Project Workspace' },
       { routeId: 'reports' },
@@ -192,7 +195,11 @@ export function getWorkflowPhaseConfig(phase: ProjectPhase | null | undefined) {
 }
 
 export function getPhaseNavItems(user: ProjectUser | null, phase: ProjectPhase | null | undefined) {
-  return getWorkflowPhaseConfig(phase).nav.flatMap(entry => {
+  // It is all they have, so it is there whatever phase the project is in.
+  const nav = isPostOnly(user)
+    ? [{ routeId: 'projects' as const, label: 'Project Workspace' }, { routeId: 'post' as const, label: undefined }]
+    : getWorkflowPhaseConfig(phase).nav
+  return nav.flatMap(entry => {
     const item = itemForRoute(entry.routeId)
     return item && canAccessRoute(user, entry.routeId) ? [{ ...item, label: entry.label ?? item.label }] : []
   })

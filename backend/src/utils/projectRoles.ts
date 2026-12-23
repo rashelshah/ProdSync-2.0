@@ -73,6 +73,8 @@ export const PROJECT_ROLES: Record<string, ProjectRoleDefinition> = {
   actor_coordinator: define('Actor Coordinator', 'HOD', 'actors', ['screenplay', 'actors', 'accommodation', 'crew', 'food-beverages', 'locations']),
   junior_artist_coordinator: define('Junior Artist Coordinator', 'CREW', 'actors', ['screenplay', 'actors', 'accommodation', 'crew']),
   crew_member: define('Crew Member', 'CREW', 'production', ['screenplay', 'crew']),
+  // Only in Post Production, often from another company: projectAccessMiddleware keeps them out of everything else.
+  post_member: define('Post Production', 'CREW', 'post', []),
 }
 
 export function getRoleDefinition(projectRole?: string | null): ProjectRoleDefinition | null {

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PageLoader } from '@/components/system/SystemStates'
+import { getDefaultAuthorizedPath } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { supabase } from '@/lib/supabase'
 import { showError, showSuccess } from '@/lib/toast'
@@ -49,7 +50,7 @@ export function GoogleAuthCallback() {
       }
 
       showSuccess('Welcome back!', { id: 'auth-google-callback' })
-      navigate('/projects', { replace: true })
+      navigate(getDefaultAuthorizedPath(), { replace: true })
     })()
   }, [finalizeGoogleSignIn, navigate])
 

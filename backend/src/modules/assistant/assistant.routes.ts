@@ -179,7 +179,9 @@ const SCREENPLAY_PATH = /^\/api\/projects\/[^/]+\/screenplay(?=\/|$)/
 // Files, or the whole script at once: too much for a chat, and the reader and download are logged per person.
 const SCREENPLAY_FILE_PATH = /\/screenplay\/(upload|scripts\/[^/]+\/(read|download))(\/|$)/
 const AI_BUDGET_PATH = /\/screenplay\/(ai-budget|rate-card)(\/|$)/
-const BLOCKED_PREFIXES = ['/api/assistant', '/api/auth', '/api/public', '/api/map', '/api/location']
+// It can hand out access to people outside the production, so that stays a deliberate click.
+const POST_PATH = /^\/api\/projects\/[^/]+\/post(\/|$)/
+const BLOCKED_PREFIXES = ['/api/post-invites', '/api/assistant', '/api/auth', '/api/public', '/api/map', '/api/location']
 const NON_PROJECT_SEGMENTS = new Set(['join-requests', 'preview', 'join'])
 const DESTRUCTIVE_PATTERNS = [/\/approve$/, /\/reject$/, /\/pay$/, /\/phase$/, /\/members\//, /\/ai-budget\/run$/, /^\/api\/projects\/join-requests\//]
 
@@ -206,8 +208,12 @@ function matchesPrefix(path: string, prefix: string) {
 
 /** Returns why the call is not allowed, or null when it may go ahead. The API itself still enforces permissions. */
 export function checkApiCall(input: z.infer<typeof apiRequestInput>, scope: Pick<Scope, 'projectId' | 'projectRole'>): string | null {
-  const { method, path } = input
+  const { method } = input
+  // Routes ignore upper and lower case, so these rules must too.
+  const path = input.path.toLowerCase()
   if (BLOCKED_PREFIXES.some(prefix => matchesPrefix(path, prefix))) return 'That API area is not available to the assistant.'
+
+  if (POST_PATH.test(path)) return 'Post Production is not available to the assistant yet. Point the user to the Post Production page.'
 
   const isDestructive = method === 'DELETE' || DESTRUCTIVE_PATTERNS.some(pattern => pattern.test(path))
   if (isDestructive && method !== 'GET' && !input.confirmed_by_user) {
@@ -221,7 +227,7 @@ export function checkApiCall(input: z.infer<typeof apiRequestInput>, scope: Pick
     named.push(segments[2])
   }
   for (const id of named.filter(value => value !== undefined && value !== null && value !== '')) {
-    if (String(id) !== scope.projectId) {
+    if (String(id).toLowerCase() !== scope.projectId?.toLowerCase()) {
       return scope.projectId
         ? 'The assistant can only act on the project the user currently has open.'
         : 'No project is open. Ask the user to open the project first.'
@@ -462,6 +468,7 @@ assistantRouter.post(
     if (payload.projectId) {
       const access = await getProjectAccess(payload.projectId, userId)
       if (!access.isMember && !access.isOwner) throw new HttpError(403, 'You are not a member of this project.')
+      if (access.projectRole === 'post_member') throw new HttpError(403, 'The assistant is not available for Post Production access.')
       projectRole = access.projectRole
     }
     // Loop back to this same server, on the port this request came in on.

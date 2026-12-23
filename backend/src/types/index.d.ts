@@ -1,4 +1,5 @@
 import type { AuthenticatedUserContext } from '../services/auth.service'
+import type { PostAccess } from '../utils/postRoles'
 
 declare global {
   function require(name: string): any
@@ -27,6 +28,7 @@ declare global {
         projectRole: string | null
         department: string | null
         isOwner: boolean
+        post: PostAccess | null
       }
     }
   }

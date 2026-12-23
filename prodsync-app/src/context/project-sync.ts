@@ -60,6 +60,7 @@ export async function invalidateProjectData(
       ['actors-payments', projectId],
       ['actors-looks', projectId],
       ['actors-alerts', projectId],
+      ['post', projectId],
       ['screenplay-scenes', projectId],
       ['screenplay-scripts', projectId],
       ['screenplay-script-read', projectId],

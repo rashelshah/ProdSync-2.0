@@ -6,6 +6,8 @@ import { pageSettleVariants } from '@/lib/motion'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
 import { usePreviewModeStore } from '@/features/auth/previewMode.store'
+import { isPostOnly } from '@/features/auth/access-rules'
+import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { useProjectWorkflow } from '@/features/workflow/projectWorkflow'
 import { AssistantWidget } from '@/components/assistant/AssistantWidget'
@@ -18,6 +20,7 @@ const SIDEBAR_COLLAPSED_WIDTH = 76
 export function AppLayout({ children }: { children?: ReactNode }) {
   const location = useLocation()
   const { activeProjectId } = useResolvedProjectContext()
+  const projectUser = useProjectUser()
   const { previewMember, exitPreview } = usePreviewModeStore()
   const { currentNavItem, isCurrentRouteHiddenByPhase, phase } = useProjectWorkflow()
   const isPreviewBannerVisible = Boolean(previewMember && previewMember.projectId === activeProjectId)
@@ -126,7 +129,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
       </div>
 
       <OnboardingNudges />
-      <AssistantWidget />
+      {isPostOnly(projectUser) ? null : <AssistantWidget />}
     </div>
   )
 }
