@@ -1,13 +1,21 @@
 import type { NextFunction, Request, Response } from 'express'
+import multer from 'multer'
 import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
+import { assertValidUploadedFiles } from '../../utils/fileValidation'
 import { HttpError } from '../../utils/httpError'
 import { getPostRole, postCan, resolvePostAccess, type PostAccess, type PostAction, type PostArea } from '../../utils/postRoles'
 import { resolveProjectRole } from '../../utils/projectRoles'
 
-export const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a valid date.')
+/** The first digit keeps out the year 0000, which the database does not have, and half-typed years. */
+export const dateSchema = z.string().regex(/^[12]\d{3}-\d{2}-\d{2}$/, 'Use a valid date.')
   // Date.parse alone turns 31 February into 3 March.
   .refine(value => !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value), 'Use a valid date.').nullable()
+
+/** From a form that was sent along with a file, an empty date is an empty text. */
+export const optionalDateSchema = z.preprocess((value: unknown) => (value === '' || value === undefined ? null : value), dateSchema)
+
+export const moneySchema = z.coerce.string().trim().regex(/^\d{1,10}(\.\d{1,2})?$/, 'Enter an amount like 1500 or 1500.50.').transform(Number)
 
 export function actorOf(req: Request) {
   const post = req.projectAccess?.post
@@ -134,4 +142,20 @@ export const toCsv = (lines: unknown[][]) => `\uFEFF${lines.map(line => line.map
 export function throwConflict(error: { code?: string; message?: string }): never {
   if (error.code === 'PT409') throw new HttpError(409, error.message || 'Someone else just changed this. Reload and try again.')
   throw error
+}
+
+const MAX_FILE_BYTES = 15 * 1024 * 1024
+
+/** One PDF or photo, in the form field "file". */
+export const documentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE_BYTES, files: 1 } }).single('file')
+
+/** The document sent along, checked, with a name fit to show; or null when there is none. */
+export function sentDocument(req: Request) {
+  const file = (req as unknown as { file?: Express.Multer.File }).file
+  if (!file) return null
+  assertValidUploadedFiles([file], { allowedKinds: ['pdf', 'jpeg', 'png', 'webp', 'heic'], maxImageBytes: MAX_FILE_BYTES, maxPdfBytes: MAX_FILE_BYTES })
+  // Browsers send the name as UTF-8, which the upload library reads as Latin-1.
+  const fullName = Buffer.from(file.originalname, 'latin1').toString('utf8').replace(/[\u0000-\u001f]/g, '').trim()
+  // Spread, so an emoji at the cut is not split in half.
+  return { file, name: [...fullName].slice(0, 200).join('') || 'Document' }
 }

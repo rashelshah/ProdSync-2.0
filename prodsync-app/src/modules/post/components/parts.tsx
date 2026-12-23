@@ -157,3 +157,58 @@ export function DecisionForm({ seen, label, noteLabel = 'Note', noteRequired, no
     </form>
   )
 }
+
+const DOCUMENTS = 'application/pdf,image/jpeg,image/png,image/webp,image/heic'
+const MAX_DOCUMENT_BYTES = 15 * 1024 * 1024
+
+/** One PDF or photo to send along with a form. */
+export function DocumentField({ label, required, hint, className, onPick }: { label: string; required?: boolean; hint?: string; className?: string; onPick: (file: File | null) => void }) {
+  return (
+    <FormField label={label} required={required} hint={hint ?? 'PDF or photo, up to 15 MB'} className={className}>
+      <input
+        type="file"
+        aria-label={label}
+        required={required}
+        accept={DOCUMENTS}
+        className={`${FORM_INPUT_CLASS} !h-auto py-2 text-[13px] file:mr-3 file:rounded-full file:border-0 file:bg-[color:var(--app-surface-muted)] file:px-3 file:py-1 file:text-[12px] file:text-[color:var(--app-text)]`}
+        onChange={event => {
+          const file = event.target.files?.[0] ?? null
+          // The form then says so itself, in the reader's language or ours, and does not send.
+          event.target.setCustomValidity(file && file.size > MAX_DOCUMENT_BYTES ? 'Files can be at most 15 MB.' : '')
+          event.target.reportValidity()
+          onPick(file)
+        }}
+      />
+    </FormField>
+  )
+}
+
+/** Takes 2,50,000 as well as 250000. */
+export function MoneyField({ label, value, required, hint, onChange }: { label: string; value: string; required?: boolean; hint?: string; onChange: (value: string) => void }) {
+  return <FormField label={label} required={required} hint={hint}><input aria-label={label} required={required} inputMode="decimal" pattern="\d{1,10}(\.\d{1,2})?" title="An amount like 1500 or 1500.50" className={FORM_INPUT_CLASS} value={value} onChange={event => onChange(event.target.value.replace(/[,₹\s]/g, ''))} /></FormField>
+}
+
+/** A link to a private document, or just its name when it cannot be opened. */
+export function DocumentLink({ name, url }: { name: string; url: string | null }) {
+  return url
+    ? <a href={url} target="_blank" rel="noopener noreferrer" className="break-all text-[13.5px] text-[color:var(--app-accent)] underline underline-offset-2">{name}</a>
+    : <span className="break-all text-[13.5px]">{name}</span>
+}
+
+export function Tiles({ tiles }: { tiles: Array<[string, ReactNode, string?]> }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-[color:var(--app-border)] py-4 sm:grid-cols-3 lg:grid-cols-6">
+      {tiles.map(([label, value, note]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-[12px] text-[color:var(--app-muted)]">{label}</dt>
+          <dd className="truncate text-[17px] font-semibold tabular-nums text-[color:var(--app-text)]">{value}</dd>
+          {note ? <dd className="text-[11.5px] text-[color:var(--app-muted)]">{note}</dd> : null}
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+export function YourTurn() {
+  return <p className="mt-1 text-[12px] font-medium text-[color:var(--app-accent)]">Waiting for you</p>
+}

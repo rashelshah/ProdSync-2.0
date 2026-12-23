@@ -1,5 +1,5 @@
 import type { Milestone, SignsAs } from '@/services/postDelivery.service'
-import { formatDate } from '@/utils'
+import { formatCurrency, formatDate } from '@/utils'
 
 export const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
@@ -9,6 +9,15 @@ export const showDate = (date: string | null) => (date ? formatDate(`${date}T12:
 /** Only what was changed in a form, so saving it does not undo someone else's edit. */
 export const changedFields = <T extends object>(before: T, after: T) =>
   Object.fromEntries(Object.entries(after).filter(([key, value]) => before[key as keyof T] !== value)) as Partial<T>
+
+/** Whole amounts without decimals, others to the paisa. */
+export const money = (amount: number) => formatCurrency(amount, undefined, Number.isInteger(amount) ? 0 : 2)
+
+/** This month and the eleven before it, newest first, as '2026-12'. */
+export const recentMonths = (now = new Date()) => Array.from({ length: 12 }, (_, back) => {
+  const month = new Date(now.getFullYear(), now.getMonth() - back, 1)
+  return { value: `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`, label: month.toLocaleString('en-IN', { month: 'long', year: 'numeric' }) }
+})
 
 /** An empty number field is unknown, not zero. */
 export const optionalNumber = (value: string) => (value.trim() === '' ? null : Number(value))

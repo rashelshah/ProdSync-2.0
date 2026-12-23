@@ -18,8 +18,10 @@ import {
 import { getRoleDefinition, resolveProjectRole } from '../../utils/projectRoles'
 import { assertProjectSlot } from '../projects/projects.routes'
 import { deliveryRouter } from './post.delivery.routes'
+import { financeRouter } from './post.finance.routes'
 import { legalRouter } from './post.legal.routes'
 import { mediaRouter } from './post.media.routes'
+import { overheadsRouter } from './post.overheads.routes'
 import { pipelineRouter } from './post.pipeline.routes'
 import { actorOf, audit, dateSchema, toCsv, loadMembers, loadPostVendor, loadVendors, requirePost, unitLabel, userNames } from './post.shared'
 
@@ -138,6 +140,8 @@ postRouter.use('/media', mediaRouter)
 postRouter.use('/pipeline', pipelineRouter)
 postRouter.use('/deliverables', deliveryRouter)
 postRouter.use('/legal', legalRouter)
+postRouter.use('/finance', financeRouter)
+postRouter.use('/overheads', overheadsRouter)
 
 postRouter.get('/', asyncHandler(async (req, res) => {
   const { post, projectId } = actorOf(req)

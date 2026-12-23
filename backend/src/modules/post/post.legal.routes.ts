@@ -1,27 +1,23 @@
 import { Router } from 'express'
-import multer from 'multer'
 import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
 import { requireIdempotency } from '../../middleware/idempotency.middleware'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { withExportGuard } from '../../utils/exportGuard'
 import { removeFile, signedFileUrls, storeFile } from '../../utils/fileStorage'
-import { assertValidUploadedFiles } from '../../utils/fileValidation'
 import { HttpError } from '../../utils/httpError'
 import {
   approvesClearances, CLEARANCE_KINDS, CLEARANCE_OPEN, CUE_USAGES, isExpired, known, managesClearance, opensLicences,
   type ClearanceStatus,
 } from '../../utils/postDelivery'
 import { hidesPeople, type PostAccess } from '../../utils/postRoles'
-import { actorOf, audit, canHire, dateSchema, fetchAll, loadUnits, loadVendors, requirePost, throwConflict, toCsv } from './post.shared'
+import { actorOf, audit, canHire, dateSchema, documentUpload, fetchAll, loadUnits, loadVendors, requirePost, sentDocument, throwConflict, toCsv } from './post.shared'
 
 // Clearances, licences and music cue sheets: /api/projects/:projectId/post/legal
 export const legalRouter = Router({ mergeParams: true })
 legalRouter.use(requirePost('legal', 'read'))
 
-const MAX_FILE_BYTES = 15 * 1024 * 1024
 const MAX_FILES = 20
-const licenceUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE_BYTES, files: 1 } })
 
 const id = z.string().uuid()
 const text = (max: number) => z.string().trim().max(max)
@@ -316,15 +312,11 @@ const gateLicence = asyncHandler(async (req, _res, next) => {
   next()
 })
 
-legalRouter.post('/clearances/:clearanceId/files', gateLicence, requireIdempotency('post:clearances:file'), licenceUpload.single('file'), asyncHandler(async (req, res) => {
+legalRouter.post('/clearances/:clearanceId/files', gateLicence, requireIdempotency('post:clearances:file'), documentUpload, asyncHandler(async (req, res) => {
   const actor = actorOf(req)
-  const file = (req as unknown as { file?: Express.Multer.File }).file
-  if (!file) throw new HttpError(400, 'Choose a file.')
-  assertValidUploadedFiles([file], { allowedKinds: ['pdf', 'jpeg', 'png', 'webp', 'heic'], maxImageBytes: MAX_FILE_BYTES, maxPdfBytes: MAX_FILE_BYTES })
-  // Browsers send the name as UTF-8, which the upload library reads as Latin-1.
-  const fullName = Buffer.from(file.originalname, 'latin1').toString('utf8').replace(/[\u0000-\u001f]/g, '').trim()
-  // Spread, so an emoji at the cut is not split in half.
-  const name = [...fullName].slice(0, 200).join('') || 'Document'
+  const document = sentDocument(req)
+  if (!document) throw new HttpError(400, 'Choose a file.')
+  const { file, name } = document
   const row = await loadClearance(actor.projectId, actor.post, req.params.clearanceId)
 
   const { storagePath } = await storeFile(actor.projectId, 'post-licences', file)
