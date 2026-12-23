@@ -155,7 +155,6 @@ export function RateCardDrawer({
       kicker="Unit Pricing"
       title="Project Budget Rate Card"
       subtitle="Default INR or USD unit rates applied when Gemini estimates script resources."
-      maxWidthClassName="max-w-2xl"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           {canEdit ? (
@@ -301,7 +300,7 @@ export function RateCardDrawer({
                     key={row.itemKey}
                     className="grid grid-cols-1 gap-2 py-2.5 sm:grid-cols-12 sm:items-center sm:gap-3"
                   >
-                    <div className="sm:col-span-6">
+                    <div className="sm:col-span-5">
                       <p className="text-[13px] font-medium text-[color:var(--app-text)]">
                         {row.label}
                       </p>
@@ -325,7 +324,7 @@ export function RateCardDrawer({
                         className={cn(FORM_INPUT_CLASS, 'h-8 text-[12px]')}
                       />
                     </div>
-                    <div className="flex items-center gap-1.5 sm:col-span-3">
+                    <div className="flex items-center gap-1.5 sm:col-span-4">
                       <span className="text-[11.5px] font-medium text-[color:var(--app-muted)]">
                         {row.currency}
                       </span>

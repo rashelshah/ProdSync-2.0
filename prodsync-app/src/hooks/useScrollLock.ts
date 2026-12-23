@@ -86,7 +86,7 @@ function subscribe(callback: () => void) {
   }
 }
 
-function getSnapshot() {
+export function isModalOpen() {
   return activeLockCount > 0
 }
 
@@ -95,5 +95,5 @@ function getServerSnapshot() {
 }
 
 export function useIsModalOpen() {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+  return useSyncExternalStore(subscribe, isModalOpen, getServerSnapshot)
 }

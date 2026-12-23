@@ -97,9 +97,9 @@ export function MediaTab({ projectId, me }: { projectId: string; me: PostOvervie
 
       {dialog?.type === 'drive' ? <DriveForm projectId={projectId} drive={dialog.drive} onClose={close} /> : null}
       {dialog?.type === 'move' ? <MoveForm dialog={dialog} recipients={media.data.recipients} busy={busy} onClose={close} onMove={move} /> : null}
-      {dialog?.type === 'history' ? <DriveHistory projectId={projectId} drive={dialog.drive} onClose={close} /> : null}
+      {dialog?.type === 'history' ? <DriveHistory key={dialog.drive.id} projectId={projectId} drive={dialog.drive} onClose={close} /> : null}
       {dialog?.type === 'roll' ? <RollForm projectId={projectId} roll={dialog.roll} drives={drives} onClose={close} /> : null}
-      {dialog?.type === 'checks' ? <RollChecks projectId={projectId} roll={dialog.roll} media={media.data} onClose={close} /> : null}
+      {dialog?.type === 'checks' ? <RollChecks key={dialog.roll.id} projectId={projectId} roll={dialog.roll} media={media.data} onClose={close} /> : null}
       {dialog?.type === 'storage' ? <StorageForm projectId={projectId} storage={dialog.storage} canManage={can.manage} onClose={close} /> : null}
       <ConfirmAppModal
         open={dialog?.type === 'retire'} title={dialog?.type === 'retire' ? `Retire ${dialog.drive.label}?` : ''} confirmLabel="Retire" isSubmitting={busy} onClose={close}

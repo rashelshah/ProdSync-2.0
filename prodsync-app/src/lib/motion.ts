@@ -58,14 +58,6 @@ export const drawerPanelVariants: Variants = {
       ease: PRODSYNC_EASE,
     },
   },
-  exit: {
-    opacity: 0.94,
-    x: '100%',
-    transition: {
-      duration: 0.2,
-      ease: PRODSYNC_EASE,
-    },
-  },
 }
 
 export const tabContentVariants: Variants = {
