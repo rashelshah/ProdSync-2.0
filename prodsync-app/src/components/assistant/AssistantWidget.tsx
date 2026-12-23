@@ -21,7 +21,7 @@ import { useModalAccessibility } from '@/components/shared/AppModal'
 import { useIsModalOpen } from '@/hooks/useScrollLock'
 import { useProject } from '@/context/ProjectContext'
 import { invalidateProjectData } from '@/context/project-sync'
-import { canAccessRoute } from '@/features/auth/access-rules'
+import { canAccessRoute, isPostOnly } from '@/features/auth/access-rules'
 import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useProjectsStore } from '@/features/projects/projects.store'
@@ -44,7 +44,10 @@ const ConflictResolutionModal = lazy(() =>
 )
 
 type ToolResult = { tool_use_id: string; name: string; content: string; is_error?: boolean }
-type PendingAction = { id: string; name: string; input: { target?: string; project_name?: string; confirmed_by_user?: boolean } & WardrobePhotosInput & ScriptInput }
+/** A change in Post Production, in the server's words. It runs only after the person clicks Confirm. */
+type Confirmation = { title: string; facts: Array<[string, string]> }
+type PostChange = { method?: string; path?: string; body?: unknown; confirm?: Confirmation }
+type PendingAction = { id: string; name: string; input: { target?: string; project_name?: string; confirmed_by_user?: boolean } & WardrobePhotosInput & ScriptInput & PostChange }
 type ChatResponse = { reply?: string; pendingAction?: PendingAction; changed?: boolean }
 /** Photos show in the open chat only; saved history keeps their file names. */
 type Bubble = { role: 'user' | 'assistant' | 'error'; text: string; photos?: string[] }
@@ -87,6 +90,7 @@ const PROJECT_PROMPTS = [
   { route: 'crew', text: 'Summarise today’s crew attendance' },
   { route: 'budget', text: 'How much of the budget has been spent?' },
 ] as const
+const POST_PROMPTS = ['What needs my attention?', 'What is due this week?', 'What is overdue?']
 const HUB_PROMPTS = ['Which projects am I part of?', 'What can you help me with?']
 
 /** Replies are plain text except for **bold**, `code` and "- " lists. Dates are kept on one line. */
@@ -182,6 +186,7 @@ export function AssistantWidget() {
   const setActiveProject = useProjectsStore(state => state.setActiveProject)
   const { activeProject } = useProject()
   const projectUser = useProjectUser()
+  const postOnly = isPostOnly(projectUser)
 
   // Same rule as the sidebar: on the Projects hub no project is open.
   const planningProjectId = pathname.match(/^\/projects\/([^/]+)\/planning/)?.[1]
@@ -205,6 +210,7 @@ export function AssistantWidget() {
   const [review, setReview] = useState<Review | null>(null)
   const reviewApplied = useRef(false)
   const uploadedScripts = useRef(new WeakSet<File>())
+  const [confirming, setConfirming] = useState<(Confirmation & { answer: (yes: boolean) => void }) | null>(null)
   const [replyWaiting, setReplyWaiting] = useState(false)
   // The conversation itself is kept by the server, per user. This holds the result of an import that ran
   // here but has not reached the server yet; it goes with the next message.
@@ -242,18 +248,46 @@ export function AssistantWidget() {
   }, [replyWaiting, isModalOpen, setOpen])
   useModalAccessibility(open, false, panel, close)
 
+  // Moving to another project, or signing out, answers a waiting change with Cancel.
+  const openProject = useRef(projectId)
+  useEffect(() => {
+    openProject.current = projectId
+    return () => confirming?.answer(false)
+  }, [confirming, projectId, user?.id])
+
   useEffect(() => {
     setAssistantBusy(Boolean(busy))
   }, [busy, setAssistantBusy])
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
-  }, [bubbles, busy])
+  }, [bubbles, busy, confirming])
 
   async function runAction(action: PendingAction): Promise<ToolResult> {
     const fail = (content: string): ToolResult => ({ tool_use_id: action.id, name: action.name, content, is_error: true })
     const done = (content: string): ToolResult => ({ tool_use_id: action.id, name: action.name, content })
     const { script, photos } = attached
+
+    if (action.name === 'api_request') {
+      const { method, path, body, confirm } = action.input
+      if (!method || !path || !confirm) return fail('The change could not be shown to the user, so it was not made.')
+      if (openProject.current !== projectId) return fail('The user has moved to another project, so the change was not made.')
+      setBusy('Waiting for your answer…')
+      setOpen(true)
+      const yes = await new Promise<boolean>(answer => setConfirming({ ...confirm, answer }))
+      setConfirming(null)
+      if (!yes) return fail('The user clicked Cancel. Nothing was changed. Do not try it again unless they ask.')
+      setBusy('Saving…')
+      try {
+        const response = await apiFetch(path.replace(/^\/api/, ''), { method, body: body ? JSON.stringify(body) : undefined })
+        const answer = `${response.status} ${await response.text()}`.slice(0, 20_000)
+        return response.ok ? done(answer) : fail(answer)
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : 'The change could not be sent.')
+      } finally {
+        void queryClient.invalidateQueries()
+      }
+    }
 
     if (action.name === 'save_wardrobe_photos' || action.name === 'upload_script') {
       if (!projectId) return fail('No project is open. Ask the user to open the project first.')
@@ -364,7 +398,7 @@ export function AssistantWidget() {
   }
 
   async function handleFiles(files: File[]) {
-    if (busy || reading || files.length === 0) return
+    if (busy || reading || files.length === 0 || postOnly) return
     const problems: string[] = []
     const photos: File[] = []
     let script: File | undefined
@@ -495,10 +529,10 @@ export function AssistantWidget() {
                 <h3 className="mt-4 text-lg font-semibold">How can I help?</h3>
                 <p className="mt-1 max-w-sm text-[13.5px] text-[color:var(--app-text-secondary)]">Ask a question or tell me what to change. I can only do what your role on this project allows.</p>
                 <div className="mt-6 grid w-full max-w-md gap-2">
-                  {(projectId ? PROJECT_PROMPTS.filter(prompt => canAccessRoute(projectUser, prompt.route)).map(prompt => prompt.text) : HUB_PROMPTS).map(prompt => (
+                  {(projectId ? (postOnly || pathname === '/post') ? POST_PROMPTS : PROJECT_PROMPTS.filter(prompt => canAccessRoute(projectUser, prompt.route)).map(prompt => prompt.text) : HUB_PROMPTS).map(prompt => (
                     <button key={prompt} type="button" disabled={Boolean(busy)} onClick={() => void send(prompt)} className={promptButton}>{prompt}</button>
                   ))}
-                  <button type="button" onClick={() => fileInput.current?.click()} className={promptButton}>{projectId ? 'Attach a wardrobe photo, script or budget sheet' : 'Create a project from a budget sheet (.xlsx, .csv)'}</button>
+                  {postOnly ? null : <button type="button" onClick={() => fileInput.current?.click()} className={promptButton}>{projectId ? 'Attach a wardrobe photo, script or budget sheet' : 'Create a project from a budget sheet (.xlsx, .csv)'}</button>}
                 </div>
               </div>
             ) : (
@@ -513,7 +547,22 @@ export function AssistantWidget() {
                     {bubble.role === 'assistant' ? formatReply(bubble.text) : bubble.text}
                   </Message>
                 ))}
-                {busy && (
+                {confirming ? (
+                  <Message from="assistant">
+                    <div role="group" aria-label="Confirm this change" className="space-y-3">
+                      <p className="font-semibold">{confirming.title}?</p>
+                      <dl className="space-y-1.5 text-[13px]">
+                        {confirming.facts.map(([name, value], index) => (
+                          <div key={index}><dt className="text-xs text-[color:var(--app-nav-text)]">{name}</dt><dd>{value}</dd></div>
+                        ))}
+                      </dl>
+                      <div className="flex gap-2">
+                        <button type="button" onClick={() => confirming.answer(true)} className="rounded-[10px] bg-[color:var(--app-accent)] px-3.5 py-2 text-[13px] font-medium text-[color:var(--app-accent-fg)] hover:bg-[color:var(--app-accent-strong)]">Confirm</button>
+                        <button type="button" onClick={() => confirming.answer(false)} className="rounded-[10px] border border-[color:var(--app-border-strong)] px-3.5 py-2 text-[13px] font-medium hover:bg-[color:var(--app-surface-hover)]">Cancel</button>
+                      </div>
+                    </div>
+                  </Message>
+                ) : busy && (
                   <Message from="assistant">
                     <span className="flex items-center gap-2.5 text-[color:var(--app-text-secondary)]">
                       <span className="flex gap-1 pt-1" aria-hidden="true">
@@ -563,9 +612,11 @@ export function AssistantWidget() {
                     event.target.value = ''
                   }}
                 />
-                <button type="button" onClick={() => fileInput.current?.click()} disabled={Boolean(busy) || reading} className={iconButton} aria-label={attachLabel} title={attachLabel}>
-                  {reading ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} /> : <Paperclip className="h-4 w-4" strokeWidth={1.75} />}
-                </button>
+                {postOnly ? null : (
+                  <button type="button" onClick={() => fileInput.current?.click()} disabled={Boolean(busy) || reading} className={iconButton} aria-label={attachLabel} title={attachLabel}>
+                    {reading ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} /> : <Paperclip className="h-4 w-4" strokeWidth={1.75} />}
+                  </button>
+                )}
                 <textarea
                   data-autofocus
                   value={input}

@@ -466,6 +466,9 @@ test('many shots at once are added together or not at all', async () => {
   db.post_tasks = db.post_tasks.filter(row => !row.code.startsWith('BULK_'))
 })
 
+// For the few tests that change rows behind the app's back, which nothing in the real app does.
+const rowsChanged = () => require('../src/modules/post/post.cache').postChanged(A)
+
 test('a shot follows its scene through a revision and survives the script being replaced', async () => {
   const shot = await newTask({ sceneId: id('scene 12') })
   const scene = db.script_scenes[0]
@@ -474,6 +477,7 @@ test('a shot follows its scene through a revision and survives the script being 
   // What the database does when the scene is deleted.
   db.script_scenes.shift()
   for (const row of db.post_tasks) if (row.scene_id === scene.id) row.scene_id = null
+  await rowsChanged()
   const { task: after } = ok(await task('vfx head', shot))
   assert.deepEqual([after.code, after.sceneNumber, after.scene, after.sceneGone], [shot.code, '12', null, true])
   ok(await post('vfx head', 'PATCH', `/pipeline/${shot.id}`, { title: 'Still editable' }))

@@ -330,17 +330,23 @@ test('what QC judges by cannot change under it; a due date can', async () => {
 
 // ─── Sign-off ────────────────────────────────────────────────────────────────
 
+// For the few tests that change rows behind the app's back, which nothing in the real app does.
+const rowsChanged = () => require('../src/modules/post/post.cache').postChanged(A)
+
 test('the three milestones open one after the other, and nothing is ready to deliver before all of it is done', async () => {
   assert.deepEqual(await statuses(), ['not_ready', 'not_ready', 'not_ready'])
   const cut = addTask('offline_edit', 'in_review')
   const shot = addTask('vfx_shot', 'in_progress')
+  await rowsChanged()
   assert.deepEqual((await milestone('picture_lock')).blockers, ['1 offline edit is not approved'])
   refused(await sign('director', 'picture_lock'), 409, /Not ready/)
   cut.status = 'approved'
+  await rowsChanged()
   assert.deepEqual(await statuses(), ['ready', 'not_ready', 'not_ready'])
   ok(await sign('director', 'picture_lock'), 201)
   refused(await sign('owner', 'picture_lock'), 409, /already/)
   shot.status = 'approved'
+  await rowsChanged()
   ok(await sign('director', 'finishing'), 201)
 
   const key = await inQc()
@@ -684,6 +690,7 @@ test('a song cleared for one episode does not count as cleared in another', asyn
   assert.equal((await sheet(EP2)).cues[0].cleared, true)
   // Narrowed to one episode afterwards: the other one loses it.
   clearanceRow(everywhere).unit_id = EP1
+  await rowsChanged()
   assert.deepEqual([(await sheet(EP2)).cues[0].cleared, (await sheet(EP2)).cues[0].clearanceId], [null, null])
 })
 
