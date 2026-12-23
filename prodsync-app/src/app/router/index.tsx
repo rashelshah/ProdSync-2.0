@@ -32,6 +32,8 @@ const ProjectPlanningWizard = lazy(() => import('@/modules/projects/components/P
 const ProjectBudget = lazy(() => import('@/modules/projects/components/ProjectPlanningWizard').then(module => ({ default: module.ProjectBudget })))
 const ProfileView = lazy(() => import('@/modules/profile/views/ProfileView').then(module => ({ default: module.ProfileView })))
 const ScreenplayView = lazy(() => import('@/modules/screenplay/views/ScreenplayView').then(module => ({ default: module.ScreenplayView })))
+const PostView = lazy(() => import('@/modules/post/views/PostView').then(module => ({ default: module.PostView })))
+const PostInviteView = lazy(() => import('@/modules/post/views/PostInviteView').then(module => ({ default: module.PostInviteView })))
 
 export function AppRouter() {
   return (
@@ -70,10 +72,12 @@ export function AppRouter() {
           <Route path="/accommodation" element={<RouteAccessGuard routeId="accommodation"><AccommodationView /></RouteAccessGuard>} />
           <Route path="/food-beverages" element={<RouteAccessGuard routeId="food-beverages"><FoodBeveragesView /></RouteAccessGuard>} />
           <Route path="/locations/*" element={<RouteAccessGuard routeId="locations"><LocationsView /></RouteAccessGuard>} />
+          <Route path="/post" element={<RouteAccessGuard routeId="post"><Suspense fallback={<PageLoader open message="Loading Post Production..." />}><PostView /></Suspense></RouteAccessGuard>} />
           <Route path="/approvals" element={<RouteAccessGuard routeId="approvals"><ApprovalsView /></RouteAccessGuard>} />
           <Route path="/reports" element={<RouteAccessGuard routeId="reports"><ReportsView /></RouteAccessGuard>} />
           <Route path="/settings" element={<RouteAccessGuard routeId="settings"><SettingsView /></RouteAccessGuard>} />
           <Route path="/profile" element={<Suspense fallback={<PageLoader open message="Loading your profile..." />}><ProfileView /></Suspense>} />
+          <Route path="/post/join/:token" element={<Suspense fallback={<PageLoader open message="Checking your invite..." />}><PostInviteView /></Suspense>} />
           <Route path="/join/:token" element={<JoinRedirect />} />
         </Route>
       </Route>

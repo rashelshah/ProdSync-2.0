@@ -10,7 +10,7 @@ function extractFilename(disposition: string | null, fallback: string) {
   return match?.[1] ?? fallback
 }
 
-async function downloadResponse(response: Response, fallbackFilename: string) {
+export async function downloadResponse(response: Response, fallbackFilename: string) {
   if (!response.ok) {
     const errorPayload = await response.json().catch(() => null) as { error?: string; message?: string } | null
     throw new Error(errorPayload?.error ?? errorPayload?.message ?? 'Export failed.')

@@ -1,0 +1,64 @@
+import { useQuery } from '@tanstack/react-query'
+import { Building2, Film, Flag, ScrollText, UsersRound } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { ModuleTabs, type ModuleTabItem } from '@/components/shared/ModuleTabs'
+import { PageHeader } from '@/components/shared/PageHeader'
+import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
+import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
+import { resolveErrorMessage } from '@/lib/toast'
+import { AuditTab, FlagsTab } from '@/modules/post/components/AuditTabs'
+import { TeamTab, VendorsTab } from '@/modules/post/components/PeopleTabs'
+import { UnitsTab } from '@/modules/post/components/UnitsTab'
+import { postTabsFor, type PostTabId } from '@/modules/post/tabs'
+import { postService } from '@/services/post.service'
+
+const TABS: ModuleTabItem<PostTabId>[] = [
+  { id: 'units', label: 'Episodes & Reels', icon: Film },
+  { id: 'team', label: 'Team', icon: UsersRound },
+  { id: 'vendors', label: 'Vendors', icon: Building2 },
+  { id: 'audit', label: 'Audit Trail', icon: ScrollText },
+  { id: 'flags', label: 'Flags', icon: Flag },
+]
+
+export function PostView() {
+  const { activeProject } = useResolvedProjectContext()
+  const projectId = activeProject?.id ?? ''
+  const [searchParams, setSearchParams] = useSearchParams()
+  const overviewQ = useQuery({ queryKey: ['post', projectId, 'overview'], queryFn: () => postService.overview(projectId), enabled: Boolean(projectId) })
+
+  if (overviewQ.isLoading) return <LoadingState message="Loading Post Production..." />
+  const overview = overviewQ.data
+  if (!overview) {
+    return <div className="page-shell"><ErrorState message={resolveErrorMessage(overviewQ.error, 'Could not load Post Production.')} retry={() => void overviewQ.refetch()} /></div>
+  }
+
+  const { me } = overview
+  const visible = postTabsFor(me)
+  const tabs = TABS.filter(tab => visible.includes(tab.id)).map(tab => (tab.id === 'flags' ? { ...tab, badge: overview.openFlags || undefined } : tab))
+  const active = tabs.find(tab => tab.id === searchParams.get('tab'))?.id ?? tabs[0]?.id
+
+  return (
+    <div className="page-shell space-y-7">
+      <PageHeader
+        eyebrow={activeProject?.name}
+        title="Post Production"
+        subtitle={`You are ${me.title}${me.vendorName ? ` for ${me.vendorName}` : ''} on this project.`}
+      />
+
+      {active ? (
+        <>
+          <ModuleTabs tabs={tabs} activeTab={active} onChange={tab => setSearchParams({ tab })} idPrefix="post-tabs" ariaLabel="Post Production sections" />
+          <div role="tabpanel" id={`post-tabs-panel-${active}`} aria-labelledby={`post-tabs-${active}`}>
+            {active === 'units' ? <UnitsTab projectId={projectId} canManage={Boolean(me.areas.setup?.includes('manage'))} />
+              : active === 'team' ? <TeamTab projectId={projectId} overview={overview} />
+                : active === 'vendors' ? <VendorsTab projectId={projectId} overview={overview} />
+                  : active === 'audit' ? <AuditTab projectId={projectId} overview={overview} />
+                    : <FlagsTab projectId={projectId} overview={overview} />}
+          </div>
+        </>
+      ) : (
+        <EmptyState icon="movie" title="Nothing assigned yet" description={`Work given to ${me.vendorName ?? 'you'} will appear here.`} />
+      )}
+    </div>
+  )
+}

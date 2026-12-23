@@ -89,7 +89,8 @@ async function syncSegmentedProjectRooms(
   projectId: string,
   access: Access | null,
 ) {
-  const member = Boolean(access && (access.isMember || access.isOwner))
+  // Post-only people (vendors, OTT) get no project-wide live updates.
+  const member = Boolean(access && (access.isMember || access.isOwner) && access.projectRole !== 'post_member')
   await (member ? socket.join(projectRoom(projectId)) : socket.leave(projectRoom(projectId)))
   await (member ? socket.join(projectPublicRoom(projectId)) : socket.leave(projectPublicRoom(projectId)))
 

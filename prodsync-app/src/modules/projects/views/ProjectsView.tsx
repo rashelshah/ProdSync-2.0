@@ -39,7 +39,7 @@ import {
 } from '@/components/shared/formClasses'
 import { EmptyState, PageLoader } from '@/components/system/SystemStates'
 import { invalidateProjectData } from '@/context/project-sync'
-import { toProjectUser } from '@/features/auth/access-rules'
+import { canAccessRoute, isPostOnly, toProjectUser } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { getRoleOptionsForDepartment } from '@/features/auth/onboarding'
 import { useProjectsStore } from '@/features/projects/projects.store'
@@ -176,7 +176,7 @@ export function ProjectsView() {
   const inviteInfoQ = useQuery({
     queryKey: ['project-invite-info', activeProjectId],
     queryFn: () => projectsService.getProjectInviteInfo(activeProjectId!),
-    enabled: Boolean(activeProjectId),
+    enabled: Boolean(activeProjectId) && !isPostOnly(projectMembers.find(member => member.projectId === activeProjectId)),
     staleTime: 60_000,
   })
 
@@ -660,10 +660,12 @@ export function ProjectsView() {
                               }
                             : undefined
                         }
-                        onSettings={() => {
-                          setActiveProject(project.id, project.currency)
-                          navigate('/settings')
-                        }}
+                        onSettings={canAccessRoute(projectUser, 'settings')
+                          ? () => {
+                              setActiveProject(project.id, project.currency)
+                              navigate('/settings')
+                            }
+                          : undefined}
                         onPlanning={canPlan ? () => openPlanning(project.id) : undefined}
                         onDelete={isOwner ? () => setDeleteProjectTarget(project) : undefined}
                       />
@@ -1173,10 +1175,12 @@ function ProjectRowCard({
   onActivate: () => void
   onOpen: () => void
   onBudget?: () => void
-  onSettings: () => void
+  onSettings?: () => void
   onPlanning?: () => void
   onDelete?: () => void
 }) {
+  // The server leaves the head count out for people who are only in Post Production.
+  const crewHidden = project.budgetHidden && project.activeCrew === 0
   const planningLabel =
     project.projectPhase !== 'planning' || project.progressPercent >= 100
       ? 'Edit Planning'
@@ -1252,7 +1256,7 @@ function ProjectRowCard({
         <div
           className={cn(
             'grid gap-3 divide-x divide-[color:var(--app-hairline)]',
-            project.budgetHidden ? 'grid-cols-2' : 'grid-cols-3',
+            crewHidden ? 'grid-cols-1' : project.budgetHidden ? 'grid-cols-2' : 'grid-cols-3',
           )}
         >
           {!project.budgetHidden ? (
@@ -1266,16 +1270,18 @@ function ProjectRowCard({
             </div>
           ) : null}
 
-          <div className={cn('flex min-w-0 flex-col justify-between', !project.budgetHidden && 'px-3')}>
-            <span className="truncate text-[10.5px] font-medium uppercase tracking-[0.12em] text-[color:var(--app-muted)]">
-              Crew
-            </span>
-            <span className="mt-1 truncate text-[13.5px] font-semibold tabular-nums text-[color:var(--app-text)]">
-              {project.activeCrew} {project.activeCrew === 1 ? 'member' : 'members'}
-            </span>
-          </div>
+          {crewHidden ? null : (
+            <div className={cn('flex min-w-0 flex-col justify-between', !project.budgetHidden && 'px-3')}>
+              <span className="truncate text-[10.5px] font-medium uppercase tracking-[0.12em] text-[color:var(--app-muted)]">
+                Crew
+              </span>
+              <span className="mt-1 truncate text-[13.5px] font-semibold tabular-nums text-[color:var(--app-text)]">
+                {project.activeCrew} {project.activeCrew === 1 ? 'member' : 'members'}
+              </span>
+            </div>
+          )}
 
-          <div className="flex min-w-0 flex-col justify-between pl-3">
+          <div className={cn('flex min-w-0 flex-col justify-between', !crewHidden && 'pl-3')}>
             <div className="flex items-center justify-between gap-1">
               <span className="truncate text-[10.5px] font-medium uppercase tracking-[0.12em] text-[color:var(--app-muted)]">
                 Progress
@@ -1328,14 +1334,16 @@ function ProjectRowCard({
               <span>Budget</span>
             </button>
           ) : null}
-          <button
-            type="button"
-            onClick={onSettings}
-            className="btn-soft h-8 px-2.5 text-xs"
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            <span>Settings</span>
-          </button>
+          {onSettings ? (
+            <button
+              type="button"
+              onClick={onSettings}
+              className="btn-soft h-8 px-2.5 text-xs"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              <span>Settings</span>
+            </button>
+          ) : null}
           {onPlanning ? (
             <button
               type="button"

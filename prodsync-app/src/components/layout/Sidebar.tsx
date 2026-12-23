@@ -7,6 +7,7 @@ import {
   BedDouble,
   Camera,
   Clapperboard,
+  Film,
   FolderKanban,
   HardHat,
   LayoutDashboard,
@@ -43,7 +44,7 @@ interface SidebarProps {
 }
 
 interface SidebarCategoryDef {
-  id: 'command' | 'prep' | 'logistics' | 'control'
+  id: 'command' | 'prep' | 'logistics' | 'post' | 'control'
   label: string
   routeIds: readonly AppRouteId[]
 }
@@ -63,6 +64,11 @@ const SIDEBAR_CATEGORIES: readonly SidebarCategoryDef[] = [
     id: 'logistics',
     label: 'On-Set & Logistics',
     routeIds: ['crew', 'camera', 'transport', 'accommodation', 'food-beverages'],
+  },
+  {
+    id: 'post',
+    label: 'Post Production',
+    routeIds: ['post'],
   },
   {
     id: 'control',
@@ -87,6 +93,7 @@ const ROUTE_ICON_MAP: Record<AppRouteId, ComponentType<{ className?: string; str
   'food-beverages': UtensilsCrossed,
   approvals: ShieldCheck,
   reports: BarChart3,
+  post: Film,
   settings: Settings,
 }
 

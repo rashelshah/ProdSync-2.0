@@ -4,6 +4,7 @@ import { authRouter } from './modules/auth/auth.routes'
 import { profileRouter } from './modules/profile/profile.routes'
 import { usersRouter } from './modules/users/users.routes'
 import { projectsRouter } from './modules/projects/projects.routes'
+import { postInvitesRouter, postRouter } from './modules/post/post.routes'
 import { screenplayRouter } from './modules/screenplay/screenplay.routes'
 import { requestsRouter } from './modules/requests/requests.routes'
 import { crewRouter } from './modules/crew/crew.routes'
@@ -111,6 +112,8 @@ export function createApp() {
   app.use('/api/profile', profileRouter)
   app.use('/api/users', usersRouter)
   app.use('/api/projects/:projectId/screenplay', screenplayRouter)
+  app.use('/api/projects/:projectId/post', postRouter)
+  app.use('/api/post-invites', postInvitesRouter)
   app.use('/api/projects', projectsRouter)
   app.use('/api/requests', requestsRouter)
   app.use('/api/crew', crewRouter)
@@ -142,7 +145,8 @@ export function createApp() {
 
     console.error('[backend][error]', {
       method: req.method,
-      path: req.path,
+      // Invite links are keys: they must not end up in the log.
+      path: req.path.replace(/(\/(?:post-invites|preview)\/)[^/]+/i, '$1[redacted]'),
       query: redactSensitive(req.query),
       body: redactSensitive(req.body),
       error: serializeError(error),
@@ -180,6 +184,11 @@ export function createApp() {
       return res.status(400).json({
         error: 'One of the selected records could not be linked. Please refresh and try again.',
       })
+    }
+
+    // A malformed id in the address.
+    if (dbCode === '22P02') {
+      return res.status(400).json({ error: 'That address is not valid.' })
     }
 
     if (dbCode === '42703') {

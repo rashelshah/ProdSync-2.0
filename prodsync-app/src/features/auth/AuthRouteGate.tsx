@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { PageLoader } from '@/components/system/SystemStates'
-import { getDefaultAuthorizedPath } from './access-rules'
+import { getDefaultAuthorizedPath, rememberInvitePath } from './access-rules'
 import { hasActiveSession, useAuthStore } from './auth.store'
 
 export function PublicOnlyRoute() {
@@ -43,6 +43,10 @@ export function ProtectedRoute() {
       logout()
     }
   }, [isAuthenticated, isActive, logout])
+
+  useEffect(() => {
+    if (isAuthReady) rememberInvitePath(location.pathname, isActive)
+  }, [isActive, isAuthReady, location.pathname])
 
   if (!isAuthReady) {
     return <PageLoader open message="Checking session..." />

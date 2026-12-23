@@ -25,6 +25,7 @@ function createFakeSupabase(db) {
     const filters = []
     let write = null
     let one = null
+    let page = null
     const builder = new Proxy({}, {
       get(_target, name) {
         if (name === 'then') return (resolve, reject) => Promise.resolve().then(run).then(resolve, reject)
@@ -32,11 +33,15 @@ function createFakeSupabase(db) {
           const [column, value] = args
           if (name === 'eq') filters.push(row => row[column] === value)
           else if (name === 'neq') filters.push(row => row[column] !== value)
+          else if (name === 'is') filters.push(row => (row[column] ?? null) === value)
+          else if (name === 'gt') filters.push(row => row[column] > value)
+          else if (name === 'lte') filters.push(row => row[column] <= value)
           else if (name === 'in') filters.push(row => value.includes(row[column]))
           else if (name === 'or') {
             const parts = column.split(',').map(part => part.split('.eq.'))
             if (parts.every(part => part.length === 2)) filters.push(row => parts.some(([key, expected]) => String(row[key]) === expected))
           } else if (name === 'insert' || name === 'update' || name === 'upsert' || name === 'delete') write = { type: name, payload: column }
+          else if (name === 'range') page = [column, value + 1]
           else if (name === 'single' || name === 'maybeSingle') one = name
           return builder
         }
@@ -54,6 +59,7 @@ function createFakeSupabase(db) {
         if (write?.type === 'update') result.forEach(row => { Object.assign(row, write.payload); afterUpdate(table, row) })
         if (write?.type === 'delete') db[table] = rows(table).filter(row => !result.includes(row))
       }
+      if (page) result = result.slice(...page)
       if (!one) return { data: result, error: null, count: result.length }
       const error = one === 'single' && !result[0] ? { code: 'PGRST116', message: 'No rows' } : null
       return { data: result[0] ?? null, error }

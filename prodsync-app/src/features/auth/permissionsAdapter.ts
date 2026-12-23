@@ -3,7 +3,7 @@ import type { ProjectRequestedRole } from '@/types'
 
 export type AccessLevel = 'none' | 'view' | 'edit' | 'approve'
 
-export type ModuleAccessKey = Exclude<AppRouteId, 'projects' | 'budget'>
+export type ModuleAccessKey = Exclude<AppRouteId, 'projects' | 'budget' | 'post'>
 
 export type ModuleGroup = 'Core' | 'Operations' | 'Production' | 'Finance'
 
