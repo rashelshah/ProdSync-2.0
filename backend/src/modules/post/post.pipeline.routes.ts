@@ -2,15 +2,16 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { adminClient } from '../../config/supabaseClient'
 import { requireIdempotency } from '../../middleware/idempotency.middleware'
-import { invalidateProjectScenesCache, logScriptAudit } from '../screenplay/screenplay.service'
+import { updateWorkingSceneStatus } from '../screenplay/screenplay.service'
 import { asyncHandler } from '../../utils/asyncHandler'
 import { HttpError } from '../../utils/httpError'
 import { isProducer } from '../../utils/postFinance'
 import { canPost, hidesPeople, isNetworkRole, visibleAuthor, type PostAccess } from '../../utils/postRoles'
-import { DELIVERABLE_KINDS } from '../../utils/postDelivery'
+import { DELIVERABLE_KINDS, DELIVERABLE_OPEN } from '../../utils/postDelivery'
 import { getTaskKind, managesTask, nextStatuses, POST_STAGES, TASK_KINDS, TASK_STATUSES, worksOnTask, type PostStage, type TaskStatus } from '../../utils/postTasks'
-import { postChanged } from './post.cache'
-import { actorOf, audit, canHire, dateSchema, fetchAll, isPostSchemaError, loadMembers, loadUnits, loadVendors, requirePost, userNames } from './post.shared'
+import { kindSchema, loadDeliverable, moveItem, record } from './post.delivery.routes'
+import { loadRolls, sceneToken, sceneTokens } from './post.media.routes'
+import { actorOf, audit, canHire, dateSchema, fetchAll, isPostSchemaError, loadMembers, loadUnits, loadVendors, requirePost, resolveScenes, sceneIdsOf, userNames, wantedScenes } from './post.shared'
 
 // Editorial, VFX, DI and Sound: /api/projects/:projectId/post/pipeline
 export const pipelineRouter = Router({ mergeParams: true })
@@ -51,7 +52,7 @@ const promoteSchema = z.object({
   deliverableId: id.optional(),
   unitId: id.optional(),
   name: text(160).optional(),
-  kind: z.string().refine(key => key in DELIVERABLE_KINDS, 'Choose the kind of deliverable.').optional(),
+  kind: kindSchema.optional(),
   spec: text(4000).optional(),
 })
 const listSchema = z.object({
@@ -61,6 +62,7 @@ const listSchema = z.object({
   mine: z.literal('1').optional(),
   search: text(80).optional(),
   offset: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(500).default(PAGE),
 })
 /** from and version are what the person was looking at, so nobody approves a version they have not seen. */
 const statusSchema = z.object({ status: z.enum(TASK_STATUSES), from: z.enum(TASK_STATUSES), version: z.number().int().min(0), note: text(4000).default('') })
@@ -104,7 +106,7 @@ const TASK_COLUMNS = 'id, kind, code, title, brief, unit_id, scene_id, scene_ids
 const TASK_COLUMNS_FALLBACK = 'id, kind, code, title, brief, unit_id, scene_id, scene_number, status, version, assignee_id, vendor_id, due_date'
 const EVENT_COLUMNS = 'id, kind, vendor_id, internal, body, version, link, checksum, from_status, to_status, author_name, author_role, created_at'
 const FIELD_COLUMNS = {
-  code: 'code', title: 'title', brief: 'brief', unitId: 'unit_id', sceneId: 'scene_id', dueDate: 'due_date', assigneeId: 'assignee_id', vendorId: 'vendor_id',
+  code: 'code', title: 'title', brief: 'brief', unitId: 'unit_id', dueDate: 'due_date', assigneeId: 'assignee_id', vendorId: 'vendor_id',
 } as const
 
 const loadTasks = (projectId: string, vendorId: string | null) => fetchAll<TaskRow>(async (from, to) => {
@@ -133,69 +135,16 @@ interface SceneRow { id: string; scene_number: string; slugline: string; status:
 const loadScenes = (projectId: string) => fetchAll<SceneRow>((from, to) => adminClient
   .from('script_scenes').select('id, scene_number, slugline, status').eq('project_id', projectId).order('sort_order').order('id').range(from, to))
 
-interface RollIngestRow {
-  id: string
-  roll: string
-  scenes: string
-  scene_id?: string | null
-  scene_ids?: string[] | null
-  proxy_status: string
-}
-interface RollLatestCheckRow { roll_id: string; target: 'set' | 'san' | 'lto'; algorithm: string; checksum: string }
-
-async function loadRollIngestState(projectId: string) {
-  let rollsRes = await adminClient
-    .from('post_rolls')
-    .select('id, roll, scenes, scene_id, scene_ids, proxy_status')
-    .eq('project_id', projectId)
-    .is('deleted_at', null)
-  if (rollsRes.error && isPostSchemaError(rollsRes.error)) {
-    rollsRes = await adminClient
-      .from('post_rolls')
-      .select('id, roll, scenes, proxy_status')
-      .eq('project_id', projectId)
-      .is('deleted_at', null)
-  }
-  const checksRes = await adminClient
-    .from('post_roll_checks_latest')
-    .select('roll_id, target, algorithm, checksum')
-    .eq('project_id', projectId)
-
-  const rolls = (rollsRes.error ? [] : rollsRes.data ?? []) as RollIngestRow[]
-  const checks = (checksRes.error ? [] : checksRes.data ?? []) as RollLatestCheckRow[]
-  const checkMap = new Map(checks.map(c => [`${c.roll_id}:${c.target}`, c] as const))
-
-  return rolls.map(roll => {
-    const set = checkMap.get(`${roll.id}:set`)
-    const san = checkMap.get(`${roll.id}:san`)
-    const sanVerified = Boolean(san && set && san.algorithm === set.algorithm && san.checksum === set.checksum)
-    const sceneIds = [...new Set([...(Array.isArray(roll.scene_ids) ? roll.scene_ids : []), ...(roll.scene_id ? [roll.scene_id] : [])])]
-    const tokens = new Set(
-      roll.scenes
-        .split(/[,\s]+/)
-        .map(t => t.trim().toUpperCase().replace(/^SC\s*/i, ''))
-        .filter(Boolean),
-    )
-    return {
-      roll: roll.roll,
-      sceneIds,
-      tokens,
-      sanVerified,
-      proxyDone: roll.proxy_status === 'done',
-    }
-  })
-}
-
 /** Everything a shot is shown with. Loaded next to the shots, not after them. */
 async function loadContext(projectId: string, post: PostAccess) {
   const isVendor = post.tier === 'vendor'
-  const [units, scenes, vendors, rollStates] = await Promise.all([
+  const [units, scenes, vendors, rolls] = await Promise.all([
     loadUnits(projectId),
     isVendor ? [] : loadScenes(projectId),
     isVendor || hidesPeople(post) ? [] : loadVendors(projectId),
-    isVendor ? [] : loadRollIngestState(projectId),
+    isVendor ? [] : loadRolls(projectId),
   ])
-  return { units, scenes, vendors, rollStates }
+  return { units, scenes, vendors, rolls }
 }
 
 const canFlagReshootRole = (post: PostAccess, kind: string) =>
@@ -205,35 +154,24 @@ const canPromoteRole = (post: PostAccess, kind: string) =>
   post.isOwner || isProducer(post) || post.tier === 'admin' || managesTask(post, kind)
 
 /** What this person may see of the shots. Vendors get their brief and nothing about who else is involved. */
-async function present(post: PostAccess, userId: string, tasks: TaskRow[], { units, scenes, vendors, rollStates }: Awaited<ReturnType<typeof loadContext>>) {
+async function present(post: PostAccess, userId: string, tasks: TaskRow[], { units, scenes, vendors, rolls }: Awaited<ReturnType<typeof loadContext>>) {
   const isVendor = post.tier === 'vendor'
   const hidden = isVendor || hidesPeople(post)
   const names = hidden ? new Map<string, string>() : await userNames([...new Set(tasks.flatMap(task => task.assignee_id ?? []))])
   const unitLabels = new Map(units.map(unit => [unit.id, unit.label] as const))
   const vendorNames = new Map(vendors.map(vendor => [vendor.id, vendor.name] as const))
   const sceneOf = new Map(scenes.map(scene => [scene.id, scene] as const))
+  const footage = rolls.map(roll => ({ ...roll, numbers: sceneTokens(roll.scenes) }))
 
   return tasks.map(task => {
-    const taskSceneIds = [...new Set([...(Array.isArray(task.scene_ids) ? task.scene_ids : []), ...(task.scene_id ? [task.scene_id] : [])])]
+    // One cut from the script since is no longer linked.
+    const taskSceneIds = sceneIdsOf(task).filter(sceneId => sceneOf.has(sceneId))
     const scene = task.scene_id ? sceneOf.get(task.scene_id) : null
-    const sceneToken = (scene?.scene_number ?? task.scene_number ?? '').trim().toUpperCase().replace(/^SC\s*/i, '')
-
-    let ingestWarning = false
-    let ingestWarningReason: string | null = null
-    if (!isVendor && (taskSceneIds.length > 0 || sceneToken)) {
-      const matchingRolls = rollStates.filter(r =>
-        taskSceneIds.some(sid => r.sceneIds.includes(sid)) || (sceneToken ? r.tokens.has(sceneToken) : false),
-      )
-      const badSan = matchingRolls.find(r => !r.sanVerified)
-      const badProxy = matchingRolls.find(r => !r.proxyDone)
-      if (badSan) {
-        ingestWarning = true
-        ingestWarningReason = `Roll ${badSan.roll} is not verified on SAN yet.`
-      } else if (badProxy) {
-        ingestWarning = true
-        ingestWarningReason = `Proxy not ready on Roll ${badProxy.roll}.`
-      }
-    }
+    const number = sceneToken(scene?.scene_number ?? task.scene_number ?? '')
+    const shot = footage.filter(roll => taskSceneIds.some(sceneId => roll.sceneIds.includes(sceneId)) || (number && roll.numbers.includes(number)))
+    const notOnSan = shot.find(roll => roll.san.state !== 'verified')
+    const noProxy = shot.find(roll => roll.proxyStatus !== 'done')
+    const ingestWarningReason = notOnSan ? `Roll ${notOnSan.roll} is not verified on SAN yet.` : noProxy ? `Proxy not ready on Roll ${noProxy.roll}.` : null
 
     return {
       id: task.id,
@@ -256,7 +194,7 @@ async function present(post: PostAccess, userId: string, tasks: TaskRow[], { uni
         scene: scene ? { slugline: scene.slugline, omitted: scene.status === 'omitted', status: scene.status } : null,
         sceneGone: Boolean(task.scene_number && !task.scene_id),
         flaggedForReshootAt: task.flagged_for_reshoot_at ?? null,
-        ingestWarning,
+        ingestWarning: Boolean(ingestWarningReason),
         ingestWarningReason,
         canFlagReshoot: taskSceneIds.length > 0 && canFlagReshootRole(post, task.kind),
         canPromoteToDelivery: task.status === 'approved' && canPromoteRole(post, task.kind),
@@ -276,7 +214,7 @@ async function present(post: PostAccess, userId: string, tasks: TaskRow[], { uni
 
 pipelineRouter.get('/', asyncHandler(async (req, res) => {
   const { post, projectId, userId } = actorOf(req)
-  const { stage, status, unitId, mine, search, offset } = listSchema.parse(req.query)
+  const { stage, status, unitId, mine, search, offset, limit } = listSchema.parse(req.query)
   // ponytail: loads all of a project's shots to count and filter them; fine for a few thousand. Count in the database if one outgrows that.
   const [all, context] = await Promise.all([loadTasks(projectId, post.vendorId), loadContext(projectId, post)])
   const { units } = context
@@ -296,7 +234,7 @@ pipelineRouter.get('/', asyncHandler(async (req, res) => {
 
   // Vendors are offered only the episodes they have work in.
   res.json({
-    tasks: await present(post, userId, matching.slice(offset, offset + PAGE), context),
+    tasks: await present(post, userId, matching.slice(offset, offset + limit), context),
     units: post.tier === 'vendor' ? units.filter(unit => all.some(task => task.unit_id === unit.id)) : units,
     total: matching.length,
     counts,
@@ -325,21 +263,18 @@ const canBeAssigned = (post: PostAccess, target: PostAccess | null) =>
 
 const ONE_OWNER = 'Give the work to a person or to a vendor, not both.'
 
-async function checkLinks(projectId: string, post: PostAccess, links: { unitId?: string | null; sceneId?: string | null; assigneeId?: string | null; vendorId?: string | null }) {
+async function checkLinks(projectId: string, post: PostAccess, links: { unitId?: string | null; assigneeId?: string | null; vendorId?: string | null }) {
   if (links.assigneeId && links.vendorId) throw new HttpError(400, ONE_OWNER)
-  const [units, scene, members, vendors] = await Promise.all([
+  const [units, members, vendors] = await Promise.all([
     links.unitId ? loadUnits(projectId) : null,
-    links.sceneId ? adminClient.from('script_scenes').select('id, scene_number').eq('project_id', projectId).eq('id', links.sceneId).maybeSingle() : null,
     links.assigneeId ? loadMembers(projectId) : null,
     links.vendorId ? loadVendors(projectId) : null,
   ])
-  if (scene?.error) throw scene.error
   if (units && !units.some(unit => unit.id === links.unitId)) throw new HttpError(400, 'That episode or reel no longer exists.')
-  if (scene && !scene.data) throw new HttpError(400, 'That scene is no longer in the script.')
   if (members && !canBeAssigned(post, members.find(member => member.userId === links.assigneeId)?.post ?? null)) throw new HttpError(400, 'You cannot give this work to that person.')
   const vendor = vendors?.find(item => item.id === links.vendorId)
   if (vendors && !(vendor && canHire(post, vendor.type))) throw new HttpError(400, 'You cannot give this work to that vendor.')
-  return { sceneNumber: (scene?.data as { scene_number: string } | null | undefined)?.scene_number ?? null, vendorName: vendor?.name ?? null }
+  return { vendorName: vendor?.name ?? null }
 }
 
 pipelineRouter.post('/', requirePost('pipeline', 'manage'), requireIdempotency('post:tasks:create'), asyncHandler(async (req, res) => {
@@ -348,19 +283,20 @@ pipelineRouter.post('/', requirePost('pipeline', 'manage'), requireIdempotency('
   if (!managesTask(actor.post, payload.kind)) throw new HttpError(403, 'You can only add work for your own department.')
   const { codes } = payload
   if (new Set(codes.map(code => code.toLowerCase())).size !== codes.length) throw new HttpError(400, 'The same code is in the list twice.')
-  const normalizedSceneIds = [...new Set([...(payload.sceneIds ?? []), ...(payload.sceneId ? [payload.sceneId] : [])])]
-  const primarySceneId = normalizedSceneIds[0] ?? payload.sceneId ?? null
-  const { sceneNumber, vendorName } = await checkLinks(actor.projectId, actor.post, { ...payload, sceneId: primarySceneId })
+  const [scenes, { vendorName }] = await Promise.all([
+    resolveScenes(actor.projectId, sceneIdsOf({ scene_id: payload.sceneId, scene_ids: payload.sceneIds })),
+    checkLinks(actor.projectId, actor.post, payload),
+  ])
 
   // One statement, so either all of them are added or none.
   const baseRows = codes.map(code => ({
     project_id: actor.projectId, kind: payload.kind, code, title: payload.title, brief: payload.brief, unit_id: payload.unitId,
-    scene_id: primarySceneId, scene_number: sceneNumber, status: 'not_started', version: 0,
+    scene_id: scenes[0]?.id ?? null, scene_number: scenes[0]?.scene_number ?? null, status: 'not_started', version: 0,
     assignee_id: payload.assigneeId, vendor_id: payload.vendorId, due_date: payload.dueDate, created_by: actor.userId,
   }))
   let insertRes = await adminClient
     .from('post_tasks')
-    .insert(baseRows.map(r => ({ ...r, scene_ids: normalizedSceneIds })))
+    .insert(baseRows.map(r => ({ ...r, scene_ids: scenes.map(scene => scene.id) })))
     .select('id')
   if (insertRes.error && isPostSchemaError(insertRes.error)) {
     insertRes = await adminClient.from('post_tasks').insert(baseRows).select('id')
@@ -384,22 +320,17 @@ function throwCodeTaken(error: { code?: string }): never {
 
 async function loadSceneContinuityContext(projectId: string, sceneId: string | null) {
   if (!sceneId) return null
-  const [sceneRes, locsRes, contRes, costRes] = await Promise.all([
+  // Only for show: a table that cannot be read must not keep the shot from opening.
+  const all = <T>(table: string, columns: string) => fetchAll<T>((from, to) => adminClient.from(table).select(columns).eq('project_id', projectId).order('id').range(from, to)).catch(() => [])
+  const [sceneRes, locations, continuity, costumes] = await Promise.all([
     adminClient.from('script_scenes').select('id, scene_number, slugline, int_ext, location_name, time_of_day, status').eq('project_id', projectId).eq('id', sceneId).maybeSingle(),
-    adminClient.from('locations').select('id, scene_id, scene_ids').eq('project_id', projectId),
-    adminClient.from('continuity_logs').select('id, scene_id, scene_number').eq('project_id', projectId),
-    adminClient.from('costumes').select('id, scene_id, last_used_scene').eq('project_id', projectId),
+    all<{ scene_id?: string | null; scene_ids?: string[] | null }>('locations', 'id, scene_id, scene_ids'),
+    all<{ scene_id?: string | null; scene_number?: string | null }>('continuity_logs', 'id, scene_id, scene_number'),
+    all<{ scene_id?: string | null; last_used_scene?: string | null }>('costumes', 'id, scene_id, last_used_scene'),
   ])
   if (sceneRes.error || !sceneRes.data) return null
   const sc = sceneRes.data as { id: string; scene_number: string; slugline: string; int_ext: string; location_name: string | null; time_of_day: string | null; status: string }
-  const norm = (s: unknown) => String(s ?? '').trim().toUpperCase().replace(/^SC\s*/i, '')
-  const scKey = norm(sc.scene_number)
-  const locs = ((locsRes.error ? [] : locsRes.data ?? []) as Array<{ id: string; scene_id?: string | null; scene_ids?: string[] | null }>)
-    .filter(row => row.scene_id === sc.id || (Array.isArray(row.scene_ids) && row.scene_ids.includes(sc.id)))
-  const contCount = ((contRes.error ? [] : contRes.data ?? []) as Array<{ scene_id?: string | null; scene_number?: string | null }>)
-    .filter(row => row.scene_id === sc.id || (scKey && norm(row.scene_number) === scKey)).length
-  const costCount = ((costRes.error ? [] : costRes.data ?? []) as Array<{ scene_id?: string | null; last_used_scene?: string | null }>)
-    .filter(row => row.scene_id === sc.id || (scKey && norm(row.last_used_scene) === scKey)).length
+  const here = (row: { scene_id?: string | null }, number?: string | null) => row.scene_id === sc.id || (Boolean(number) && sceneToken(number!) === sceneToken(sc.scene_number))
   return {
     sceneId: sc.id,
     sceneNumber: sc.scene_number,
@@ -408,8 +339,8 @@ async function loadSceneContinuityContext(projectId: string, sceneId: string | n
     locationName: sc.location_name,
     timeOfDay: sc.time_of_day,
     status: sc.status,
-    locationsCount: locs.length,
-    wardrobeCount: contCount + costCount,
+    locationsCount: locations.filter(row => sceneIdsOf(row).includes(sc.id)).length,
+    wardrobeCount: continuity.filter(row => here(row, row.scene_number)).length + costumes.filter(row => here(row, row.last_used_scene)).length,
   }
 }
 
@@ -463,23 +394,17 @@ pipelineRouter.patch('/:taskId', requirePost('pipeline', 'manage'), asyncHandler
   if (payload.vendorId && payload.assigneeId === undefined) payload.assigneeId = null
 
   const changed = (Object.keys(FIELD_COLUMNS) as Array<keyof typeof FIELD_COLUMNS>).filter(key => payload[key] !== undefined && payload[key] !== task[FIELD_COLUMNS[key]])
-  const sceneIdsProvided = payload.sceneIds !== undefined
-  if (changed.length === 0 && !sceneIdsProvided) return res.json({ ok: true })
-  const nextSceneIds = sceneIdsProvided
-    ? [...new Set([...(payload.sceneIds ?? []), ...(payload.sceneId ? [payload.sceneId] : [])])]
-    : payload.sceneId !== undefined
-      ? (payload.sceneId ? [payload.sceneId] : [])
-      : undefined
-  const effectiveSceneId = payload.sceneId !== undefined ? payload.sceneId : nextSceneIds ? nextSceneIds[0] ?? null : undefined
+  const wanted = wantedScenes(payload, task)
+  if (changed.length === 0 && !wanted) return res.json({ ok: true })
   // Checks only what is new: a link that has gone stale since must not block an unrelated edit.
-  const fresh = Object.fromEntries(changed.map(key => [key, payload[key]]))
-  if (effectiveSceneId !== undefined) fresh.sceneId = effectiveSceneId
-  const { sceneNumber } = await checkLinks(actor.projectId, actor.post, fresh)
+  const [scenes] = await Promise.all([
+    wanted ? resolveScenes(actor.projectId, wanted, sceneIdsOf(task)) : null,
+    checkLinks(actor.projectId, actor.post, Object.fromEntries(changed.map(key => [key, payload[key]]))),
+  ])
 
   const updateBody: Record<string, unknown> = {
     ...Object.fromEntries(changed.map(key => [FIELD_COLUMNS[key], payload[key]])),
-    ...(effectiveSceneId !== undefined && { scene_id: effectiveSceneId, scene_number: sceneNumber }),
-    ...(nextSceneIds !== undefined && { scene_ids: nextSceneIds }),
+    ...(scenes && { scene_id: scenes[0]?.id ?? null, scene_number: scenes[0]?.scene_number ?? null, scene_ids: scenes.map(scene => scene.id) }),
   }
   let updateRes = await adminClient.from('post_tasks').update(updateBody).eq('project_id', actor.projectId).eq('id', task.id).select('id')
   if (updateRes.error && isPostSchemaError(updateRes.error) && 'scene_ids' in updateBody) {
@@ -506,9 +431,10 @@ pipelineRouter.patch('/:taskId', requirePost('pipeline', 'manage'), asyncHandler
   const auditNames = { unitId: 'item', vendorId: 'vendor', assigneeId: 'assignedTo' } as Record<string, string>
   await audit(actor, {
     area: 'pipeline', department: getTaskKind(task.kind)!.department, action: 'updated', entity: 'task', entityId: task.id, label: payload.code ?? task.code,
-    details: Object.fromEntries(changed.map(key => (key === 'sceneId'
-      ? ['scene', { from: task.scene_number, to: sceneNumber }]
-      : [auditNames[key] ?? key, { from: show(key, task[FIELD_COLUMNS[key]]), to: show(key, payload[key]) }]))),
+    details: {
+      ...Object.fromEntries(changed.map(key => [auditNames[key] ?? key, { from: show(key, task[FIELD_COLUMNS[key]]), to: show(key, payload[key]) }])),
+      ...(scenes && { scene: { from: task.scene_number, to: scenes.map(scene => scene.scene_number).join(', ') || null } }),
+    },
   })
   res.json({ ok: true })
 }))
@@ -581,61 +507,30 @@ pipelineRouter.post('/:itemId/flag-reshoot', asyncHandler(async (req, res) => {
   if (!canFlagReshootRole(actor.post, task.kind)) {
     throw new HttpError(403, 'Only the Project Owner, Executive Producer, Director, Post Admin, or department head can flag a scene for reshoot.')
   }
-  const linkedSceneIds = [...new Set([...(Array.isArray(task.scene_ids) ? task.scene_ids : []), ...(task.scene_id ? [task.scene_id] : [])])]
-  if (linkedSceneIds.length === 0) {
-    throw new HttpError(400, 'Link this item to a script scene first before flagging a reshoot.')
+  const linked = sceneIdsOf(task)
+  if (linked.length === 0) throw new HttpError(400, 'Link this item to a script scene first before flagging a reshoot.')
+  const { data, error: sceneError } = await adminClient.from('script_scenes').select('id, scene_number, status').eq('project_id', actor.projectId).in('id', linked)
+  if (sceneError) throw sceneError
+  // A scene that was cut from the film is not to be shot again.
+  const scenes = ((data ?? []) as Array<Pick<SceneRow, 'id' | 'scene_number' | 'status'>>).filter(scene => scene.status !== 'omitted')
+  if (scenes.length === 0) throw new HttpError(409, 'The linked scene is no longer in the script.')
+
+  // One after the other: each of them locks the whole script for a moment.
+  for (const scene of scenes) {
+    if (scene.status !== 'reshoot') await updateWorkingSceneStatus({ projectId: actor.projectId, sceneId: scene.id, userId: actor.userId, input: { status: 'reshoot', demoteCurrentTo: 'wrapped' } })
   }
-
   const now = new Date().toISOString()
-  const { data: updatedScenes, error: sceneErr } = await adminClient
-    .from('script_scenes')
-    .update({ status: 'reshoot', updated_by: actor.userId, updated_at: now })
-    .eq('project_id', actor.projectId)
-    .in('id', linkedSceneIds)
-    .select('id, scene_number, slugline')
-  if (sceneErr) throw sceneErr
-  if (!updatedScenes?.length) throw new HttpError(404, 'Linked scene was not found in Direction & Screenplay.')
+  const { error } = await adminClient.from('post_tasks').update({ flagged_for_reshoot_at: now }).eq('project_id', actor.projectId).eq('id', task.id)
+  if (error && !isPostSchemaError(error)) throw error
 
-  const taskUpdate = await adminClient
-    .from('post_tasks')
-    .update({ flagged_for_reshoot_at: now })
-    .eq('project_id', actor.projectId)
-    .eq('id', task.id)
-  if (taskUpdate.error && !isPostSchemaError(taskUpdate.error)) throw taskUpdate.error
-
-  const sceneCodes = (updatedScenes as Array<{ scene_number: string }>).map(s => `SC ${s.scene_number}`).join(', ')
-  await Promise.all([
-    addEvent(actor, task, {
-      kind: 'note',
-      internal: true,
-      body: note ? `Flagged ${sceneCodes} for reshoot: ${note}` : `Flagged ${sceneCodes} for reshoot from Edit & Finishing.`,
-    }),
-    audit(actor, {
-      area: 'pipeline',
-      department: getTaskKind(task.kind)?.department ?? null,
-      action: 'flagged scene for reshoot on',
-      entity: 'task',
-      entityId: task.id,
-      label: task.code,
-      details: { scenes: sceneCodes, ...(note && { note }) },
-    }),
-    logScriptAudit({
-      projectId: actor.projectId,
-      userId: actor.userId,
-      action: 'scene.flagged_reshoot_from_post',
-      metadata: {
-        taskId: task.id,
-        taskCode: task.code,
-        sceneIds: linkedSceneIds,
-        scenes: sceneCodes,
-        note: note || null,
-      },
-    }),
-    invalidateProjectScenesCache(actor.projectId),
-    postChanged(actor.projectId),
-  ])
-
-  res.json({ ok: true, scenesFlagged: sceneCodes, flaggedAt: now })
+  const scenesFlagged = scenes.map(scene => `SC ${scene.scene_number}`).join(', ')
+  const eventError = await addEvent(actor, task, { kind: 'note', internal: true, body: `Flagged ${scenesFlagged} for reshoot${note ? `: ${note}` : '.'}` })
+  if (eventError) throw eventError
+  await audit(actor, {
+    area: 'pipeline', department: getTaskKind(task.kind)!.department, action: 'flagged scene for reshoot on', entity: 'task', entityId: task.id, label: task.code,
+    details: { scenes: scenesFlagged, ...(note && { note }) },
+  })
+  res.json({ ok: true, scenesFlagged, flaggedAt: now })
 }))
 
 const PROMOTE_KIND: Record<string, keyof typeof DELIVERABLE_KINDS> = {
@@ -663,87 +558,45 @@ pipelineRouter.post('/:itemId/promote-to-delivery', requireIdempotency('post:tas
     throw new HttpError(409, 'Approve this item first before promoting it to Delivery & QC.')
   }
 
-  const targetUnitId = payload.unitId ?? task.unit_id
-  if (!targetUnitId) {
-    throw new HttpError(400, 'Assign an episode or reel first before promoting to Delivery & QC.')
+  const { data: versions, error: versionError } = await adminClient.from('post_task_events').select('link, checksum')
+    .eq('project_id', actor.projectId).eq('task_id', task.id).eq('kind', 'version').order('version', { ascending: false }).limit(1)
+  if (versionError) throw versionError
+  const { link = null, checksum = null } = (versions?.[0] ?? {}) as { link?: string | null; checksum?: string | null }
+  const body = `Promoted from ${task.code}${task.title ? ` · ${task.title}` : ''}.`
+
+  // Sent before: the next version goes to the same deliverable, unless they ask for another one.
+  let targetId = payload.deliverableId
+  if (!targetId && !payload.name && !payload.unitId && !payload.kind) {
+    const { data, error } = await adminClient.from('post_deliverables').select('id')
+      .eq('project_id', actor.projectId).eq('source_pipeline_item_id', task.id).is('deleted_at', null).order('created_at', { ascending: false }).limit(1)
+    if (error && !isPostSchemaError(error)) throw error
+    targetId = (data as Array<{ id: string }> | null)?.[0]?.id
   }
-  const units = await loadUnits(actor.projectId)
-  const unit = units.find(u => u.id === targetUnitId)
+
+  if (targetId) {
+    const item = await loadDeliverable(actor.projectId, actor.post, targetId)
+    if (!link) throw new HttpError(400, 'This item has no version yet, so there is no file to send.')
+    if (!DELIVERABLE_OPEN.includes(item.status)) throw new HttpError(409, `${item.name} is with QC or has passed. Ask a Post admin to reopen it first.`)
+    if (item.status === 'uploaded') {
+      const { data, error } = await adminClient.from('post_deliverable_events').select('link, checksum')
+        .eq('project_id', actor.projectId).eq('deliverable_id', item.id).eq('kind', 'version').eq('version', item.version).maybeSingle()
+      if (error) throw error
+      if (data?.link === link && (data?.checksum ?? null) === checksum) throw new HttpError(409, `This version is already in Delivery & QC as ${item.name}.`)
+    }
+    const version = item.version + 1
+    await moveItem(actor.projectId, item, { status: 'uploaded', version, uploaded_by: actor.userId, submitted_by: null, source_pipeline_item_id: task.id })
+    await record(actor, item, 'promoted', { kind: 'version', version, link, checksum, body }, { fromPipelineItem: task.code })
+    return res.status(201).json({ deliverableId: item.id, name: item.name, status: 'uploaded' })
+  }
+
+  const targetUnitId = payload.unitId ?? task.unit_id
+  if (!targetUnitId) throw new HttpError(400, 'Assign an episode or reel first before promoting to Delivery & QC.')
+  const unit = (await loadUnits(actor.projectId)).find(item => item.id === targetUnitId)
   if (!unit) throw new HttpError(404, 'That episode or reel no longer exists.')
 
-  const { data: versionEvents, error: evErr } = await adminClient
-    .from('post_task_events')
-    .select('version, link, checksum, body')
-    .eq('project_id', actor.projectId)
-    .eq('task_id', task.id)
-    .eq('kind', 'version')
-    .order('version', { ascending: false })
-    .limit(1)
-  if (evErr) throw evErr
-  const latestVersion = (versionEvents?.[0] as { link: string | null; checksum: string | null; body: string } | undefined) ?? null
-  const link = latestVersion?.link ?? null
-  const checksum = latestVersion?.checksum ?? null
-
-  if (payload.deliverableId) {
-    const { data: existing, error: exErr } = await adminClient
-      .from('post_deliverables')
-      .select('id, kind, name, version, status, vendor_id')
-      .eq('project_id', actor.projectId)
-      .eq('id', payload.deliverableId)
-      .is('deleted_at', null)
-      .maybeSingle()
-    if (exErr) throw exErr
-    if (!existing) throw new HttpError(404, 'Target deliverable was not found.')
-    const row = existing as { id: string; kind: string; name: string; version: number; status: string; vendor_id: string | null }
-    if (!['waiting', 'uploaded', 'changes'].includes(row.status)) {
-      throw new HttpError(409, 'Target deliverable is currently with QC or already passed. Reopen it first.')
-    }
-    const nextVersion = row.version + 1
-    const nextStatus = link ? 'uploaded' : 'waiting'
-    const { error: upErr } = await adminClient
-      .from('post_deliverables')
-      .update({
-        status: nextStatus,
-        version: link ? nextVersion : row.version,
-        uploaded_by: link ? actor.userId : null,
-        submitted_by: null,
-        source_pipeline_item_id: task.id,
-      })
-      .eq('project_id', actor.projectId)
-      .eq('id', row.id)
-    if (upErr && !isPostSchemaError(upErr)) throw upErr
-    if (link) {
-      await adminClient.from('post_deliverable_events').insert({
-        project_id: actor.projectId,
-        deliverable_id: row.id,
-        kind: 'version',
-        version: nextVersion,
-        vendor_id: row.vendor_id,
-        body: `Promoted from ${task.code} (${task.title || task.kind}).`,
-        link,
-        checksum,
-        author_id: actor.userId,
-        author_name: actor.name,
-        author_role: actor.post.title,
-      })
-    }
-    await audit(actor, {
-      area: 'deliverables',
-      department: DELIVERABLE_KINDS[row.kind]?.department ?? null,
-      action: 'promoted',
-      entity: 'deliverable',
-      entityId: row.id,
-      label: `${row.name}, ${unit.label}`,
-      details: { fromPipelineItem: task.code },
-    })
-    await postChanged(actor.projectId)
-    return res.status(201).json({ deliverableId: row.id, name: row.name, status: nextStatus })
-  }
-
   const deliverableKind = payload.kind ?? PROMOTE_KIND[task.kind] ?? 'other'
-  const baseName = (payload.name?.trim() || `${task.code}${task.title ? ` · ${task.title}` : ''}`).slice(0, 160)
+  const baseName = (payload.name || `${task.code}${task.title ? ` · ${task.title}` : ''}`).slice(0, 160)
   const nextStatus = link ? 'uploaded' : 'waiting'
-  const nextVersion = link ? 1 : 0
   const baseInsert = {
     project_id: actor.projectId,
     unit_id: targetUnitId,
@@ -753,7 +606,7 @@ pipelineRouter.post('/:itemId/promote-to-delivery', requireIdempotency('post:tas
     due_date: task.due_date,
     vendor_id: task.vendor_id,
     status: nextStatus,
-    version: nextVersion,
+    version: link ? 1 : 0,
     uploaded_by: link ? actor.userId : null,
     submitted_by: null,
     created_by: actor.userId,
@@ -772,31 +625,13 @@ pipelineRouter.post('/:itemId/promote-to-delivery', requireIdempotency('post:tas
   }
   if (insertRes.error || !insertRes.data) throw insertRes.error ?? new Error('Could not create deliverable.')
 
-  const deliverableId = insertRes.data.id as string
-  if (link) {
-    await adminClient.from('post_deliverable_events').insert({
-      project_id: actor.projectId,
-      deliverable_id: deliverableId,
-      kind: 'version',
-      version: 1,
-      vendor_id: task.vendor_id,
-      body: `Promoted from ${task.code}${task.title ? ` · ${task.title}` : ''}.`,
-      link,
-      checksum,
-      author_id: actor.userId,
-      author_name: actor.name,
-      author_role: actor.post.title,
+  const item = { id: insertRes.data.id as string, kind: deliverableKind, name: baseName, unit_id: targetUnitId, vendor_id: task.vendor_id }
+  if (link) await record(actor, item, 'promoted', { kind: 'version', version: 1, link, checksum, body }, { fromPipelineItem: task.code })
+  else {
+    await audit(actor, {
+      area: 'deliverables', department: DELIVERABLE_KINDS[deliverableKind]?.department, action: 'promoted', entity: 'deliverable', entityId: item.id, label: `${baseName}, ${unit.label}`,
+      details: { fromPipelineItem: task.code },
     })
   }
-  await audit(actor, {
-    area: 'deliverables',
-    department: DELIVERABLE_KINDS[deliverableKind]?.department ?? null,
-    action: 'promoted',
-    entity: 'deliverable',
-    entityId: deliverableId,
-    label: `${baseName}, ${unit.label}`,
-    details: { fromPipelineItem: task.code },
-  })
-  await postChanged(actor.projectId)
-  res.status(201).json({ deliverableId, name: baseName, status: nextStatus })
+  res.status(201).json({ deliverableId: item.id, name: baseName, status: nextStatus })
 }))

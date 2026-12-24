@@ -1,6 +1,9 @@
-import { createElement, useCallback, useMemo, useState } from 'react'
+import { createElement, useCallback, useMemo, useState, type KeyboardEvent } from 'react'
 import { TablePagination } from '@/components/shared/TablePagination'
 import { usePersistedPageSize } from '@/hooks/usePersistedPageSize'
+import { useProjectsStore } from '@/features/projects/projects.store'
+import type { ProjectCurrency } from '@/types'
+import { formatCurrency } from '@/utils'
 
 export const STUDIO_JARGON = {
   DCR: 'Daily Camera Report. Logs every camera card shot on set and verifies its backup.',
@@ -23,7 +26,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 function parseDateParts(value: string | null | undefined): { year: number; month: number; day: number } | null {
   if (!value) return null
-  const plain = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim())
+  // Only a plain date. A moment in time falls on the day it is where the reader is.
+  const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim())
   if (plain) {
     return {
       year: Number(plain[1]),
@@ -93,58 +97,64 @@ export function isDateOverdue(value: string | null | undefined, done = false): b
   return targetValue < todayValue
 }
 
-export function formatExactCurrency(amount: number, currency = 'INR'): string {
-  const safe = Number.isFinite(amount) ? amount : 0
-  if (currency === 'USD') {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(safe)
-  }
-  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(safe)
-}
+/** Whole amounts without decimals, others to the paisa. In the project's currency unless told otherwise. */
+export const formatExactCurrency = (amount: number, currency?: ProjectCurrency) => formatCurrency(amount, currency, Number.isInteger(amount) ? 0 : 2)
 
-export function formatCompactCurrency(amount: number, currency = 'INR'): string {
-  const safe = Number.isFinite(amount) ? amount : 0
-  const abs = Math.abs(safe)
-  const sign = safe < 0 ? '-' : ''
-  if (currency === 'USD') {
-    if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-    if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(1).replace(/\.0$/, '')}K`
-    return formatExactCurrency(safe, currency)
+export function formatCompactCurrency(amount: number, currency: ProjectCurrency = useProjectsStore.getState().activeProjectCurrency): string {
+  const abs = Math.abs(amount)
+  if (!Number.isFinite(amount) || abs < 10_000) return formatExactCurrency(amount, currency)
+  if (currency !== 'INR') {
+    // German has no short form below a million, so there it is only the cents that go.
+    return new Intl.NumberFormat(currency === 'EUR' ? 'de-DE' : 'en-US', { style: 'currency', currency, notation: 'compact', maximumFractionDigits: currency === 'EUR' && abs < 1_000_000 ? 0 : 1 }).format(amount)
   }
+  const sign = amount < 0 ? '-' : ''
   if (abs >= 10_000_000) return `${sign}₹${(abs / 10_000_000).toFixed(2).replace(/\.00$/, '')}Cr`
   if (abs >= 100_000) return `${sign}₹${(abs / 100_000).toFixed(1).replace(/\.0$/, '')}L`
-  if (abs >= 10_000) return `${sign}₹${(abs / 1_000).toFixed(1).replace(/\.0$/, '')}K`
-  return formatExactCurrency(safe, currency)
+  return `${sign}₹${(abs / 1_000).toFixed(1).replace(/\.0$/, '')}K`
 }
 
-/** Auto-formats user input cleanly into HH:MM:SS:FF. */
+/** Auto-formats user input cleanly into HH:MM:SS:FF, or HH:MM:SS;FF for drop-frame. */
 export function autoFormatTimecode(raw: string): string {
   if (/^\d{2}:[0-5]\d:[0-5]\d([:;]\d{2})?$/.test(raw)) return raw
   const digits = raw.replace(/\D/g, '').slice(0, 8)
   if (digits.length <= 2) return digits
   if (digits.length <= 4) return `${digits.slice(0, 2)}:${digits.slice(2)}`
-  if (digits.length <= 6) return `${digits.slice(0, 2)}:${digits.slice(2, 4)}:${digits.slice(4)}`
-  return `${digits.slice(0, 2)}:${digits.slice(2, 4)}:${digits.slice(4, 6)}:${digits.slice(6)}`
+  const frames = raw.includes(';') ? ';' : ':'
+  const seconds = `${digits.slice(0, 2)}:${digits.slice(2, 4)}:${digits.slice(4, 6)}`
+  return digits.length > 6 ? `${seconds}${frames}${digits.slice(6)}` : digits.length === 6 && /[:;]$/.test(raw) ? `${seconds}${frames}` : seconds
 }
 
-export function compactRoleBadge(title: string, external?: boolean): { short: string; detail: string } {
-  const lower = title.toLowerCase()
-  const detail = external ? `${title} · External` : title
-  if (lower.includes('executive producer')) return { short: 'EP', detail }
-  if (lower.includes('post supervisor') || lower.includes('post admin')) return { short: 'Post Admin', detail }
-  if (lower.includes('assistant post')) return { short: 'Asst Post', detail }
-  if (lower.includes('chief editor')) return { short: 'Chief Editor', detail }
-  if (lower.includes('di producer')) return { short: 'DI Producer', detail }
-  if (lower.includes('vfx supervisor')) return { short: 'VFX Sup', detail }
-  if (lower.includes('music supervisor')) return { short: 'Music Sup', detail }
-  if (lower.includes('sound')) return { short: 'Sound Head', detail }
-  if (lower.includes('ott')) return { short: 'OTT Exec', detail }
-  if (lower.includes('qc')) return { short: 'QC', detail }
-  if (lower.includes('s&p')) return { short: 'S&P', detail }
-  if (lower.includes('accountant')) return { short: 'Accounts', detail }
-  if (lower.includes('auditor')) return { short: 'Auditor', detail }
-  if (lower.includes('vendor')) return { short: title.replace(/\s*\(.+\)/, ''), detail }
-  return { short: title, detail }
+const SHORT_TITLES: Record<string, string> = {
+  'Executive Producer (EP)': 'EP',
+  'Post Supervisor / Coordinator': 'Post Admin',
+  'Assistant Post Head': 'Asst Post',
+  'VFX Supervisor / Producer': 'VFX Sup',
+  'DI Producer / Finishing Producer': 'DI Producer',
+  'Supervising Sound Editor / Sound Designer': 'Sound Head',
+  'Music Supervisor': 'Music Sup',
+  'Network / OTT Post Executive': 'OTT Exec',
+  'Technical QC Lead': 'QC',
+  'QC Operator': 'QC',
+  'Compliance / S&P Coordinator': 'S&P',
+  'Post Accountant': 'Accounts',
 }
+
+/** Known titles in short, by the whole title: a "Sound / Dubbing / Foley Studio" is not the head of sound. */
+export function compactRoleBadge(title: string, external?: boolean): { short: string; detail: string } {
+  return { short: SHORT_TITLES[title] ?? title.replace(/\s*\(.+\)/, ''), detail: external ? `${title} · External` : title }
+}
+
+/** Makes a whole row open something, with the mouse and with the keyboard. */
+export const rowOpens = (open?: () => void) => (open ? {
+  onClick: open,
+  tabIndex: 0,
+  onKeyDown: (event: KeyboardEvent) => {
+    // A button inside the row keeps its own Enter.
+    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
+    event.preventDefault()
+    open()
+  },
+} : {})
 
 /** Effect-free client-side pagination state synced to localStorage and filter resets. */
 export function useTablePagination<T>(

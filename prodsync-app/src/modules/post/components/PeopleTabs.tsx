@@ -7,6 +7,7 @@ import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/components/shared/formClasses'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
+import { VENDOR_SPECIALTIES } from '@/modules/post/format'
 import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import {
@@ -244,22 +245,6 @@ export function TeamTab({ projectId, overview }: { projectId: string; overview: 
   )
 }
 
-const VENDOR_SPECIALTIES = [
-  { key: 'vfx', label: 'VFX', match: ['vfx'] },
-  { key: 'sound', label: 'Sound', match: ['sound', 'audio'] },
-  { key: 'di', label: 'DI', match: ['di', 'color', 'grad'] },
-  { key: 'music', label: 'Music', match: ['music'] },
-  { key: 'subtitling', label: 'Subtitling', match: ['subtitl', 'loc'] },
-  { key: 'outdoor', label: 'Outdoor', match: ['outdoor', 'shoot', 'camera'] },
-] as const
-
-function vendorMatchesSpecialty(v: { department?: string | null; typeTitle?: string | null }, key: string) {
-  const spec = VENDOR_SPECIALTIES.find(s => s.key === key)
-  if (!spec) return true
-  const hay = `${v.department ?? ''} ${v.typeTitle ?? ''}`.toLowerCase()
-  return spec.match.some(m => hay.includes(m))
-}
-
 export function VendorsTab({ projectId, overview }: { projectId: string; overview: PostOverview }) {
   const team = usePostTeam(projectId)
   const { run, busy } = usePostAction(projectId)
@@ -276,7 +261,7 @@ export function VendorsTab({ projectId, overview }: { projectId: string; overvie
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return vendors.filter(v => {
-      if (specialty && !vendorMatchesSpecialty(v, specialty)) return false
+      if (specialty && v.department !== specialty) return false
       if (!q) return true
       const vendorMembers = teamMembers.filter(m => m.vendorId === v.id).map(m => m.name)
       return [v.name, v.typeTitle, v.department ?? '', ...vendorMembers].some(val => val.toLowerCase().includes(q))
@@ -315,7 +300,7 @@ export function VendorsTab({ projectId, overview }: { projectId: string; overvie
         <div className="flex flex-wrap items-center gap-1.5">
           <FilterPill active={specialty === ''} label="All" count={vendors.length} onClick={() => setSpecialty('')} />
           {VENDOR_SPECIALTIES.map(spec => {
-            const count = vendors.filter(v => vendorMatchesSpecialty(v, spec.key)).length
+            const count = vendors.filter(v => v.department === spec.key).length
             return (
               <FilterPill
                 key={spec.key}

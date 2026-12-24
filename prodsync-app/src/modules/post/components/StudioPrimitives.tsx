@@ -19,9 +19,11 @@ import {
   formatRelativeTime,
   formatTargetDate,
   isDateOverdue,
+  rowOpens,
   STUDIO_JARGON,
   type JargonKey,
 } from '@/modules/post/studioHelpers'
+import type { ProjectCurrency } from '@/types'
 import { cn } from '@/utils'
 
 export function RolePill({ title, external }: { title: string; external?: boolean }) {
@@ -122,11 +124,11 @@ export function VersionPill({ version, className }: { version: number; className
 
 export function CompactMoney({
   amount,
-  currency = 'INR',
+  currency,
   className,
 }: {
   amount: number
-  currency?: string
+  currency?: ProjectCurrency
   className?: string
 }) {
   const exact = formatExactCurrency(amount, currency)
@@ -242,13 +244,11 @@ export function DebouncedSearchInput({
   placeholder = 'Search...',
   onSearch,
   delayMs = 300,
-  minChars = 0,
   className,
 }: {
   placeholder?: string
   onSearch: (query: string) => void
   delayMs?: number
-  minChars?: number
   className?: string
 }) {
   const [text, setText] = useState('')
@@ -260,10 +260,9 @@ export function DebouncedSearchInput({
 
   useEffect(() => {
     const trimmed = text.trim()
-    if (trimmed.length > 0 && trimmed.length < minChars) return undefined
     const timer = window.setTimeout(() => latestOnSearch.current(trimmed), delayMs)
     return () => window.clearTimeout(timer)
-  }, [delayMs, minChars, text])
+  }, [delayMs, text])
 
   const clear = () => {
     setText('')
@@ -798,11 +797,11 @@ export function StudioTable<T>({
           {data.map(row => (
             <tr
               key={getKey(row)}
-              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              {...rowOpens(onRowClick && (() => onRowClick(row)))}
               className={cn(
                 'group transition-colors duration-150 ease-out',
                 onRowClick
-                  ? 'cursor-pointer hover:bg-[color:var(--app-surface-hover)]/80'
+                  ? 'cursor-pointer hover:bg-[color:var(--app-surface-hover)]/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--app-accent)]'
                   : 'hover:bg-[color:var(--app-surface-hover)]/45',
               )}
             >

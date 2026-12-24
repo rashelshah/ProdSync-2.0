@@ -1,9 +1,12 @@
 import { useId, useState, type ReactNode } from 'react'
 import { ExternalLink } from 'lucide-react'
-import { AppModal, FormField } from '@/components/shared/AppModal'
+import { AppDrawer, AppModal, FormField } from '@/components/shared/AppModal'
 import { AppTooltip } from '@/components/shared/AppTooltip'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
+import { ErrorState, LoadingState } from '@/components/system/SystemStates'
+import { resolveErrorMessage } from '@/lib/toast'
 import { isWebLink } from '@/modules/post/format'
+import { rowOpens } from '@/modules/post/studioHelpers'
 import { ChecksumChip, DebouncedSearchInput } from '@/modules/post/components/StudioPrimitives'
 
 export const SMALL_BUTTON = `${FORM_BTN_SECONDARY} !h-8 cursor-pointer text-[12px] transition-all duration-150 ease-out hover:border-[color:var(--app-border-strong)] hover:bg-[color:var(--app-surface-hover)] hover:text-[color:var(--app-text)] active:scale-[0.98] disabled:cursor-not-allowed`
@@ -11,8 +14,8 @@ export const SMALL_BUTTON = `${FORM_BTN_SECONDARY} !h-8 cursor-pointer text-[12p
 export function Row({ title, note, children, onClick }: { title: ReactNode; note?: ReactNode; children?: ReactNode; onClick?: () => void }) {
   return (
     <div
-      onClick={onClick}
-      className={`flex flex-wrap items-center justify-between gap-3 rounded-lg px-2.5 py-3 transition-colors duration-150 ease-out hover:bg-[color:var(--app-surface-hover)]/70 ${onClick ? 'cursor-pointer' : ''}`}
+      {...rowOpens(onClick)}
+      className={`flex flex-wrap items-center justify-between gap-3 rounded-lg px-2.5 py-3 transition-colors duration-150 ease-out hover:bg-[color:var(--app-surface-hover)]/70 ${onClick ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--app-accent)]' : ''}`}
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold text-[color:var(--app-text)]">{title}</div>
@@ -20,6 +23,15 @@ export function Row({ title, note, children, onClick }: { title: ReactNode; note
       </div>
       {children ? <div className="flex max-w-full flex-wrap items-center gap-2">{children}</div> : null}
     </div>
+  )
+}
+
+/** A drawer whose contents are on their way, or did not come. */
+export function WaitingDrawer({ title, query, onClose }: { title: string; query: { isError: boolean; error: unknown; refetch: () => unknown }; onClose: () => void }) {
+  return (
+    <AppDrawer open onClose={onClose} title={title}>
+      {query.isError ? <ErrorState message={resolveErrorMessage(query.error, 'This could not be loaded.')} retry={() => void query.refetch()} /> : <LoadingState message="Loading..." />}
+    </AppDrawer>
   )
 }
 
@@ -102,13 +114,12 @@ export function FormModal({ title, subtitle, submitLabel = 'Save', busy, onSubmi
 }
 
 /** Searches once the typing pauses, not on every letter. */
-export function SearchInput({ label, onSearch, className, minChars }: {
+export function SearchInput({ label, onSearch, className }: {
   label: string
   onSearch: (search: string) => void
   className?: string
-  minChars?: number
 }) {
-  return <DebouncedSearchInput placeholder={label} onSearch={onSearch} className={className} minChars={minChars} />
+  return <DebouncedSearchInput placeholder={label} onSearch={onSearch} className={className} />
 }
 
 /** Where a file is. Links come from other people, so only real web addresses become clickable. */

@@ -11,7 +11,7 @@ import { subtractMoney, sumMoney } from '../../utils/money'
 import { isExpired } from '../../utils/postDelivery'
 import { invoiceRights, lapsed, isProducer, LIVE_INVOICES, orderRights, poNumber, seesPostBudget, type InvoiceStatus, type OrderStatus } from '../../utils/postFinance'
 import { getPostRole, isVendorTitle, type PostAccess } from '../../utils/postRoles'
-import { actorOf, audit, canHire, dateSchema, documentUpload, fetchAll, invalidateBudgetAndReportCaches, isPostSchemaError, loadAllUnits, loadUnits, loadVendors, moneySchema, optionalDateSchema, requirePost, sentDocument, syncPostExpenseToMainBudget, throwConflict, toCsv } from './post.shared'
+import { actorOf, audit, canHire, dateSchema, documentUpload, fetchAll, invalidateReports, isPostSchemaError, loadAllUnits, loadUnits, loadVendors, moneySchema, optionalDateSchema, requirePost, sentDocument, throwConflict, toCsv } from './post.shared'
 
 // Vendor quotes, purchase orders and invoices: /api/projects/:projectId/post/finance
 // Recording a payment here moves no money: it notes one made elsewhere.
@@ -553,37 +553,8 @@ financeRouter.post('/invoices/:invoiceId/decision', asyncHandler(async (req, res
   if (!data?.length) throw new HttpError(409, CHANGED)
   const { currency } = await loadProject(actor.projectId)
   const vendorName = await nameOf(actor.projectId, invoice.vendor_id)
-  if (action === 'pay') {
-    await syncPostExpenseToMainBudget({
-      projectId: actor.projectId,
-      recordId: invoice.id,
-      source: 'post_invoice',
-      targetTable: 'post_invoices',
-      title: `Invoice ${invoice.number} · ${order.title}`,
-      vendorName,
-      incurredOn: paidOn!,
-      amount: total,
-      currencyCode: currency,
-      requestedBy: invoice.submitted_by ?? actor.userId,
-      status: 'paid',
-      metadata: { source: 'post_invoice', orderId: order.id, invoiceId: invoice.id },
-    })
-  } else if (action === 'reject' && invoice.status === 'paid') {
-    await syncPostExpenseToMainBudget({
-      projectId: actor.projectId,
-      recordId: invoice.id,
-      source: 'post_invoice',
-      targetTable: 'post_invoices',
-      title: `Invoice ${invoice.number} · ${order.title}`,
-      vendorName,
-      incurredOn: invoice.invoice_date,
-      amount: total,
-      currencyCode: currency,
-      requestedBy: invoice.submitted_by ?? actor.userId,
-      status: 'cancelled',
-      metadata: { source: 'post_invoice', orderId: order.id, invoiceId: invoice.id },
-    })
-  }
+  // The budget itself follows in the database, in the same transaction as the status (post_invoice_to_ledger).
+  await invalidateReports(actor.projectId)
   await audit(actor, {
     ...aboutInvoice(invoice, order), action: step.action, entityId: invoice.id,
     // The payment reference stays out: it is encrypted on the invoice, and this log is not.
@@ -616,7 +587,7 @@ financeRouter.patch('/budget-cap', asyncHandler(async (req, res) => {
       to: cap !== null ? say(before.currency, cap) : 'Not set',
     },
   })
-  await invalidateBudgetAndReportCaches(actor.projectId)
+  await invalidateReports(actor.projectId)
   res.json({ budgetCap: cap })
 }))
 

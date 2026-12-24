@@ -1,6 +1,5 @@
 import type { Milestone, SignsAs } from '@/services/postDelivery.service'
-import { formatCurrency } from '@/utils'
-import { formatExactTimestamp, formatTargetDate } from '@/modules/post/studioHelpers'
+import { formatExactCurrency, formatExactTimestamp, formatTargetDate } from '@/modules/post/studioHelpers'
 
 export const when = (iso: string) => formatExactTimestamp(iso)
 
@@ -11,8 +10,7 @@ export const showDate = (date: string | null) => (date ? formatTargetDate(date) 
 export const changedFields = <T extends object>(before: T, after: T) =>
   Object.fromEntries(Object.entries(after).filter(([key, value]) => before[key as keyof T] !== value)) as Partial<T>
 
-/** Whole amounts without decimals, others to the paisa. */
-export const money = (amount: number) => formatCurrency(amount, undefined, Number.isInteger(amount) ? 0 : 2)
+export const money = (amount: number) => formatExactCurrency(amount)
 
 /** This month and the eleven before it, newest first, as '2026-12'. */
 export const recentMonths = (now = new Date()) => Array.from({ length: 12 }, (_, back) => {
@@ -68,3 +66,17 @@ export const KIND_TONES: Record<string, Tone> = {
   food: 'orange', conveyance: 'sky', runner: 'indigo', outdoor: 'teal', shift: 'violet',
   media: 'indigo', pipeline: 'violet', deliverables: 'sky', legal: 'pink', finance: 'teal', overheads: 'orange',
 }
+
+/** Vendors by the department their work belongs to. */
+export const VENDOR_SPECIALTIES = [
+  { key: 'editorial', label: 'Editing' },
+  { key: 'vfx', label: 'VFX' },
+  { key: 'sound', label: 'Sound' },
+  { key: 'di', label: 'DI' },
+  { key: 'music', label: 'Music' },
+  { key: 'qc', label: 'Subtitling' },
+  { key: 'data', label: 'Outdoor' },
+]
+
+/** Nobody is waiting for this work, so it cannot be late either. */
+export const isClosed = (task: { status: string }) => ['approved', 'on_hold', 'omitted'].includes(task.status)

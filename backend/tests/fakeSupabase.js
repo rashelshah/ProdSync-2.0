@@ -92,7 +92,15 @@ function createFakeSupabase(db) {
 
   return {
     from: query,
-    rpc: async () => ({ data: [], error: null }),
+    rpc: async (name, args) => {
+      // As migration 039 does it, for the one status Post sets.
+      if (name === 'set_script_scene_status') {
+        const scene = rows('script_scenes').find(row => row.id === args.p_scene_id && row.project_id === args.p_project_id)
+        if (!scene) return { data: null, error: { code: 'P0002', message: 'Scene not found.' } }
+        Object.assign(scene, { status: args.p_status, wrapped_at: args.p_status === 'wrapped' ? scene.wrapped_at ?? new Date().toISOString() : null })
+      }
+      return { data: [], error: null }
+    },
     // Buckets and files are kept in db.__storage so tests can look at what was stored and how.
     storage: (() => {
       const store = (db.__storage ??= { buckets: {}, files: {} })
