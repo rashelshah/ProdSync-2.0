@@ -18,8 +18,8 @@ import { TaperedDivider } from '@/components/shared/TaperedDivider'
 import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { resolveErrorMessage } from '@/lib/toast'
-import { awaitsSignature, storageLevel } from '@/modules/post/format'
-import { NO_FILTERS, postQueries } from '@/modules/post/queries'
+import { awaitsSignature, isClosed, storageLevel } from '@/modules/post/format'
+import { postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import {
   AnimatedProgressBar,
@@ -73,7 +73,7 @@ export function OverviewTab({
   onNavigateView?: (next: 'dashboard' | 'actions' | 'units') => void
   onJump?: (moduleId: PostModuleId, query?: Record<string, string>) => void
 }) {
-  const [inspect, setInspect] = useState<{ unit: UnitProgress; milestone: Milestone } | null>(null)
+  const [inspecting, setInspect] = useState<{ unit: UnitProgress; milestone: Milestone } | null>(null)
   const [copiedBanner, setCopiedBanner] = useState(false)
   const [actionSearch, setActionSearch] = useState('')
 
@@ -87,13 +87,18 @@ export function OverviewTab({
   const hasFlags = Boolean(overview.me.areas.setup?.includes('manage'))
 
   const media = useQuery({ ...postQueries.media(projectId), enabled: hasMedia })
-  const pipeline = useQuery({ ...postQueries.pipeline(projectId, NO_FILTERS, 1), enabled: hasPipeline })
+  const pipeline = useQuery({ ...postQueries.pipeline(projectId), enabled: hasPipeline })
   const finance = useQuery({ ...postQueries.finance(projectId), enabled: hasFinance })
   const claims = useQuery({ ...postQueries.claims(projectId, 'open'), enabled: hasClaims })
   const deliverables = useQuery({ ...postQueries.deliverables(projectId), enabled: hasDeliverables })
   const deliverableIssues = useQuery({ ...postQueries.deliverableIssues(projectId), enabled: hasDeliverables })
   const clearances = useQuery({ ...postQueries.clearances(projectId), enabled: hasLegal })
   const flags = useQuery({ ...postQueries.flags(projectId), enabled: hasFlags })
+
+  // As it is now, so the drawer notices when it changes while someone is deciding.
+  const inspectedUnit = progress.data?.units.find(unit => unit.id === inspecting?.unit.id)
+  const inspectedMilestone = inspectedUnit?.milestones.find(item => item.milestone === inspecting?.milestone.milestone)
+  const inspect = inspectedUnit && inspectedMilestone ? { unit: inspectedUnit, milestone: inspectedMilestone } : null
 
   const actionItems = useMemo<NeedsActionItem[]>(() => {
     const items: NeedsActionItem[] = []
@@ -284,7 +289,7 @@ export function OverviewTab({
       0,
     ) +
     (pipeline.data?.tasks.filter(
-      t => !['approved', 'omitted'].includes(t.status) && isDateOverdue(t.dueDate),
+      t => isDateOverdue(t.dueDate, isClosed(t)),
     ).length ?? 0)
   const openCriticalMajorQc =
     deliverableIssues.data?.issues.filter(i => !i.closed && i.severity !== 'minor').length ?? 0
@@ -1125,7 +1130,7 @@ export function useNeedsActionCount(projectId: string, overview: PostOverview, e
   const deliverables = useQuery({ ...postQueries.deliverables(projectId), enabled: enabled && Boolean(overview.me.areas.deliverables) })
   const issues = useQuery({ ...postQueries.deliverableIssues(projectId), enabled: enabled && Boolean(overview.me.areas.deliverables) })
   const clearances = useQuery({ ...postQueries.clearances(projectId), enabled: enabled && Boolean(overview.me.areas.legal) })
-  const pipeline = useQuery({ ...postQueries.pipeline(projectId, NO_FILTERS, 1), enabled: enabled && Boolean(overview.me.areas.pipeline) })
+  const pipeline = useQuery({ ...postQueries.pipeline(projectId), enabled: enabled && Boolean(overview.me.areas.pipeline) })
   const finance = useQuery({ ...postQueries.finance(projectId), enabled: enabled && Boolean(overview.me.areas.finance) })
   const claims = useQuery({ ...postQueries.claims(projectId, 'open'), enabled: enabled && Boolean(overview.me.areas.overheads) })
 

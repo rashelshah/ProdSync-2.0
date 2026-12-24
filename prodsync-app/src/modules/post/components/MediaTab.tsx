@@ -9,7 +9,6 @@ import {
   Database,
   Film,
   HardDrive,
-  Loader2,
   Plus,
   Trash2,
 } from 'lucide-react'
@@ -21,9 +20,9 @@ import { ModuleTabs } from '@/components/shared/ModuleTabs'
 import { SceneSelect } from '@/components/shared/SceneSelect'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { TaperedDivider } from '@/components/shared/TaperedDivider'
-import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
+import { FORM_BTN_PRIMARY, FORM_INPUT_CLASS, FORM_TEXTAREA_CLASS } from '@/components/shared/formClasses'
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
-import { resolveErrorMessage } from '@/lib/toast'
+import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
 import { changedFields, optionalNumber, storageLevel, today } from '@/modules/post/format'
 import { postQueries, narrowRolls } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
@@ -459,7 +458,7 @@ function DriveDrawer({
   const detail = useQuery({ queryKey: ['post', projectId, 'drive', driveId], queryFn: () => postMediaService.drive(projectId, driveId) })
   const { run, busy } = usePostAction(projectId)
   const [action, setAction] = useState<'handover' | 'missing' | 'retired' | null>(initialAction ?? null)
-  const [recipient, setRecipient] = useState('member:' + (media.recipients?.members[0]?.id ?? ''))
+  const [recipient, setRecipient] = useState('')
   const [otherName, setOtherName] = useState('')
   const [location, setLocation] = useState('')
   const [condition, setCondition] = useState<'good' | 'damaged'>('good')
@@ -494,6 +493,7 @@ function DriveDrawer({
   const submitMove = () => {
     if (!latest) return
     if (action === 'handover') {
+      if (!recipient) return showError('Choose who receives the drive.')
       const [kind, id] = recipient.split(':')
       const to =
         recipient === 'other'
@@ -548,7 +548,7 @@ function DriveDrawer({
         </div>
       ) : undefined}
     >
-      {detail.isLoading ? <LoadingState message="Loading drive history..." /> : !detail.data ? <ErrorState message={resolveErrorMessage(detail.error)} /> : (
+      {detail.isLoading ? <LoadingState message="Loading drive history..." /> : !detail.data ? <ErrorState message={resolveErrorMessage(detail.error)} retry={() => void detail.refetch()} /> : (
         <div className="space-y-6">
           {/* Chain-of-Custody Stepper */}
           <section className="space-y-2.5">
@@ -604,7 +604,7 @@ function DriveDrawer({
               {action === 'handover' ? (
                 <form className="grid gap-3 pt-2" onSubmit={e => { e.preventDefault(); submitMove() }}>
                   <FormField label="Hand over to" required>
-                    <AppSelect ariaLabel="Hand over to" value={recipient} options={recipientOptions} onChange={setRecipient} />
+                    <AppSelect ariaLabel="Hand over to" value={recipient} placeholder="Choose a person or vendor" options={recipientOptions} onChange={setRecipient} />
                   </FormField>
                   {recipient === 'other' ? (
                     <FormField label="Recipient name" required>
@@ -658,21 +658,14 @@ function RollsSection({ projectId, data }: { projectId: string; data: MediaOverv
   const [filterState, setFilterState] = useState('')
   const [search, setSearch] = useState('')
   const [addingScene, setAddingScene] = useState<AwaitingIngestScene | null | 'blank'>(null)
-  const [openRoll, setOpenRoll] = useState<PostRoll | null>(null)
+  const [openRollId, setOpenRollId] = useState<string | null>(null)
+  const [showAllAwaiting, setShowAllAwaiting] = useState(false)
 
-  const allRollsQ = useQuery(postQueries.rolls(projectId, '', '', 1))
-  const canFilterLocally = Boolean(allRollsQ.data && allRollsQ.data.total <= allRollsQ.data.rolls.length)
-  const localFiltered = useMemo(
-    () => (canFilterLocally ? narrowRolls(allRollsQ.data, filterState, search) : undefined),
-    [allRollsQ.data, canFilterLocally, filterState, search],
-  )
-  const rollsQ = useQuery({
-    ...postQueries.rolls(projectId, filterState, search, 1),
-    enabled: Boolean(allRollsQ.data && !canFilterLocally),
-  })
+  const rollsQ = useQuery(postQueries.rolls(projectId))
   const awaitingQ = useQuery(postQueries.awaitingIngest(projectId))
-  const activeData = canFilterLocally ? localFiltered : rollsQ.data
-  const rolls = activeData?.rolls ?? []
+  const rolls = useMemo(() => narrowRolls(rollsQ.data, filterState, search)?.rolls ?? [], [filterState, rollsQ.data, search])
+  // As it is now, not as it was when it was opened.
+  const openRoll = rollsQ.data?.rolls.find(roll => roll.id === openRollId)
   const pagination = useTablePagination(rolls, `post:media:rolls:${projectId}`, `${filterState}:${search}`)
 
   const awaiting = awaitingQ.data ?? []
@@ -682,7 +675,7 @@ function RollsSection({ projectId, data }: { projectId: string; data: MediaOverv
       {awaiting.length > 0 ? (
         <CollapsibleSection title="Awaiting Ingest from Set" count={awaiting.length} defaultOpen>
           <div className="divide-y divide-[color:var(--app-hairline)] border-l-2 border-[color:var(--app-accent)] pl-3">
-            {awaiting.slice(0, 8).map(scene => (
+            {(showAllAwaiting ? awaiting : awaiting.slice(0, 8)).map(scene => (
               <div key={scene.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -706,6 +699,7 @@ function RollsSection({ projectId, data }: { projectId: string; data: MediaOverv
               </div>
             ))}
           </div>
+          {awaiting.length > 8 && !showAllAwaiting ? <button type="button" className={`${SMALL_BUTTON} mt-2`} onClick={() => setShowAllAwaiting(true)}>Show all {awaiting.length} scenes</button> : null}
           <TaperedDivider />
         </CollapsibleSection>
       ) : null}
@@ -721,7 +715,6 @@ function RollsSection({ projectId, data }: { projectId: string; data: MediaOverv
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput
             label="Search roll, camera, scene..."
-            minChars={canFilterLocally ? 0 : 2}
             onSearch={setSearch}
           />
           {data.can.write ? (
@@ -737,7 +730,11 @@ function RollsSection({ projectId, data }: { projectId: string; data: MediaOverv
         </div>
       </div>
 
-      {allRollsQ.isLoading || (!canFilterLocally && rollsQ.isLoading) ? <LoadingState message="Loading camera rolls..." /> : rolls.length === 0 ? (
+      {!rollsQ.data ? (
+        rollsQ.isError ? <ErrorState message={resolveErrorMessage(rollsQ.error)} retry={() => void rollsQ.refetch()} /> : <LoadingState message="Loading camera rolls..." />
+      ) : rolls.length === 0 && rollsQ.data.total > 0 ? (
+        <EmptyState icon="search_off" title="Nothing matches" description="No camera roll fits this filter or search." />
+      ) : rolls.length === 0 ? (
         <EmptyState icon="movie" title="No camera rolls found" description="Log daily camera cards from set to verify SAN, LTO, and Proxy backups." />
       ) : (
         <>
@@ -745,7 +742,7 @@ function RollsSection({ projectId, data }: { projectId: string; data: MediaOverv
             data={pagination.pagedItems}
             getKey={r => r.id}
             minWidthClass="min-w-[800px]"
-            onRowClick={r => setOpenRoll(r)}
+            onRowClick={r => setOpenRollId(r.id)}
             columns={[
               {
                 key: 'roll',
@@ -832,7 +829,7 @@ function RollsSection({ projectId, data }: { projectId: string; data: MediaOverv
           projectId={projectId}
           roll={openRoll}
           media={data}
-          onClose={() => setOpenRoll(null)}
+          onClose={() => setOpenRollId(null)}
         />
       ) : null}
     </section>
@@ -855,6 +852,53 @@ function CheckDot({ state, label }: { state: 'verified' | 'mismatch' | 'none'; l
         {state === 'verified' ? <Check className="h-3 w-3" /> : state === 'mismatch' ? '!' : '·'}
       </span>
     </AppTooltip>
+  )
+}
+
+/** What a camera report line says. The same when it is logged and when it is corrected. */
+function RollFieldset({ projectId, drives, form, onChange }: { projectId: string; drives: DriveSummary[]; form: RollFields; onChange: (form: RollFields) => void }) {
+  return (
+    <>
+      <FormField label="Roll / Card name" required>
+          <input aria-label="Roll / Card name" required maxLength={40} placeholder="A001" className={`${FORM_INPUT_CLASS} font-mono`} value={form.roll} onChange={e => onChange({ ...form, roll: e.target.value })} />
+        </FormField>
+        <FormField label="Shoot date" required>
+          <input aria-label="Shoot date" type="date" required className={FORM_INPUT_CLASS} value={form.shootDate} onChange={e => onChange({ ...form, shootDate: e.target.value })} />
+        </FormField>
+        <FormField label="Camera" hint="Optional">
+          <input aria-label="Camera" maxLength={40} placeholder="A Cam · Alexa 35" className={FORM_INPUT_CLASS} value={form.camera} onChange={e => onChange({ ...form, camera: e.target.value })} />
+        </FormField>
+        <FormField label="Shuttle drive" hint="Optional">
+          <AppSelect
+            ariaLabel="Shuttle drive"
+            value={form.driveId ?? ''}
+            options={[{ value: '', label: 'None' }, ...drives.filter(d => d.custody?.kind !== 'retired' || d.id === form.driveId).map(d => ({ value: d.id, label: d.label }))]}
+            onChange={v => onChange({ ...form, driveId: v || null })}
+          />
+        </FormField>
+        <FormField label="Linked scene" hint="Optional" className="sm:col-span-2">
+          <SceneSelect
+            projectId={projectId}
+            value={form.sceneId ?? null}
+            sceneLabel={form.scenes}
+            onChange={sel => onChange({
+              ...form,
+              sceneId: sel.sceneId,
+              sceneIds: sel.sceneId ? [sel.sceneId] : [],
+              scenes: sel.sceneNumber ? `SC ${sel.sceneNumber}` : sel.sceneLabel,
+            })}
+          />
+        </FormField>
+        <FormField label="Size (GB)" hint="Optional">
+          <input aria-label="Size (GB)" type="number" step="0.01" min="0" className={FORM_INPUT_CLASS} value={form.sizeGb ?? ''} onChange={e => onChange({ ...form, sizeGb: optionalNumber(e.target.value) })} />
+        </FormField>
+        <FormField label="Clip count" hint="Optional">
+          <input aria-label="Clip count" type="number" min="0" className={FORM_INPUT_CLASS} value={form.clipCount ?? ''} onChange={e => onChange({ ...form, clipCount: optionalNumber(e.target.value) })} />
+        </FormField>
+        <FormField label="Notes" hint="Optional" className="sm:col-span-2">
+          <textarea aria-label="Notes" maxLength={2000} className={FORM_TEXTAREA_CLASS} value={form.notes} onChange={e => onChange({ ...form, notes: e.target.value })} />
+        </FormField>
+    </>
   )
 }
 
@@ -883,54 +927,89 @@ function RollFormModal({
     sceneIds: preselectScene ? [preselectScene.id] : [],
   })
 
+  const [checksum, setChecksum] = useState('')
+  const [algorithm, setAlgorithm] = useState<typeof ALGORITHMS[number]>('xxh64')
+
   return (
     <FormModal
       title="Log Camera Roll"
       submitLabel="Log Roll"
       busy={busy}
       onClose={onClose}
-      onSubmit={() => run(() => postMediaService.addRoll(projectId, form), `${form.roll} logged.`, onClose)}
+      onSubmit={() => run(() => postMediaService.addRoll(projectId, { ...form, ...(checksum.trim() && { check: { algorithm, checksum: checksum.trim() } }) }), `${form.roll} logged.`, onClose)}
     >
-      <FormField label="Roll / Card name" required>
-        <input aria-label="Roll / Card name" required maxLength={40} placeholder="A001" className={`${FORM_INPUT_CLASS} font-mono`} value={form.roll} onChange={e => setForm({ ...form, roll: e.target.value })} />
+      <RollFieldset projectId={projectId} drives={drives} form={form} onChange={setForm} />
+      <FormField label="Checksum from set" hint="Optional, from the offload report">
+        <input aria-label="Checksum from set" maxLength={128} className={`${FORM_INPUT_CLASS} font-mono`} value={checksum} onChange={e => setChecksum(e.target.value)} />
       </FormField>
-      <FormField label="Shoot date" required>
-        <input aria-label="Shoot date" type="date" required className={FORM_INPUT_CLASS} value={form.shootDate} onChange={e => setForm({ ...form, shootDate: e.target.value })} />
-      </FormField>
-      <FormField label="Camera" hint="Optional">
-        <input aria-label="Camera" maxLength={40} placeholder="A Cam · Alexa 35" className={FORM_INPUT_CLASS} value={form.camera} onChange={e => setForm({ ...form, camera: e.target.value })} />
-      </FormField>
-      <FormField label="Shuttle drive" hint="Optional">
-        <AppSelect
-          ariaLabel="Shuttle drive"
-          value={form.driveId ?? ''}
-          options={[{ value: '', label: 'None' }, ...drives.filter(d => d.custody?.kind !== 'retired').map(d => ({ value: d.id, label: d.label }))]}
-          onChange={v => setForm({ ...form, driveId: v || null })}
-        />
-      </FormField>
-      <FormField label="Linked scene" hint="Optional" className="sm:col-span-2">
-        <SceneSelect
-          projectId={projectId}
-          value={form.sceneId ?? null}
-          sceneLabel={form.scenes}
-          onChange={sel => setForm({
-            ...form,
-            sceneId: sel.sceneId,
-            sceneIds: sel.sceneId ? [sel.sceneId] : [],
-            scenes: sel.sceneNumber ? `SC ${sel.sceneNumber}` : sel.sceneLabel,
-          })}
-        />
-      </FormField>
-      <FormField label="Size (GB)" hint="Optional">
-        <input aria-label="Size (GB)" type="number" step="0.01" min="0" className={FORM_INPUT_CLASS} value={form.sizeGb ?? ''} onChange={e => setForm({ ...form, sizeGb: optionalNumber(e.target.value) })} />
-      </FormField>
-      <FormField label="Clip count" hint="Optional">
-        <input aria-label="Clip count" type="number" min="0" className={FORM_INPUT_CLASS} value={form.clipCount ?? ''} onChange={e => setForm({ ...form, clipCount: optionalNumber(e.target.value) })} />
-      </FormField>
-      <FormField label="Notes" hint="Optional" className="sm:col-span-2">
-        <textarea aria-label="Notes" maxLength={2000} className={FORM_TEXTAREA_CLASS} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />
+      <FormField label="Algorithm">
+        <AppSelect ariaLabel="Algorithm" value={algorithm} options={ALGORITHMS.map(a => ({ value: a, label: a.toUpperCase() }))} onChange={a => setAlgorithm(a as typeof algorithm)} />
       </FormField>
     </FormModal>
+  )
+}
+
+type RollFormProps = {
+  projectId: string
+  roll: PostRoll
+  busy: boolean
+  run: (action: () => Promise<unknown>, success?: string, onDone?: () => void) => void
+  onDone: () => void
+}
+
+function CheckForm({ projectId, roll, storages, busy, run, onDone }: RollFormProps & { storages: StorageVolume[] }) {
+  const [target, setTarget] = useState<'set' | 'san' | 'lto'>(roll.setChecksum ? 'san' : 'set')
+  const [algorithm, setAlgorithm] = useState<typeof ALGORITHMS[number]>(roll.setChecksum?.algorithm ?? 'xxh64')
+  const [checksum, setChecksum] = useState('')
+  const [storageId, setStorageId] = useState(storages[0]?.id ?? '')
+  const [tape, setTape] = useState('')
+  const save = async () => {
+    const { matched } = await postMediaService.addCheck(projectId, roll.id, {
+      target, algorithm, checksum: checksum.trim(), ...(target === 'san' && storageId && { storageId }), ...(target === 'lto' && { tape }),
+    })
+    if (matched === false) showError(`${roll.roll} does not match the checksum from set. Copy it again before the drive is reused.`)
+    else showSuccess(matched ? `${roll.roll} matches. The ${target.toUpperCase()} copy is verified.` : 'Checksum from set logged.')
+  }
+  return (
+    <form className="grid gap-3 pt-2" onSubmit={e => { e.preventDefault(); run(save, undefined, onDone) }}>
+      <FormField label="Copy target">
+        <AppSelect ariaLabel="Copy target" value={target} options={[{ value: 'set', label: 'Set (Camera original)' }, { value: 'san', label: 'SAN Copy' }, { value: 'lto', label: 'LTO Archive' }]} onChange={t => setTarget(t as typeof target)} />
+      </FormField>
+      <FormField label="Algorithm">
+        <AppSelect ariaLabel="Algorithm" value={algorithm} options={ALGORITHMS.map(a => ({ value: a, label: a.toUpperCase() }))} onChange={a => setAlgorithm(a as typeof algorithm)} />
+      </FormField>
+      <FormField label="Checksum hex" required>
+        <input aria-label="Checksum hex" required className={`${FORM_INPUT_CLASS} font-mono`} value={checksum} onChange={e => setChecksum(e.target.value)} />
+      </FormField>
+      {target === 'san' && storages.length > 0 ? (
+        <FormField label="Studio volume">
+          <AppSelect ariaLabel="Studio volume" value={storageId} options={storages.map(volume => ({ value: volume.id, label: volume.name }))} onChange={setStorageId} />
+        </FormField>
+      ) : null}
+      {target === 'lto' ? (
+        <FormField label="Tape label" required>
+          <input aria-label="Tape label" required maxLength={80} placeholder="LTO-A-04" className={FORM_INPUT_CLASS} value={tape} onChange={e => setTape(e.target.value)} />
+        </FormField>
+      ) : null}
+      <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Save checksum'}</button>
+    </form>
+  )
+}
+
+function EditRollForm({ projectId, roll, drives, busy, run, onRemove, onDone }: RollFormProps & { drives: DriveSummary[]; onRemove?: () => void }) {
+  const [original] = useState<RollFields>({
+    roll: roll.roll, shootDate: roll.shootDate, camera: roll.camera, scenes: roll.scenes, clipCount: roll.clipCount, sizeGb: roll.sizeGb,
+    notes: roll.notes, driveId: roll.driveId, sceneId: roll.sceneId ?? null, sceneIds: roll.sceneIds ?? [],
+  })
+  const [form, setForm] = useState(original)
+  return (
+    <form className="grid gap-3 pt-2 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); run(() => postMediaService.updateRoll(projectId, roll.id, changedFields(original, form)), 'Roll saved.', onDone) }}>
+      <RollFieldset projectId={projectId} drives={drives} form={form} onChange={setForm} />
+      <div className="flex flex-wrap gap-2 sm:col-span-2">
+        <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Save changes'}</button>
+        {onRemove ? <button type="button" className={`${SMALL_BUTTON} !text-rose-600 dark:!text-rose-400`} onClick={onRemove}>Remove roll</button> : null}
+      </div>
+    </form>
   )
 }
 
@@ -949,28 +1028,6 @@ function RollDrawer({
   const checksQ = useQuery({ queryKey: ['post', projectId, 'roll-checks', roll.id], queryFn: () => postMediaService.checks(projectId, roll.id) })
   const [action, setAction] = useState<'check' | 'edit' | null>(null)
   const [removing, setRemoving] = useState(false)
-  const [checkForm, setCheckForm] = useState<{ target: 'set' | 'san' | 'lto'; algorithm: typeof ALGORITHMS[number]; checksum: string; storageId: string; tape: string }>({
-    target: roll.setChecksum ? 'san' : 'set',
-    algorithm: roll.setChecksum?.algorithm ?? 'xxh64',
-    checksum: '',
-    storageId: media.storages[0]?.id ?? '',
-    tape: '',
-  })
-
-  const [editOriginal] = useState<RollFields>({
-    roll: roll.roll,
-    shootDate: roll.shootDate,
-    camera: roll.camera,
-    scenes: roll.scenes,
-    clipCount: roll.clipCount,
-    sizeGb: roll.sizeGb,
-    notes: roll.notes,
-    driveId: roll.driveId,
-    sceneId: roll.sceneId ?? null,
-    sceneIds: roll.sceneIds ?? [],
-  })
-  const [editForm, setEditForm] = useState(editOriginal)
-
   const actions: Array<['check' | 'edit', string]> = media.can.write
     ? [['check', 'Verify checksum'], ['edit', 'Edit roll']]
     : []
@@ -1014,105 +1071,20 @@ function RollDrawer({
               </div>
             </div>
 
-            {action === 'check' ? (
-              <form
-                className="grid gap-3 pt-2"
-                onSubmit={e => {
-                  e.preventDefault()
-                  run(
-                    () => postMediaService.addCheck(projectId, roll.id, {
-                      target: checkForm.target,
-                      algorithm: checkForm.algorithm,
-                      checksum: checkForm.checksum,
-                      ...(checkForm.target === 'san' && checkForm.storageId ? { storageId: checkForm.storageId } : {}),
-                      ...(checkForm.target === 'lto' ? { tape: checkForm.tape } : {}),
-                    }),
-                    'Checksum verified.',
-                    () => setAction(null),
-                  )
-                }}
-              >
-                <FormField label="Copy target">
-                  <AppSelect
-                    ariaLabel="Copy target"
-                    value={checkForm.target}
-                    options={[{ value: 'set', label: 'Set (Camera original)' }, { value: 'san', label: 'SAN Copy' }, { value: 'lto', label: 'LTO Archive' }]}
-                    onChange={t => setCheckForm({ ...checkForm, target: t as 'set' | 'san' | 'lto' })}
-                  />
-                </FormField>
-                <FormField label="Algorithm">
-                  <AppSelect
-                    ariaLabel="Algorithm"
-                    value={checkForm.algorithm}
-                    options={ALGORITHMS.map(a => ({ value: a, label: a.toUpperCase() }))}
-                    onChange={a => setCheckForm({ ...checkForm, algorithm: a as typeof ALGORITHMS[number] })}
-                  />
-                </FormField>
-                <FormField label="Checksum hex" required>
-                  <input aria-label="Checksum hex" required className={`${FORM_INPUT_CLASS} font-mono`} value={checkForm.checksum} onChange={e => setCheckForm({ ...checkForm, checksum: e.target.value })} />
-                </FormField>
-                {checkForm.target === 'san' && media.storages.length > 0 ? (
-                  <FormField label="Studio volume">
-                    <AppSelect
-                      ariaLabel="Studio volume"
-                      value={checkForm.storageId}
-                      options={media.storages.map(s => ({ value: s.id, label: s.name }))}
-                      onChange={v => setCheckForm({ ...checkForm, storageId: v })}
-                    />
-                  </FormField>
-                ) : null}
-                {checkForm.target === 'lto' ? (
-                  <FormField label="Tape label">
-                    <input aria-label="Tape label" maxLength={80} placeholder="LTO-A-04" className={FORM_INPUT_CLASS} value={checkForm.tape} onChange={e => setCheckForm({ ...checkForm, tape: e.target.value })} />
-                  </FormField>
-                ) : null}
-                <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Save checksum'}</button>
-              </form>
-            ) : null}
-
-            {action === 'edit' ? (
-              <form
-                className="grid gap-3 pt-2"
-                onSubmit={e => {
-                  e.preventDefault()
-                  run(() => postMediaService.updateRoll(projectId, roll.id, changedFields(editOriginal, editForm)), 'Roll saved.', () => setAction(null))
-                }}
-              >
-                <FormField label="Linked scene">
-                  <SceneSelect
-                    projectId={projectId}
-                    value={editForm.sceneId ?? null}
-                    sceneLabel={editForm.scenes}
-                    onChange={sel => setEditForm({
-                      ...editForm,
-                      sceneId: sel.sceneId,
-                      sceneIds: sel.sceneId ? [sel.sceneId] : [],
-                      scenes: sel.sceneNumber ? `SC ${sel.sceneNumber}` : sel.sceneLabel,
-                    })}
-                  />
-                </FormField>
-                <FormField label="Camera"><input aria-label="Camera" className={FORM_INPUT_CLASS} value={editForm.camera} onChange={e => setEditForm({ ...editForm, camera: e.target.value })} /></FormField>
-                <FormField label="Notes"><textarea aria-label="Notes" className={FORM_TEXTAREA_CLASS} value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} /></FormField>
-                <div className="flex flex-wrap gap-2">
-                  <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Saving...' : 'Save changes'}</button>
-                  {media.can.manage ? (
-                    <button type="button" className={`${SMALL_BUTTON} !text-rose-600 dark:!text-rose-400`} onClick={() => setRemoving(true)}>Remove roll</button>
-                  ) : null}
-                </div>
-              </form>
-            ) : null}
+            {action === 'check' ? <CheckForm projectId={projectId} roll={roll} storages={media.storages} busy={busy} run={run} onDone={() => setAction(null)} /> : null}
+            {action === 'edit' ? <EditRollForm projectId={projectId} roll={roll} drives={media.drives} busy={busy} run={run} onRemove={media.can.manage ? () => setRemoving(true) : undefined} onDone={() => setAction(null)} /> : null}
           </div>
         ) : null}
 
         <section className="space-y-2 border-t border-[color:var(--app-hairline)] pt-4">
           <SectionLabel>Checksums</SectionLabel>
-          {checksQ.isLoading ? <p className="text-[12.5px] text-[color:var(--app-muted)]">Loading checksums...</p> : (
+          {!checksQ.data ? <p className="text-[12.5px] text-[color:var(--app-muted)]">{checksQ.isError ? resolveErrorMessage(checksQ.error, 'The checksums could not be loaded.') : 'Loading checksums...'}</p> : (
             <ol>
-              {(checksQ.data ?? []).map((chk, idx) => (
+              {checksQ.data.map((chk, idx) => (
                 <LogLine
                   key={idx}
                   tone={chk.matched === true ? 'emerald' : chk.matched === false ? 'rose' : 'default'}
-                  title={<span>{chk.target.toUpperCase()}{chk.where ? ` · ${chk.where}` : ''}</span>}
+                  title={<span>{chk.target.toUpperCase()}{chk.where ? ` · ${chk.where}` : ''}{chk.matched === false ? ' · does not match' : ''}</span>}
                   note={<>{chk.loggedBy} · <RelativeTimestamp value={chk.createdAt} /></>}
                 >
                   <ChecksumChip algorithm={chk.algorithm} checksum={chk.checksum} />
@@ -1226,28 +1198,16 @@ function StorageSection({ projectId, data }: { projectId: string; data: MediaOve
       )}
 
       {editing ? (
-        <FormModal
-          title={editing === 'new' ? 'Add Storage Volume' : `Update ${editing.name}`}
-          submitLabel={editing === 'new' ? 'Add Volume' : 'Update'}
+        <StorageModal
+          initial={editing === 'new' ? null : editing}
           busy={busy}
           onClose={() => setEditing(null)}
-          onSubmit={() => {
-            // Read directly from form state below via StorageModal helper
-          }}
-        >
-          <StorageModalFields
-            initial={editing === 'new' ? null : editing}
-            onSubmit={values => {
-              if (editing === 'new') {
-                run(() => postMediaService.addStorage(projectId, values), `${values.name} added.`, () => setEditing(null))
-              } else {
-                run(() => postMediaService.updateStorage(projectId, editing.id, values), `${values.name} updated.`, () => setEditing(null))
-              }
-            }}
-            busy={busy}
-            onCancel={() => setEditing(null)}
-          />
-        </FormModal>
+          onSubmit={values => run(
+            () => (editing === 'new' ? postMediaService.addStorage(projectId, values) : postMediaService.updateStorage(projectId, editing.id, values)),
+            `${values.name} ${editing === 'new' ? 'added' : 'updated'}.`,
+            () => setEditing(null),
+          )}
+        />
       ) : null}
 
       <ConfirmAppModal
@@ -1263,22 +1223,28 @@ function StorageSection({ projectId, data }: { projectId: string; data: MediaOve
   )
 }
 
-function StorageModalFields({
+function StorageModal({
   initial,
   onSubmit,
   busy,
-  onCancel,
+  onClose,
 }: {
   initial: StorageVolume | null
   onSubmit: (v: { name: string; capacityTb: number; usedTb: number }) => void
   busy: boolean
-  onCancel: () => void
+  onClose: () => void
 }) {
   const [name, setName] = useState(initial?.name ?? '')
   const [capacityTb, setCapacityTb] = useState(initial ? String(initial.capacityTb) : '')
   const [usedTb, setUsedTb] = useState(initial ? String(initial.usedTb) : '0')
   return (
-    <div className="contents">
+    <FormModal
+      title={initial ? `Update ${initial.name}` : 'Add Storage Volume'}
+      submitLabel={initial ? 'Update' : 'Add Volume'}
+      busy={busy}
+      onClose={onClose}
+      onSubmit={() => onSubmit({ name: name.trim(), capacityTb: Number(capacityTb), usedTb: Number(usedTb) || 0 })}
+    >
       <FormField label="Volume name" required className="sm:col-span-2">
         <input aria-label="Volume name" required maxLength={80} placeholder="Active SAN 01" className={FORM_INPUT_CLASS} value={name} onChange={e => setName(e.target.value)} />
       </FormField>
@@ -1288,18 +1254,6 @@ function StorageModalFields({
       <FormField label="Used (TB)" required>
         <input aria-label="Used (TB)" required type="number" step="0.01" min="0" className={FORM_INPUT_CLASS} value={usedTb} onChange={e => setUsedTb(e.target.value)} />
       </FormField>
-      <div className="flex gap-2 sm:col-span-2">
-        <button
-          type="button"
-          className={FORM_BTN_PRIMARY}
-          disabled={busy || !name.trim() || !capacityTb}
-          onClick={() => onSubmit({ name: name.trim(), capacityTb: Number(capacityTb), usedTb: Number(usedTb) || 0 })}
-        >
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          {initial ? 'Save reading' : 'Add volume'}
-        </button>
-        <button type="button" className={FORM_BTN_SECONDARY} onClick={onCancel}>Cancel</button>
-      </div>
-    </div>
+    </FormModal>
   )
 }

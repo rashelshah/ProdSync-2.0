@@ -5,24 +5,38 @@ import { postDeliveryService, postLegalService } from '@/services/postDelivery.s
 import { postClaimsService, postFinanceService } from '@/services/postFinance.service'
 import { postMediaService, postPipelineService, type PipelineFilters, type PipelinePage, type PostRoll } from '@/services/postWork.service'
 
-export const PAGE = 100
 export const NO_FILTERS: PipelineFilters = { stage: '', status: '', unitId: '', mine: '', search: '' }
 
 // What was loaded is shown at once and kept for half an hour; after half a minute, opening the tab also checks for changes behind it.
 const KEPT = { staleTime: 30_000, gcTime: 30 * 60_000 }
+
+/** Every page of a list, so that filters, counts and badges are about all of it. */
+export async function everyPage<K extends string, T extends { id: string }, P extends Record<K, T[]> & { total: number }>(key: K, load: (offset: number) => Promise<P>): Promise<P> {
+  const first = await load(0)
+  const size = first[key].length
+  if (size === 0 || size >= first.total) return first
+  const rest = await Promise.all(Array.from({ length: Math.ceil(first.total / size) - 1 }, (_, index) => load((index + 1) * size)))
+  // Something added in between moves the pages along, so the same one can come twice.
+  const rows = [...new Map([first, ...rest].flatMap(page => page[key]).map(row => [row.id, row] as const)).values()]
+  return { ...first, [key]: rows, total: rows.length }
+}
+
+/** Links to private files expire after a while, so an open drawer asks for new ones in time. */
+export const LINKS_LAST = 15 * 60_000
 
 /** What each tab opens with. Shared by the tabs and by the loading ahead, so both mean the same data. */
 export const postQueries = {
   overview: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'overview'], queryFn: () => postService.overview(projectId) }),
   progress: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'progress'], queryFn: () => postDeliveryService.progress(projectId) }),
   units: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'units'], queryFn: () => postService.units(projectId) }),
-  pipeline: (projectId: string, filters = NO_FILTERS, page = 1) => queryOptions({
-    ...KEPT, queryKey: ['post', projectId, 'pipeline', filters, page], queryFn: ({ signal }) => postPipelineService.list(projectId, filters, (page - 1) * PAGE, signal),
+  /** All the work, or all of your own: the list does not say which that is. Everything else is filtered on the page. */
+  pipeline: (projectId: string, mine: PipelineFilters['mine'] = '') => queryOptions({
+    ...KEPT, queryKey: ['post', projectId, 'pipeline', mine], queryFn: ({ signal }) => everyPage('tasks', offset => postPipelineService.list(projectId, { ...NO_FILTERS, mine }, offset, signal)),
   }),
   media: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'media'], queryFn: () => postMediaService.overview(projectId) }),
   awaitingIngest: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'awaiting-ingest'], queryFn: () => postMediaService.awaitingIngest(projectId) }),
-  rolls: (projectId: string, state = '', search = '', page = 1) => queryOptions({
-    ...KEPT, queryKey: ['post', projectId, 'rolls', state, search, page], queryFn: ({ signal }) => postMediaService.rolls(projectId, { state, search }, (page - 1) * PAGE, signal),
+  rolls: (projectId: string) => queryOptions({
+    ...KEPT, queryKey: ['post', projectId, 'rolls'], queryFn: ({ signal }) => everyPage('rolls', offset => postMediaService.rolls(projectId, offset, signal)),
   }),
   deliverables: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'deliverables'], queryFn: () => postDeliveryService.list(projectId) }),
   deliverableIssues: (projectId: string) => queryOptions({ ...KEPT, queryKey: ['post', projectId, 'deliverable-issues'], queryFn: () => postDeliveryService.issues(projectId) }),
@@ -92,7 +106,7 @@ export async function loadPostAhead(client: QueryClient, projectId: string, tab:
 
 const has = (search: string, values: string[]) => { const term = search.trim().toLowerCase(); return !term || values.some(value => value.toLowerCase().includes(term)) }
 
-/** The filtered list worked out from the full one, to show while the server answers. Only when the full one is all there. */
+/** The filtered list worked out from the full one. Only when the full one is all there. */
 export function narrowTasks(all: PipelinePage | undefined, filters: PipelineFilters): PipelinePage | undefined {
   // The list does not say which work is your own.
   if (!all || all.total > all.tasks.length || filters.mine) return undefined

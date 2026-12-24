@@ -29,7 +29,7 @@ import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_TEXTAREA_C
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { resolveErrorMessage, showError, showSuccess } from '@/lib/toast'
-import { changedFields, parseCodes, today } from '@/modules/post/format'
+import { isClosed, changedFields, parseCodes } from '@/modules/post/format'
 import { NO_FILTERS, narrowTasks, postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import {
@@ -44,8 +44,8 @@ import {
   VersionPill,
   ViewModeSwitch,
 } from '@/modules/post/components/StudioPrimitives'
-import { STUDIO_JARGON, useTablePagination } from '@/modules/post/studioHelpers'
-import { ActionButtons, Facts, FileLocation, FormModal, LogLine, SearchInput, SectionLabel, SMALL_BUTTON, VersionForm } from '@/modules/post/components/parts'
+import { isDateOverdue, rowOpens, STUDIO_JARGON, useTablePagination } from '@/modules/post/studioHelpers'
+import { ActionButtons, ChangedMeanwhile, Facts, FileLocation, FormModal, LogLine, SearchInput, SectionLabel, SMALL_BUTTON, VersionForm, WaitingDrawer } from '@/modules/post/components/parts'
 import type { PostOverview } from '@/services/post.service'
 import {
   postPipelineService,
@@ -74,14 +74,18 @@ const STATUS_BADGE: Record<TaskStatus, { label: string; variant: 'idle' | 'activ
   omitted: { label: 'Omitted', variant: 'completed' },
 }
 
+/** Nobody is late with work that is approved, waiting on purpose or not in the film any more. */
+
 export function PipelineTab({ projectId, me }: { projectId: string; me: PostOverview['me'] }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const { run, busy } = usePostAction(projectId)
   const queryClient = useQueryClient()
 
-  const stageParam = searchParams.get('stage')
-  const activeStage: PostStage =
-    stageParam === 'vfx' || stageParam === 'di' || stageParam === 'sound' ? stageParam : 'editorial'
+  const allQ = useQuery(postQueries.pipeline(projectId))
+  const counts = allQ.data?.counts
+  // Without one asked for, the first department that has work.
+  const activeStage = (STAGE_TABS.find(tab => tab.id === searchParams.get('stage')) ?? STAGE_TABS.find(tab => counts?.[tab.id].total) ?? STAGE_TABS[0]).id
+  const stages = STAGE_TABS.filter(tab => me.tier !== 'vendor' || tab.id === activeStage || counts?.[tab.id].total)
 
   const [statusFilter, setStatusFilter] = useState<TaskStatus | ''>('')
   const [unitFilter, setUnitFilter] = useState<string>(searchParams.get('unitId') ?? '')
@@ -92,25 +96,16 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
 
-  const filters = useMemo(
-    () => ({ ...NO_FILTERS, stage: activeStage, status: statusFilter, unitId: unitFilter, mine: mineOnly ? ('1' as const) : ('' as const), search }),
-    [activeStage, mineOnly, search, statusFilter, unitFilter],
-  )
-  const allQ = useQuery(postQueries.pipeline(projectId, { ...NO_FILTERS, stage: activeStage }, 1))
-  const canFilterLocally = Boolean(allQ.data && allQ.data.total <= allQ.data.tasks.length && !mineOnly)
-  const localFiltered = useMemo(
-    () => (canFilterLocally ? narrowTasks(allQ.data, filters) : undefined),
-    [allQ.data, canFilterLocally, filters],
-  )
-  const pageQ = useQuery({
-    ...postQueries.pipeline(projectId, filters, 1),
-    enabled: Boolean(allQ.data && !canFilterLocally),
-  })
+  const mineQ = useQuery({ ...postQueries.pipeline(projectId, '1'), enabled: mineOnly })
+  const listQ = mineOnly ? mineQ : allQ
   const canManageAny = Boolean(me.areas.pipeline?.includes('manage'))
   const optionsQ = useQuery({ queryKey: ['post', projectId, 'pipeline-options'], queryFn: () => postPipelineService.options(projectId), enabled: canManageAny })
 
-  const activeData = canFilterLocally ? localFiltered : pageQ.data
-  const tasks = activeData?.tasks ?? []
+  const stageTasks = useMemo(() => narrowTasks(allQ.data, { ...NO_FILTERS, stage: activeStage })?.tasks ?? [], [activeStage, allQ.data])
+  const tasks = useMemo(
+    () => narrowTasks(listQ.data, { ...NO_FILTERS, stage: activeStage, status: statusFilter, unitId: unitFilter, search })?.tasks ?? [],
+    [activeStage, listQ.data, search, statusFilter, unitFilter],
+  )
   const pagination = useTablePagination(tasks, `post:pipeline:${projectId}`, `${activeStage}:${statusFilter}:${unitFilter}:${mineOnly}:${search}`)
 
   const setStage = (next: PostStage) => {
@@ -121,19 +116,16 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
     })
   }
 
-  const counts = allQ.data?.counts ?? pageQ.data?.counts ?? null
-  const stageTasksAll = allQ.data?.tasks ?? tasks
-  const approvedCount = stageTasksAll.filter(t => t.status === 'approved').length
-  const reviewCount = stageTasksAll.filter(t => t.status === 'in_review').length
-  const changesCount = stageTasksAll.filter(t => t.status === 'changes_requested').length
-  const overdueCount = stageTasksAll.filter(t => t.status !== 'approved' && t.status !== 'omitted' && Boolean(t.dueDate && t.dueDate < today())).length
+  const approvedCount = stageTasks.filter(t => t.status === 'approved').length
+  const reviewCount = stageTasks.filter(t => t.status === 'in_review').length
+  const changesCount = stageTasks.filter(t => t.status === 'changes_requested').length
+  const overdueCount = stageTasks.filter(t => isDateOverdue(t.dueDate, isClosed(t))).length
 
   const assignOptimistic = async (task: PostTask, target: { assigneeId?: string | null; vendorId?: string | null; label: string }) => {
-    const queryKey = canFilterLocally
-      ? postQueries.pipeline(projectId, { ...NO_FILTERS, stage: activeStage }, 1).queryKey
-      : postQueries.pipeline(projectId, filters, 1).queryKey
+    const { queryKey } = postQueries.pipeline(projectId)
+    await queryClient.cancelQueries({ queryKey })
     const prev = queryClient.getQueryData(queryKey)
-    queryClient.setQueryData(queryKey, (curr: typeof allQ.data) =>
+    queryClient.setQueryData(queryKey, curr =>
       curr
         ? {
             ...curr,
@@ -164,9 +156,9 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
     }
   }
 
-  if (allQ.isLoading || (!canFilterLocally && pageQ.isLoading)) return <LoadingState message="Loading Edit & Finishing..." />
-  const metaSource = activeData ?? allQ.data ?? pageQ.data
-  if (!metaSource) return <ErrorState message={resolveErrorMessage(allQ.error ?? pageQ.error)} retry={() => void allQ.refetch()} />
+  const metaSource = allQ.data
+  if (!metaSource) return allQ.isError ? <ErrorState message={resolveErrorMessage(allQ.error)} retry={() => void allQ.refetch()} /> : <LoadingState message="Loading Edit & Finishing..." />
+  const canAdd = metaSource.kinds.some(k => k.stage === activeStage)
 
   const groupedRows = groupByUnit
     ? Object.entries(
@@ -185,7 +177,7 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
         ariaLabel="Edit and finishing departments"
         activeTab={activeStage}
         onChange={next => setStage(next as PostStage)}
-        tabs={STAGE_TABS.map(tab => ({
+        tabs={stages.map(tab => ({
           ...tab,
           badge: counts?.[tab.id]?.total || undefined,
         }))}
@@ -199,7 +191,7 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
                 id: 'approved',
                 label: 'Approved',
                 value: String(approvedCount),
-                subtext: `${stageTasksAll.filter(t => t.status !== 'omitted').length} active total`,
+                subtext: `${stageTasks.filter(t => t.status !== 'omitted').length} active total`,
                 tone: 'success',
               },
               {
@@ -229,7 +221,7 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
           {/* Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <SearchInput label="Search code, title, scene..." minChars={canFilterLocally ? 0 : 2} onSearch={setSearch} />
+              <SearchInput label="Search code, title, scene..." onSearch={setSearch} />
               <div className="w-36">
                 <AppSelect
                   ariaLabel="Status"
@@ -271,7 +263,7 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
                   { id: 'board', label: 'Board', icon: <Kanban className="h-3.5 w-3.5" />, tooltip: 'Kanban status board' },
                 ]}
               />
-              {metaSource.kinds.some(k => k.stage === activeStage) ? (
+              {canAdd ? (
                 <button
                   type="button"
                   className={`${FORM_BTN_PRIMARY} cursor-pointer transition-all duration-150 ease-out active:scale-[0.98]`}
@@ -284,11 +276,15 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
             </div>
           </div>
 
-          {tasks.length === 0 ? (
+          {!listQ.data ? (
+            listQ.isError ? <ErrorState message={resolveErrorMessage(listQ.error)} retry={() => void listQ.refetch()} /> : <LoadingState message="Loading your work..." />
+          ) : tasks.length === 0 && stageTasks.length > 0 ? (
+            <EmptyState icon="search_off" title="Nothing matches" description="No work in this department fits these filters." />
+          ) : tasks.length === 0 ? (
             <EmptyState
               icon="movie_edit"
               title="No work items in this department"
-              description={metaSource.kinds.some(k => k.stage === activeStage) ? 'Add shots, reels, or cues to start tracking versions and reviews.' : 'Work assigned to you in this department appears here.'}
+              description={canAdd ? 'Add shots, reels, or cues to start tracking versions and reviews.' : 'Work assigned to you in this department appears here.'}
             />
           ) : viewMode === 'board' ? (
             <PipelineKanbanBoard
@@ -333,7 +329,7 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
                               ) : null}
                               {t.sceneNumber ? (
                                 <span className="rounded bg-[color:var(--app-surface-muted)] px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-[color:var(--app-text-secondary)]">
-                                  SC {t.sceneNumber}
+                                  SC {t.sceneNumber}{t.sceneGone ? ', cut from script' : t.scene?.omitted ? ', omitted' : ''}
                                 </span>
                               ) : null}
                             </div>
@@ -384,7 +380,7 @@ export function PipelineTab({ projectId, me }: { projectId: string; me: PostOver
                         key: 'due',
                         label: 'Target',
                         align: 'right',
-                        render: t => <TargetDateText date={t.dueDate} done={t.status === 'approved'} emptyLabel="No target" />,
+                        render: t => <TargetDateText date={t.dueDate} done={isClosed(t)} emptyLabel="No target" />,
                       },
                     ]}
                   />
@@ -512,6 +508,7 @@ function PipelineKanbanBoard({
     { id: 'review', title: 'In Review', statuses: ['in_review'] },
     { id: 'changes', title: 'Changes Requested', statuses: ['changes_requested'] },
     { id: 'approved', title: 'Approved', statuses: ['approved'] },
+    ...(tasks.some(t => t.status === 'omitted') ? [{ id: 'omitted', title: 'Omitted', statuses: ['omitted' as const] }] : []),
   ]
 
   return (
@@ -536,7 +533,7 @@ function PipelineKanbanBoard({
               {items.map(t => (
                 <div
                   key={t.id}
-                  onClick={() => onOpen(t.id)}
+                  {...rowOpens(() => onOpen(t.id))}
                   className="cursor-pointer space-y-2 rounded-lg px-2 py-3 transition-colors duration-150 hover:bg-[color:var(--app-surface-hover)]/75"
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -563,7 +560,7 @@ function PipelineKanbanBoard({
                     ) : (
                       <QuietChip label="Unassigned" />
                     )}
-                    <TargetDateText date={t.dueDate} done={t.status === 'approved'} emptyLabel="No target" />
+                    <TargetDateText date={t.dueDate} done={isClosed(t)} emptyLabel="No target" />
                   </div>
                 </div>
               ))}
@@ -613,6 +610,7 @@ function AddTaskModal({
       onClose={onClose}
       onSubmit={() => {
         const codes = parseCodes(codesText)
+        if (codes.length === 0) return showError('Enter at least one code.')
         run(
           () => postPipelineService.add(projectId, {
             kind,
@@ -684,21 +682,13 @@ function TaskDrawer({
   const [action, setAction] = useState<'version' | 'status' | 'edit' | 'reshoot' | 'promote' | null>(null)
   const [noteBody, setNoteBody] = useState('')
   const [shareNote, setShareNote] = useState(false)
-  const [statusChoice, setStatusChoice] = useState<TaskStatus>('in_progress')
-  const [statusNote, setStatusNote] = useState('')
   const [reshootNote, setReshootNote] = useState('')
 
-  if (detailQ.isLoading || !detailQ.data) {
-    return (
-      <AppDrawer open onClose={onClose} title="Work Item">
-        <LoadingState message="Loading work item..." />
-      </AppDrawer>
-    )
-  }
+  if (!detailQ.data) return <WaitingDrawer title="Work Item" query={detailQ} onClose={onClose} />
 
   const { task, sceneContext, events, canComment, canShare } = detailQ.data
   const actions: Array<[NonNullable<typeof action>, string]> = [
-    ...(task.canWork && !['approved', 'on_hold', 'omitted'].includes(task.status) ? [['version', 'Submit version'] as [NonNullable<typeof action>, string]] : []),
+    ...(task.canWork && !isClosed(task) ? [['version', 'Submit version'] as [NonNullable<typeof action>, string]] : []),
     ...(task.nextStatuses.length > 0 ? [['status', 'Change status'] as [NonNullable<typeof action>, string]] : []),
     ...(task.canPromoteToDelivery ? [['promote', 'Send to Delivery'] as [NonNullable<typeof action>, string]] : []),
     ...(task.canFlagReshoot ? [['reshoot', 'Flag reshoot'] as [NonNullable<typeof action>, string]] : []),
@@ -730,10 +720,7 @@ function TaskDrawer({
             <button
               type="button"
               className={SMALL_BUTTON}
-              onClick={() => {
-                setStatusChoice(task.nextStatuses[0])
-                setAction('status')
-              }}
+              onClick={() => setAction('status')}
             >
               Change status
             </button>
@@ -743,7 +730,7 @@ function TaskDrawer({
               Send to Delivery
             </button>
           ) : null}
-          {task.canWork && !['approved', 'on_hold', 'omitted'].includes(task.status) ? (
+          {task.canWork && !isClosed(task) ? (
             <button type="button" className={FORM_BTN_PRIMARY} onClick={() => setAction('version')}>
               Submit version
             </button>
@@ -770,8 +757,9 @@ function TaskDrawer({
 
         <Facts
           facts={[
+            ...(task.sceneNumber ? [['Scene', `${task.sceneNumber}${task.sceneGone ? ' (not in the current script)' : task.scene ? `, ${task.scene.slugline}${task.scene.omitted ? ' (omitted in the script)' : ''}` : ''}`] as [string, string]] : []),
             ['Assigned to', task.assigneeName || task.vendorName || <QuietChip label="Unassigned" />],
-            ['Target date', <TargetDateText date={task.dueDate} done={task.status === 'approved'} />],
+            ['Target date', <TargetDateText date={task.dueDate} done={isClosed(task)} />],
           ]}
         />
 
@@ -784,10 +772,7 @@ function TaskDrawer({
 
         {actions.length > 0 ? (
           <div className="space-y-3 border-t border-[color:var(--app-hairline)] pt-4">
-            <ActionButtons actions={actions} active={action} onPick={next => {
-              if (next === 'status' && task.nextStatuses.length > 0) setStatusChoice(task.nextStatuses[0])
-              setAction(next)
-            }} />
+            <ActionButtons actions={actions} active={action} onPick={setAction} />
 
             {action === 'version' ? (
               <VersionForm
@@ -797,31 +782,7 @@ function TaskDrawer({
               />
             ) : null}
 
-            {action === 'status' ? (
-              <form
-                className="space-y-3 pt-1"
-                onSubmit={e => {
-                  e.preventDefault()
-                  run(() => postPipelineService.setStatus(projectId, task, statusChoice, statusNote), 'Status updated.', () => {
-                    setStatusNote('')
-                    setAction(null)
-                  })
-                }}
-              >
-                <FormField label="Next status">
-                  <AppSelect
-                    ariaLabel="Next status"
-                    value={statusChoice}
-                    options={task.nextStatuses.map(s => ({ value: s, label: STATUS_BADGE[s].label }))}
-                    onChange={s => setStatusChoice(s as TaskStatus)}
-                  />
-                </FormField>
-                <FormField label="Note" required={statusChoice === 'changes_requested'}>
-                  <textarea aria-label="Note" required={statusChoice === 'changes_requested'} className={FORM_TEXTAREA_CLASS} value={statusNote} onChange={e => setStatusNote(e.target.value)} />
-                </FormField>
-                <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Updating...' : 'Update status'}</button>
-              </form>
-            ) : null}
+            {action === 'status' ? <StatusForm projectId={projectId} task={task} vendorSees={canShare} busy={busy} run={run} onDone={() => setAction(null)} /> : null}
 
             {action === 'promote' ? (
               <div className="space-y-2.5 pt-1">
@@ -918,6 +879,34 @@ function TaskDrawer({
   )
 }
 
+function StatusForm({ projectId, task, vendorSees, busy, run, onDone }: {
+  projectId: string
+  task: PostTask
+  vendorSees: boolean
+  busy: boolean
+  run: (action: () => Promise<unknown>, success?: string, onDone?: () => void) => void
+  onDone: () => void
+}) {
+  // What was on screen when the form opened: nobody decides on a version that came in since.
+  const [seen] = useState(task)
+  const [status, setStatus] = useState(seen.nextStatuses[0])
+  const [note, setNote] = useState('')
+  if (!busy && (seen.status !== task.status || seen.version !== task.version)) return <ChangedMeanwhile onDone={onDone} />
+  const required = status === 'changes_requested'
+  const label = required ? 'What needs to change?' : 'Note'
+  return (
+    <form className="space-y-3 pt-1" onSubmit={e => { e.preventDefault(); run(() => postPipelineService.setStatus(projectId, seen, status, note), 'Status updated.', onDone) }}>
+      <FormField label="Next status">
+        <AppSelect ariaLabel="Next status" value={status} options={seen.nextStatuses.map(s => ({ value: s, label: STATUS_BADGE[s].label }))} onChange={s => setStatus(s as TaskStatus)} />
+      </FormField>
+      <FormField label={label} required={required} hint={vendorSees ? 'The vendor sees this' : required ? undefined : 'Optional'}>
+        <textarea aria-label={label} required={required} maxLength={4000} className={FORM_TEXTAREA_CLASS} value={note} onChange={e => setNote(e.target.value)} />
+      </FormField>
+      <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>{busy ? 'Updating...' : 'Update status'}</button>
+    </form>
+  )
+}
+
 function EditTaskInline({
   projectId,
   task,
@@ -933,7 +922,8 @@ function EditTaskInline({
   run: (action: () => Promise<unknown>, success?: string, onDone?: () => void) => void
   onDone: () => void
 }) {
-  const [original] = useState<Partial<TaskFields>>({
+  const [original] = useState<Partial<TaskFields & { code: string }>>({
+    code: task.code,
     title: task.title,
     brief: task.brief,
     unitId: task.unitId,
@@ -943,7 +933,14 @@ function EditTaskInline({
     vendorId: task.vendorId ?? null,
   })
   const [form, setForm] = useState(original)
-  const ownerVal = form.assigneeId ? `member:${form.assigneeId}` : form.vendorId ? `vendor:${form.vendorId}` : ''
+  const ownerOf = (fields: typeof form) => (fields.assigneeId ? `member:${fields.assigneeId}` : fields.vendorId ? `vendor:${fields.vendorId}` : '')
+  const owners = [
+    { value: '', label: 'Unassigned' },
+    ...options.people.map(p => ({ value: `member:${p.id}`, label: p.name, description: p.title })),
+    ...options.vendors.map(v => ({ value: `vendor:${v.id}`, label: v.name, description: 'Vendor' })),
+  ]
+  // Someone who left, or whom this person may not assign, stays as they are.
+  if (!owners.some(owner => owner.value === ownerOf(original))) owners.push({ value: ownerOf(original), label: task.assigneeName ?? task.vendorName ?? 'Current holder' })
 
   return (
     <form
@@ -953,7 +950,8 @@ function EditTaskInline({
         run(() => postPipelineService.update(projectId, task.id, changedFields(original, form)), `${task.code} saved.`, onDone)
       }}
     >
-      <FormField label="Title"><input aria-label="Title" className={FORM_INPUT_CLASS} value={form.title ?? ''} onChange={e => setForm({ ...form, title: e.target.value })} /></FormField>
+      <FormField label="Code" required><input aria-label="Code" required maxLength={60} className={`${FORM_INPUT_CLASS} font-mono`} value={form.code ?? ''} onChange={e => setForm({ ...form, code: e.target.value })} /></FormField>
+      <FormField label="Title"><input aria-label="Title" maxLength={200} className={FORM_INPUT_CLASS} value={form.title ?? ''} onChange={e => setForm({ ...form, title: e.target.value })} /></FormField>
       <FormField label="Unit">
         <AppSelect ariaLabel="Unit" value={form.unitId ?? ''} options={[{ value: '', label: 'Unassigned' }, ...options.units.map(u => ({ value: u.id, label: u.label }))]} onChange={v => setForm({ ...form, unitId: v || null })} />
       </FormField>
@@ -963,18 +961,15 @@ function EditTaskInline({
       <FormField label="Assign to">
         <AppSelect
           ariaLabel="Assign to"
-          value={ownerVal}
-          options={[
-            { value: '', label: 'Unassigned' },
-            ...options.people.map(p => ({ value: `member:${p.id}`, label: p.name, description: p.title })),
-            ...options.vendors.map(v => ({ value: `vendor:${v.id}`, label: v.name, description: 'Vendor' })),
-          ]}
+          value={ownerOf(form)}
+          options={owners}
           onChange={v => {
             const [type, id] = v.split(':')
             setForm({ ...form, assigneeId: type === 'member' ? id : null, vendorId: type === 'vendor' ? id : null })
           }}
         />
       </FormField>
+      <FormField label="Brief"><textarea aria-label="Brief" maxLength={4000} className={FORM_TEXTAREA_CLASS} value={form.brief ?? ''} onChange={e => setForm({ ...form, brief: e.target.value })} /></FormField>
       <FormField label="Target date"><input aria-label="Target date" type="date" className={FORM_INPUT_CLASS} value={form.dueDate ?? ''} onChange={e => setForm({ ...form, dueDate: e.target.value || null })} /></FormField>
       <div className="flex gap-2">
         <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>Save</button>

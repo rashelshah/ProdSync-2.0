@@ -11,7 +11,7 @@ import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS, FORM_TEXTAREA_C
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage } from '@/lib/toast'
 import { changedFields, fileSize } from '@/modules/post/format'
-import { postQueries } from '@/modules/post/queries'
+import { LINKS_LAST, postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import {
   FilterPill,
@@ -24,7 +24,7 @@ import {
 } from '@/modules/post/components/StudioPrimitives'
 import { STUDIO_JARGON, useTablePagination } from '@/modules/post/studioHelpers'
 import { Tag } from '@/modules/post/components/Tag'
-import { ActionButtons, DecisionForm, DocumentField, DocumentLink, Facts, FormModal, SearchInput, SectionLabel, SMALL_BUTTON } from '@/modules/post/components/parts'
+import { ActionButtons, DecisionForm, DocumentField, DocumentLink, Facts, FormModal, SearchInput, SectionLabel, SMALL_BUTTON, WaitingDrawer } from '@/modules/post/components/parts'
 import type { PostOverview } from '@/services/post.service'
 import {
   postLegalService,
@@ -583,13 +583,11 @@ function ClearanceDrawer({
   onClose: () => void
 }) {
   const { run, busy } = usePostAction(projectId)
-  const detailQ = useQuery({ queryKey: ['post', projectId, 'clearance', clearanceId], queryFn: () => postLegalService.detail(projectId, clearanceId), refetchInterval: 15 * 60_000 })
+  const detailQ = useQuery({ queryKey: ['post', projectId, 'clearance', clearanceId], queryFn: () => postLegalService.detail(projectId, clearanceId), refetchInterval: LINKS_LAST })
   const [action, setAction] = useState<'edit' | 'upload' | ClearanceAction | null>(null)
   const [removing, setRemoving] = useState(false)
 
-  if (detailQ.isLoading || !detailQ.data) {
-    return <AppDrawer open onClose={onClose} title="Clearance"><LoadingState message="Loading clearance..." /></AppDrawer>
-  }
+  if (!detailQ.data) return <WaitingDrawer title="Clearance" query={detailQ} onClose={onClose} />
 
   const { clearance: item, files, opensFiles } = detailQ.data
   const actions: Array<[NonNullable<typeof action>, string]> = [

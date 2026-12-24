@@ -79,6 +79,8 @@ const createProjectSchema = z.object({
 })
 
 const updateProjectSchema = createProjectSchema.extend({
+  // No default: a form that does not show the format must not reset it.
+  productionFormat: productionFormatSchema.optional(),
   activeCrew: z.coerce.number().int().min(0).max(100_000).optional(),
   reason: z.string().trim().max(500).optional(),
   budgetReason: z.string().trim().max(500).optional(),
@@ -1596,6 +1598,7 @@ projectsRouter.put(
         start_date: typeof info.startDate === 'string' && info.startDate ? info.startDate : null,
         end_date: typeof info.endDate === 'string' && info.endDate ? info.endDate : null,
         project_phase: phase,
+        production_format: productionFormatSchema.safeParse(info.productionFormat).data,
         project_type: typeof info.projectType === 'string' ? info.projectType.trim() || null : undefined,
         production_house: typeof info.productionHouse === 'string' ? info.productionHouse.trim() || null : undefined,
         client_name: typeof info.client === 'string' ? info.client.trim() || null : undefined,
@@ -1886,7 +1889,7 @@ projectsRouter.put(
 
     const projectUpdateExtended = {
       ...projectUpdateBase,
-      production_format: payload.productionFormat,
+      ...(payload.productionFormat ? { production_format: payload.productionFormat } : {}),
       ...(payload.autoApproveThreshold !== undefined && roleSeesBudget(access.projectRole)
         ? { auto_approve_threshold: roundMoney(payload.autoApproveThreshold) }
         : {}),

@@ -11,7 +11,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/system/System
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { resolveErrorMessage } from '@/lib/toast'
 import { changedFields, money, today } from '@/modules/post/format'
-import { postQueries } from '@/modules/post/queries'
+import { LINKS_LAST, postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import {
   AnimatedProgressBar,
@@ -25,7 +25,7 @@ import {
   VersionPill,
 } from '@/modules/post/components/StudioPrimitives'
 import { useTablePagination } from '@/modules/post/studioHelpers'
-import { DocumentField, DocumentLink, Facts, FormModal, LogLine, MoneyField, SearchInput, SectionLabel, SMALL_BUTTON } from '@/modules/post/components/parts'
+import { ChangedMeanwhile, DocumentField, DocumentLink, Facts, FormModal, LogLine, MoneyField, SearchInput, SectionLabel, SMALL_BUTTON, WaitingDrawer } from '@/modules/post/components/parts'
 import type { PostOverview } from '@/services/post.service'
 import {
   postFinanceService,
@@ -619,6 +619,8 @@ function RequestQuoteModal({
   )
 }
 
+const ORDER_DONE = { send: 'Sent for approval.', approve: 'Approved. The PO is issued.', send_back: 'Sent back for a new quote.', cancel: 'Order cancelled.' }
+
 function OrderDrawer({
   projectId,
   orderId,
@@ -633,21 +635,24 @@ function OrderDrawer({
   onClose: () => void
 }) {
   const { run, busy } = usePostAction(projectId)
-  const detailQ = useQuery({ queryKey: ['post', projectId, 'order', orderId], queryFn: () => postFinanceService.order(projectId, orderId) })
+  const detailQ = useQuery({ queryKey: ['post', projectId, 'order', orderId], queryFn: () => postFinanceService.order(projectId, orderId), refetchInterval: LINKS_LAST })
   const [action, setAction] = useState<'quote' | 'bill' | 'edit' | 'send' | 'approve' | 'send_back' | 'cancel' | null>(null)
   const [quoteAmt, setQuoteAmt] = useState('')
   const [quoteValid, setQuoteValid] = useState('')
   const [quoteNote, setQuoteNote] = useState('')
   const [quoteFile, setQuoteFile] = useState<File | null>(null)
   const [decNote, setDecNote] = useState('')
+  const [seen, setSeen] = useState('')
   const [invForm, setInvForm] = useState({ number: '', invoiceDate: today(), dueDate: '', amount: '', gst: '' })
   const [invFile, setInvFile] = useState<File | null>(null)
 
-  if (detailQ.isLoading || !detailQ.data) {
-    return <AppDrawer open onClose={onClose} title="Order"><LoadingState message="Loading order..." /></AppDrawer>
-  }
+  if (!detailQ.data) return <WaitingDrawer title="Order" query={detailQ} onClose={onClose} />
 
   const { order, quotes, invoices } = detailQ.data
+  const now = `${order.status} ${order.version}`
+  const pick = (next: typeof action) => { setAction(next); setDecNote(''); setSeen(now) }
+  // Nobody quotes on or decides about something that changed after the form opened.
+  const changed = !busy && seen !== now && action !== null && action !== 'edit' && action !== 'bill'
   const actions: Array<[NonNullable<typeof action>, string]> = [
     ...(order.canQuote ? [['quote', order.version > 0 ? 'Update quote' : 'Submit quote'] as [NonNullable<typeof action>, string]] : []),
     ...(order.canSend ? [['send', 'Send for approval'] as [NonNullable<typeof action>, string]] : []),
@@ -665,7 +670,7 @@ function OrderDrawer({
           <button
             key={k}
             type="button"
-            onClick={() => setAction(action === k ? null : k)}
+            onClick={() => pick(action === k ? null : k)}
             className={cn(
               k === 'approve' ? FORM_BTN_PRIMARY : SMALL_BUTTON,
               action === k && k !== 'approve' && '!border-[color:var(--app-accent)] !text-[color:var(--app-accent)]',
@@ -723,7 +728,7 @@ function OrderDrawer({
               </button>
             </div>
 
-            {action === 'quote' ? (
+            {changed ? <ChangedMeanwhile onDone={() => setAction(null)} /> : action === 'quote' ? (
               <form
                 className="space-y-3 pt-1"
                 onSubmit={e => {
@@ -762,19 +767,19 @@ function OrderDrawer({
               </form>
             ) : null}
 
-            {action === 'send' || action === 'approve' || action === 'send_back' || action === 'cancel' ? (
+            {!changed && (action === 'send' || action === 'approve' || action === 'send_back' || action === 'cancel') ? (
               <form
                 className="space-y-3 pt-1"
                 onSubmit={e => {
                   e.preventDefault()
-                  run(() => postFinanceService.decide(projectId, order, action, decNote), 'Order updated.', () => {
+                  run(() => postFinanceService.decide(projectId, order, action, decNote), ORDER_DONE[action], () => {
                     setDecNote('')
                     setAction(null)
                   })
                 }}
               >
                 <FormField label={action === 'cancel' ? 'Reason for cancelling' : action === 'send_back' ? 'What should change?' : 'Note'} required={action === 'cancel' || action === 'send_back'}>
-                  <textarea aria-label="Note" required={action === 'cancel' || action === 'send_back'} className={FORM_TEXTAREA_CLASS} value={decNote} onChange={e => setDecNote(e.target.value)} />
+                  <textarea aria-label="Note" required={action === 'cancel' || action === 'send_back'} maxLength={4000} className={FORM_TEXTAREA_CLASS} value={decNote} onChange={e => setDecNote(e.target.value)} />
                 </FormField>
                 <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>
                   {action === 'approve' ? 'Approve & Issue PO' : action === 'send' ? 'Send for approval' : action === 'cancel' ? 'Confirm cancel' : 'Send back'}
@@ -851,17 +856,18 @@ function EditOrderInline({ projectId, order, units, onDone }: { projectId: strin
   )
 }
 
+const INVOICE_DONE = { verify: 'Invoice verified.', approve: 'Invoice approved.', reject: 'Invoice rejected.', withdraw: 'Invoice withdrawn.' }
+
 function InvoiceDrawer({ projectId, invoiceId, onClose }: { projectId: string; invoiceId: string; onClose: () => void }) {
   const { run, busy } = usePostAction(projectId)
   const client = useQueryClient()
-  const detailQ = useQuery({ queryKey: ['post', projectId, 'invoice', invoiceId], queryFn: () => postFinanceService.invoice(projectId, invoiceId) })
+  const detailQ = useQuery({ queryKey: ['post', projectId, 'invoice', invoiceId], queryFn: () => postFinanceService.invoice(projectId, invoiceId), refetchInterval: LINKS_LAST })
   const [action, setAction] = useState<'verify' | 'approve' | 'reject' | 'withdraw' | 'pay' | null>(null)
   const [note, setNote] = useState('')
+  const [seen, setSeen] = useState('')
   const [payForm, setPayForm] = useState({ paidOn: today(), tds: '', reference: '' })
 
-  if (detailQ.isLoading || !detailQ.data) {
-    return <AppDrawer open onClose={onClose} title="Invoice"><LoadingState message="Loading invoice..." /></AppDrawer>
-  }
+  if (!detailQ.data) return <WaitingDrawer title="Invoice" query={detailQ} onClose={onClose} />
 
   const inv = detailQ.data
   const actions: Array<[NonNullable<typeof action>, string]> = [
@@ -879,7 +885,7 @@ function InvoiceDrawer({ projectId, invoiceId, onClose }: { projectId: string; i
           <button
             key={k}
             type="button"
-            onClick={() => setAction(action === k ? null : k)}
+            onClick={() => { setAction(action === k ? null : k); setNote(''); setSeen(inv.status) }}
             className={cn(
               k === 'pay' || k === 'approve' ? FORM_BTN_PRIMARY : SMALL_BUTTON,
               action === k && k !== 'pay' && k !== 'approve' && '!border-[color:var(--app-accent)] !text-[color:var(--app-accent)]',
@@ -929,7 +935,7 @@ function InvoiceDrawer({ projectId, invoiceId, onClose }: { projectId: string; i
               </button>
             </div>
 
-            {action === 'pay' ? (
+            {!busy && seen !== inv.status ? <ChangedMeanwhile onDone={() => setAction(null)} /> : action === 'pay' ? (
               <form
                 className="space-y-3 pt-1"
                 onSubmit={e => {
@@ -954,11 +960,11 @@ function InvoiceDrawer({ projectId, invoiceId, onClose }: { projectId: string; i
                 className="space-y-3 pt-1"
                 onSubmit={e => {
                   e.preventDefault()
-                  run(() => postFinanceService.decideInvoice(projectId, inv, action, { note }), 'Invoice updated.', onClose)
+                  run(() => postFinanceService.decideInvoice(projectId, inv, action, { note }), INVOICE_DONE[action], onClose)
                 }}
               >
                 <FormField label="Note" required={action === 'reject'}>
-                  <textarea aria-label="Note" required={action === 'reject'} className={FORM_TEXTAREA_CLASS} value={note} onChange={e => setNote(e.target.value)} />
+                  <textarea aria-label="Note" required={action === 'reject'} maxLength={4000} className={FORM_TEXTAREA_CLASS} value={note} onChange={e => setNote(e.target.value)} />
                 </FormField>
                 <button type="submit" className={FORM_BTN_PRIMARY} disabled={busy}>Confirm</button>
               </form>

@@ -8,7 +8,6 @@ import { HttpError } from '../../utils/httpError'
 import { formatPostUnitTitle, normalizeProductionFormat, type ProductionFormat } from '../../utils/postFormats'
 import { getPostRole, postCan, resolvePostAccess, type PostAccess, type PostAction, type PostArea } from '../../utils/postRoles'
 import { resolveProjectRole } from '../../utils/projectRoles'
-import { postChanged } from './post.cache'
 
 /** The first digit keeps out the year 0000, which the database does not have, and half-typed years. */
 export const dateSchema = z.string().regex(/^[12]\d{3}-\d{2}-\d{2}$/, 'Use a valid date.')
@@ -56,16 +55,11 @@ export async function audit(
   if (error) throw error
 }
 
-export function unitLabel(unit: { kind: string; number: number; title: string }, format?: ProductionFormat | null) {
-  return format ? formatPostUnitTitle(unit, format) : `${unit.kind === 'episode' ? 'Episode' : 'Reel'} ${unit.number}${unit.title ? `: ${unit.title}` : ''}`
-}
-
+/** The database does not have this table or column yet. */
 export function isPostSchemaError(error: unknown) {
   if (!error || typeof error !== 'object') return false
-  const err = error as { code?: unknown; message?: unknown }
-  const code = typeof err.code === 'string' ? err.code : ''
-  const message = typeof err.message === 'string' ? err.message.toLowerCase() : ''
-  return code === '42P01' || code === '42703' || code === 'PGRST204' || code === 'PGRST205' || message.includes('column') || message.includes('schema cache')
+  // By code alone: "null value in column" is a real failure, not a migration that has not run yet.
+  return ['42P01', '42703', 'PGRST204', 'PGRST205'].includes((error as { code?: string }).code ?? '')
 }
 
 export async function loadProjectFormat(projectId: string): Promise<ProductionFormat> {
@@ -81,84 +75,31 @@ export async function loadProjectFormat(projectId: string): Promise<ProductionFo
   return normalizeProductionFormat((data as { production_format?: string | null } | null)?.production_format)
 }
 
-export async function invalidateBudgetAndReportCaches(projectId: string) {
-  await Promise.all([
-    postChanged(projectId),
-    deleteCacheKey(`reports:summary:${projectId}`).catch(() => {}),
-    deleteCacheKey(`reports:departments:${projectId}`).catch(() => {}),
-    deleteCacheKey(`reports:burn-chart:${projectId}`).catch(() => {}),
-  ])
+/** The Reports page keeps its numbers for two minutes. Post money that moved has to show there at once. */
+export const invalidateReports = (projectId: string) => deleteCacheKey(`reports:bundle:${projectId}`).catch(() => undefined)
+
+/** Every scene a shot or a roll is linked to, the main one first. */
+export const sceneIdsOf = (row: { scene_id?: string | null; scene_ids?: string[] | null }) =>
+  [...new Set([row.scene_id, ...(row.scene_ids ?? [])].flatMap(sceneId => sceneId ?? []))]
+
+/** The scenes to link, in the order asked for. One that was linked already and has since been cut from the script is dropped, not refused. */
+export async function resolveScenes(projectId: string, wanted: string[], linked: string[] = []) {
+  const ids = [...new Set(wanted)]
+  if (ids.length === 0) return []
+  const { data, error } = await adminClient.from('script_scenes').select('id, scene_number').eq('project_id', projectId).in('id', ids)
+  if (error) throw error
+  const found = new Map(((data ?? []) as Array<{ id: string; scene_number: string }>).map(scene => [scene.id, scene] as const))
+  if (ids.some(sceneId => !found.has(sceneId) && !linked.includes(sceneId))) throw new HttpError(400, 'That scene is no longer in the script.')
+  return ids.flatMap(sceneId => found.get(sceneId) ?? [])
 }
 
-/**
- * Syncs a settled Post Invoice (`paid`) or Claim (`locked` / `unlocked`) into `public.expenses`
- * without duplicating rows across retries or trigger runs.
- */
-export async function syncPostExpenseToMainBudget(params: {
-  projectId: string
-  recordId: string
-  source: 'post_invoice' | 'post_claim'
-  targetTable: 'post_invoices' | 'post_claims'
-  title: string
-  vendorName: string | null
-  incurredOn: string
-  amount: number
-  currencyCode: string
-  requestedBy: string
-  status: 'paid' | 'approved' | 'cancelled'
-  metadata: Record<string, unknown>
-}) {
-  if (params.status === 'cancelled') {
-    const { error: cancelErr } = await adminClient
-      .from('expenses')
-      .update({ status: 'cancelled' })
-      .eq('project_id', params.projectId)
-      .eq('id', params.recordId)
-    if (cancelErr && !isPostSchemaError(cancelErr)) throw cancelErr
-    await invalidateBudgetAndReportCaches(params.projectId)
-    return
-  }
-
-  const basePayload = {
-    id: params.recordId,
-    project_id: params.projectId,
-    department: 'post',
-    category: 'Post Production',
-    title: params.title,
-    vendor_name: params.vendorName,
-    incurred_on: params.incurredOn,
-    amount: params.amount,
-    currency_code: params.currencyCode,
-    requested_by: params.requestedBy,
-    status: params.status,
-    metadata: params.metadata,
-  }
-
-  const extended = await adminClient
-    .from('expenses')
-    .upsert({ ...basePayload, source: params.source, source_ref_id: params.recordId }, { onConflict: 'id' })
-    .select('id')
-    .maybeSingle()
-
-  if (extended.error && isPostSchemaError(extended.error)) {
-    const fallback = await adminClient
-      .from('expenses')
-      .upsert(basePayload, { onConflict: 'id' })
-      .select('id')
-      .maybeSingle()
-    if (fallback.error && !isPostSchemaError(fallback.error)) throw fallback.error
-  } else if (extended.error) {
-    throw extended.error
-  }
-
-  const linkRes = await adminClient
-    .from(params.targetTable)
-    .update({ budget_expense_id: params.recordId })
-    .eq('project_id', params.projectId)
-    .eq('id', params.recordId)
-  if (linkRes.error && !isPostSchemaError(linkRes.error)) throw linkRes.error
-
-  await invalidateBudgetAndReportCaches(params.projectId)
+/** The scenes a form asks for: the main one, then the others. Undefined when that is how it is already. */
+export function wantedScenes(payload: { sceneId?: string | null; sceneIds?: string[] }, row: { scene_id?: string | null; scene_ids?: string[] | null }) {
+  // The database clears scene_id when the scene is deleted, so a leftover in scene_ids is not a link any more.
+  const main = row.scene_id ?? null
+  if (payload.sceneIds === undefined && (payload.sceneId === undefined || payload.sceneId === main)) return undefined
+  const wanted = sceneIdsOf({ scene_id: payload.sceneId, scene_ids: payload.sceneIds })
+  return (wanted[0] ?? null) === main && wanted.join() === sceneIdsOf(row).join() ? undefined : wanted
 }
 
 /** Episodes and reels, in order. */
@@ -168,10 +109,13 @@ export async function loadUnits(projectId: string) {
 
 /** Removed ones too: money spent on an episode keeps saying which one it was. */
 export async function loadAllUnits(projectId: string) {
-  const { data, error } = await adminClient.from('post_units').select('id, kind, number, title, deleted_at').eq('project_id', projectId).order('kind').order('number')
+  const [{ data, error }, format] = await Promise.all([
+    adminClient.from('post_units').select('id, kind, number, title, deleted_at').eq('project_id', projectId).order('kind').order('number'),
+    loadProjectFormat(projectId),
+  ])
   if (error) throw error
   return ((data ?? []) as Array<{ id: string; kind: string; number: number; title: string; deleted_at: string | null }>)
-    .map(unit => ({ id: unit.id, label: unit.deleted_at ? `${unitLabel(unit)} (removed)` : unitLabel(unit), removed: Boolean(unit.deleted_at) }))
+    .map(unit => ({ id: unit.id, label: `${formatPostUnitTitle(unit, format)}${unit.deleted_at ? ' (removed)' : ''}`, removed: Boolean(unit.deleted_at) }))
 }
 
 interface MemberRow {

@@ -1,4 +1,4 @@
--- Checks the rules migration 048 puts in the database. Run on a test copy that has at least one project:
+-- Checks the rules migrations 048 and 049 put in the database. Run on a test copy that has at least one project, and no spending on it yet:
 --   psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f database/checks/048_post_finance.sql
 -- Everything is rolled back at the end. It stops at the first rule that does not hold.
 begin;
@@ -45,7 +45,11 @@ begin
   update post_invoices set status = 'approved' where id = i;
   assert (select amount = 78 and status = 'approved' and department = 'post' and vendor_name = 'Check vendor' from vendor_payments where id = i), 'approved money is in the ledger, tax included';
   update post_invoices set status = 'paid', paid_on = '2026-12-20' where id = i;
-  assert (select count(*) = 1 and bool_and(status = 'paid' and paid_at::date = '2026-12-20') from vendor_payments where id = i), 'paid, and counted once';
+  -- Since migration 049 the settled bill is an expense, and what was waiting to be paid is closed.
+  assert (select status = 'cancelled' from vendor_payments where id = i), 'nothing is left to pay';
+  assert (select amount = 78 and status = 'paid' and department = 'post' and incurred_on = '2026-12-20' from expenses where id = i), 'paid, tax included, on the day it was paid';
+  refresh materialized view view_daily_burn_rate;
+  assert (select coalesce(sum(grand_total_daily_spend), 0) = 78 and coalesce(sum(total_post_cost), 0) = 78 from view_daily_burn_rate where project_id = p), 'and counted once';
   perform pg_temp.refuses(format('update post_invoices set status = ''rejected'', paid_on = null where id = %L', i), 'just changed');
   perform pg_temp.refuses(format('update post_invoices set tds = 5 where id = %L', i), 'paid invoice');
 

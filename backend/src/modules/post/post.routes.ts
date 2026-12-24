@@ -15,7 +15,7 @@ import {
   canAssignPostRole, canPost, countsTowardProjectLimit, getPostRole, hidesPeople, visibleAuthor, POST_AREAS, POST_ROLES, postCan, resolvePostAccess,
   type PostAccess, type PostAction, type PostArea,
 } from '../../utils/postRoles'
-import { getPostFormatMeta, PRODUCTION_FORMATS } from '../../utils/postFormats'
+import { formatPostUnitTitle, getPostFormatMeta, PRODUCTION_FORMATS } from '../../utils/postFormats'
 import { getRoleDefinition, resolveProjectRole } from '../../utils/projectRoles'
 import { assertProjectSlot } from '../projects/projects.routes'
 import { postCache, postChanged } from './post.cache'
@@ -25,7 +25,7 @@ import { legalRouter } from './post.legal.routes'
 import { mediaRouter } from './post.media.routes'
 import { overheadsRouter } from './post.overheads.routes'
 import { pipelineRouter } from './post.pipeline.routes'
-import { actorOf, audit, dateSchema, fetchAll, toCsv, loadMembers, loadPostVendor, loadProjectFormat, loadVendors, requirePost, unitLabel, userNames } from './post.shared'
+import { actorOf, audit, dateSchema, fetchAll, toCsv, loadMembers, loadPostVendor, loadProjectFormat, loadVendors, requirePost, userNames } from './post.shared'
 import { sumMoney } from '../../utils/money'
 import { LIVE_INVOICES } from '../../utils/postFinance'
 
@@ -236,7 +236,7 @@ postRouter.post('/units', requirePost('setup', 'manage'), requireIdempotency('po
   if (error) throwUnitError(error)
 
   const unit = toUnit(data as UnitRow)
-  await audit(actor, { area: 'setup', action: 'created', entity: 'unit', entityId: unit.id, label: unitLabel(unit) })
+  await audit(actor, { area: 'setup', action: 'created', entity: 'unit', entityId: unit.id, label: formatPostUnitTitle(unit, await loadProjectFormat(actor.projectId)) })
   res.status(201).json({ unit })
 }))
 
@@ -258,7 +258,7 @@ postRouter.patch('/units/:unitId', requirePost('setup', 'manage'), asyncHandler(
 
   const unit = toUnit(data as UnitRow)
   await audit(actor, {
-    area: 'setup', action: 'updated', entity: 'unit', entityId: unit.id, label: unitLabel(unit),
+    area: 'setup', action: 'updated', entity: 'unit', entityId: unit.id, label: formatPostUnitTitle(unit, await loadProjectFormat(actor.projectId)),
     details: Object.fromEntries(changed.map(key => [key, { from: before[key], to: after[key] }])),
   })
   res.json({ unit })
@@ -295,7 +295,7 @@ postRouter.delete('/units/:unitId', requirePost('setup', 'manage'), asyncHandler
     if (undoError) throw undoError
     throw reason
   }
-  await audit(actor, { area: 'setup', action: 'removed', entity: 'unit', entityId: unit.id, label: unitLabel(unit) })
+  await audit(actor, { area: 'setup', action: 'removed', entity: 'unit', entityId: unit.id, label: formatPostUnitTitle(unit, await loadProjectFormat(actor.projectId)) })
   res.json({ ok: true })
 }))
 

@@ -8,11 +8,11 @@ import {
   deliverableRights, DELIVERABLE_KINDS, DELIVERABLE_OPEN, isExpired, known, MILESTONES, readMilestones,
   type DeliverableStatus, type Milestone, type SignOffRow,
 } from '../../utils/postDelivery'
-import { getPostFormatMeta } from '../../utils/postFormats'
+import { formatPostUnitTitle, getPostFormatMeta } from '../../utils/postFormats'
 import { isProducer } from '../../utils/postFinance'
 import { canPost, hidesPeople, visibleAuthor, type PostAccess } from '../../utils/postRoles'
 import { postChanged } from './post.cache'
-import { actorOf, audit, dateSchema, fetchAll, isPostSchemaError, loadProjectFormat, loadUnits, loadVendors, requirePost, throwConflict, unitLabel } from './post.shared'
+import { actorOf, audit, dateSchema, fetchAll, isPostSchemaError, loadProjectFormat, loadUnits, loadVendors, requirePost, throwConflict } from './post.shared'
 
 // Delivery checklist, QC and executive sign-off: /api/projects/:projectId/post/deliverables
 export const deliveryRouter = Router({ mergeParams: true })
@@ -25,7 +25,7 @@ type Severity = (typeof SEVERITIES)[number]
 
 const id = z.string().uuid()
 const text = (max: number) => z.string().trim().max(max)
-const kindSchema = z.string().refine(key => known(DELIVERABLE_KINDS, key), 'Choose the kind of deliverable.')
+export const kindSchema = z.string().refine(key => known(DELIVERABLE_KINDS, key), 'Choose the kind of deliverable.')
 const nameSchema = text(160).min(1, 'Enter a name.')
 const versionNumber = z.number().int().min(0)
 const createSchema = z.object({
@@ -113,7 +113,7 @@ const loadDeliverables = (projectId: string, vendorId: string | null = null) => 
 })
 
 /** An item this person may see. For a vendor, someone else's does not exist. */
-async function loadDeliverable(projectId: string, post: PostAccess, itemId: unknown) {
+export async function loadDeliverable(projectId: string, post: PostAccess, itemId: unknown) {
   const parsedId = id.parse(itemId)
   let res = await adminClient.from('post_deliverables').select(COLUMNS)
     .eq('project_id', projectId).eq('id', parsedId).is('deleted_at', null).maybeSingle()
@@ -235,7 +235,7 @@ async function loadProgress(projectId: string) {
     return {
       ...own,
       id: unit.id,
-      label: unitLabel(unit),
+      label: formatPostUnitTitle(unit, format),
       milestones: readMilestones({ ...own, signOffs: of(signOffs), milestoneTitles }).map(item => ({ ...item, targetDate: targets[item.milestone] })),
     }
   })
@@ -567,7 +567,7 @@ deliveryRouter.delete('/:itemId', requirePost('deliverables', 'manage'), asyncHa
 // ─── Versions and QC ─────────────────────────────────────────────────────────
 
 /** Moves the item on, unless someone else moved it (or gave it away) in the meantime. */
-async function moveItem(projectId: string, item: DeliverableRow, change: Partial<Pick<DeliverableRow, 'status' | 'version' | 'uploaded_by' | 'submitted_by'>>) {
+export async function moveItem(projectId: string, item: DeliverableRow, change: Partial<Pick<DeliverableRow, 'status' | 'version' | 'uploaded_by' | 'submitted_by' | 'source_pipeline_item_id'>>) {
   let query = adminClient.from('post_deliverables').update(change)
     .eq('project_id', projectId).eq('id', item.id).eq('status', item.status).eq('version', item.version).is('deleted_at', null)
   query = item.vendor_id ? query.eq('vendor_id', item.vendor_id) : query.is('vendor_id', null)
@@ -576,7 +576,7 @@ async function moveItem(projectId: string, item: DeliverableRow, change: Partial
   if (!data?.length) throw new HttpError(409, 'Someone else just changed this. Reload and try again.')
 }
 
-async function record(actor: ReturnType<typeof actorOf>, item: DeliverableRow, action: string, event: Pick<EventRow, 'kind' | 'version'> & Partial<EventRow>, details: Record<string, unknown> = {}) {
+export async function record(actor: ReturnType<typeof actorOf>, item: Pick<DeliverableRow, 'id' | 'kind' | 'name' | 'unit_id' | 'vendor_id'>, action: string, event: Pick<EventRow, 'kind' | 'version'> & Partial<EventRow>, details: Record<string, unknown> = {}) {
   const { error } = await adminClient.from('post_deliverable_events').insert({
     body: '', ...event, project_id: actor.projectId, deliverable_id: item.id, vendor_id: item.vendor_id,
     author_id: actor.userId, author_name: actor.name, author_role: actor.post.title,

@@ -37,7 +37,7 @@ import {
 } from '@/modules/post/components/StudioPrimitives'
 import { autoFormatTimecode, useTablePagination } from '@/modules/post/studioHelpers'
 import { Tag } from '@/modules/post/components/Tag'
-import { ActionButtons, DecisionForm, Facts, FileLocation, FormModal, LogLine, SearchInput, SectionLabel, SMALL_BUTTON, VersionForm } from '@/modules/post/components/parts'
+import { ActionButtons, DecisionForm, Facts, FileLocation, FormModal, LogLine, SearchInput, SectionLabel, SMALL_BUTTON, VersionForm, WaitingDrawer } from '@/modules/post/components/parts'
 import type { PostOverview } from '@/services/post.service'
 import {
   postDeliveryService,
@@ -160,6 +160,7 @@ export function DeliveryTab({
           <QcIssuesSection
             projectId={projectId}
             list={listQ.data}
+            isVendor={isVendor}
           />
         ) : (
           <ReadinessSection
@@ -433,7 +434,7 @@ function DeliverablesSection({
   )
 }
 
-function QcIssuesSection({ projectId, list }: { projectId: string; list: DeliverableList }) {
+function QcIssuesSection({ projectId, list, isVendor }: { projectId: string; list: DeliverableList; isVendor: boolean }) {
   const issuesQ = useQuery(postQueries.deliverableIssues(projectId))
   const queryClient = useQueryClient()
   const [filterStatus, setFilterStatus] = useState<'open' | 'closed' | 'all'>('open')
@@ -593,7 +594,7 @@ function QcIssuesSection({ projectId, list }: { projectId: string; list: Deliver
           projectId={projectId}
           deliverableId={openDeliverableId}
           options={list}
-          isVendor={false}
+          isVendor={isVendor}
           onClose={() => setOpenDeliverableId(null)}
         />
       ) : null}
@@ -762,9 +763,7 @@ function DeliverableDrawer({
   const [action, setAction] = useState<'version' | 'issue' | 'edit' | DeliverableAction | null>(null)
   const [removing, setRemoving] = useState(false)
 
-  if (detailQ.isLoading || !detailQ.data) {
-    return <AppDrawer open onClose={onClose} title="Deliverable"><LoadingState message="Loading deliverable..." /></AppDrawer>
-  }
+  if (!detailQ.data) return <WaitingDrawer title="Deliverable" query={detailQ} onClose={onClose} />
 
   const { deliverable: item, events, issues } = detailQ.data
   const openIssues = issues.filter(i => !i.closed)

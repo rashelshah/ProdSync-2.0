@@ -9,7 +9,7 @@ import { FORM_BTN_PRIMARY, FORM_BTN_SECONDARY, FORM_INPUT_CLASS } from '@/compon
 import { EmptyState, ErrorState, LoadingState } from '@/components/system/SystemStates'
 import { resolveErrorMessage } from '@/lib/toast'
 import { money, recentMonths, today } from '@/modules/post/format'
-import { postQueries } from '@/modules/post/queries'
+import { LINKS_LAST, postQueries } from '@/modules/post/queries'
 import { usePostAction } from '@/modules/post/usePostAction'
 import { PostFinanceKpiStrip } from '@/modules/post/components/FinanceTab'
 import {
@@ -21,7 +21,7 @@ import {
 } from '@/modules/post/components/StudioPrimitives'
 import { useTablePagination } from '@/modules/post/studioHelpers'
 import { Tag } from '@/modules/post/components/Tag'
-import { ChangedMeanwhile, DecisionForm, DocumentField, DocumentLink, Facts, FormModal, MoneyField, SearchInput, SectionLabel, SMALL_BUTTON } from '@/modules/post/components/parts'
+import { ChangedMeanwhile, DecisionForm, DocumentField, DocumentLink, Facts, FormModal, MoneyField, SearchInput, SectionLabel, SMALL_BUTTON, WaitingDrawer } from '@/modules/post/components/parts'
 import type { PostOverview } from '@/services/post.service'
 import {
   postClaimsService,
@@ -272,13 +272,11 @@ function AddClaim({ projectId, kinds, onClose }: { projectId: string; kinds: Cla
 function ClaimDrawer({ projectId, claimId, kinds, onClose }: { projectId: string; claimId: string; kinds: ClaimList['kinds']; onClose: () => void }) {
   const { run, busy } = usePostAction(projectId)
   const client = useQueryClient()
-  const detailQ = useQuery({ queryKey: ['post', projectId, 'claim', claimId], queryFn: () => postClaimsService.detail(projectId, claimId) })
+  const detailQ = useQuery({ queryKey: ['post', projectId, 'claim', claimId], queryFn: () => postClaimsService.detail(projectId, claimId), refetchInterval: LINKS_LAST })
   const [action, setAction] = useState<'edit' | ClaimAction | null>(null)
   const [removing, setRemoving] = useState(false)
 
-  if (detailQ.isLoading || !detailQ.data) {
-    return <AppDrawer open onClose={onClose} title="Claim"><LoadingState message="Loading entry..." /></AppDrawer>
-  }
+  if (!detailQ.data) return <WaitingDrawer title="Claim" query={detailQ} onClose={onClose} />
 
   const { claim, receipt, sameReceipt } = detailQ.data
   const actions: Array<[NonNullable<typeof action>, string]> = [
