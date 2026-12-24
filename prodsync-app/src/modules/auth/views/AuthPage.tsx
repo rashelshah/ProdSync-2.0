@@ -228,7 +228,7 @@ export function AuthPage() {
     }
 
     showSuccess('Welcome back!', { id: 'auth-signin' })
-    navigate('/projects', { replace: true })
+    navigate(getDefaultAuthorizedPath(), { replace: true })
   }
 
   async function handleGoogleLogin() {
@@ -245,7 +245,7 @@ export function AuthPage() {
 
     if (!result.redirected) {
       showSuccess('Welcome back!', { id: 'auth-google' })
-      navigate('/projects', { replace: true })
+      navigate(getDefaultAuthorizedPath(), { replace: true })
     }
   }
 
@@ -268,7 +268,7 @@ export function AuthPage() {
     }
 
     showSuccess('Welcome back!', { id: 'auth-passkey' })
-    navigate('/projects', { replace: true })
+    navigate(getDefaultAuthorizedPath(), { replace: true })
   }
 
   function handleIdentityContinue(event: FormEvent<HTMLFormElement>) {
@@ -480,7 +480,7 @@ export function AuthPage() {
                   onClick={() => {
                     setAuthAction('workspace')
                     showLoading('Opening workspace...', { id: 'auth-workspace' })
-                    navigate('/projects', { replace: true })
+                    navigate(getDefaultAuthorizedPath(), { replace: true })
                   }}
                   disabled={authAction === 'workspace'}
                 >

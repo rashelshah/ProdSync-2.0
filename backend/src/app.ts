@@ -4,6 +4,8 @@ import { authRouter } from './modules/auth/auth.routes'
 import { profileRouter } from './modules/profile/profile.routes'
 import { usersRouter } from './modules/users/users.routes'
 import { projectsRouter } from './modules/projects/projects.routes'
+import { noteProjectChanges } from './modules/post/post.cache'
+import { postInvitesRouter, postRouter } from './modules/post/post.routes'
 import { screenplayRouter } from './modules/screenplay/screenplay.routes'
 import { requestsRouter } from './modules/requests/requests.routes'
 import { crewRouter } from './modules/crew/crew.routes'
@@ -25,6 +27,11 @@ import { transportRouter } from './routes/transport.routes'
 import { publicRouter } from './routes/public.routes'
 import { assistantRouter } from './modules/assistant/assistant.routes'
 import { ZodError } from 'zod'
+
+/** The first message a schema wrote for people. The library's own wording is for developers. */
+function explainRefusal(error: ZodError) {
+  return error.issues.map(issue => issue.message).find(message => !/^(Invalid|Too (big|small)|Unrecognized)\b/.test(message)) ?? 'Validation failed.'
+}
 
 function redactSensitive(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -107,10 +114,13 @@ export function createApp() {
     })
   })
 
+  app.use('/api', noteProjectChanges)
   app.use('/api/auth', authRouter)
   app.use('/api/profile', profileRouter)
   app.use('/api/users', usersRouter)
   app.use('/api/projects/:projectId/screenplay', screenplayRouter)
+  app.use('/api/projects/:projectId/post', postRouter)
+  app.use('/api/post-invites', postInvitesRouter)
   app.use('/api/projects', projectsRouter)
   app.use('/api/requests', requestsRouter)
   app.use('/api/crew', crewRouter)
@@ -142,7 +152,8 @@ export function createApp() {
 
     console.error('[backend][error]', {
       method: req.method,
-      path: req.path,
+      // Invite links are keys: they must not end up in the log.
+      path: req.path.replace(/(\/(?:post-invites|preview)\/)[^/]+/i, '$1[redacted]'),
       query: redactSensitive(req.query),
       body: redactSensitive(req.body),
       error: serializeError(error),
@@ -150,9 +161,15 @@ export function createApp() {
 
     if (error instanceof ZodError) {
       return res.status(400).json({
-        error: 'Validation failed.',
+        error: explainRefusal(error),
         details: error.flatten(),
       })
+    }
+
+    // The request itself could not be read: broken, or over the size limit.
+    if (dbError?.type === 'entity.parse.failed' || dbError?.type === 'entity.too.large') {
+      const tooLarge = dbError.type === 'entity.too.large'
+      return res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'That is too much to send at once.' : 'The request could not be read.' })
     }
 
     if (dbError?.name === 'MulterError') {
@@ -180,6 +197,16 @@ export function createApp() {
       return res.status(400).json({
         error: 'One of the selected records could not be linked. Please refresh and try again.',
       })
+    }
+
+    // A malformed id in the address.
+    if (dbCode === '22P02') {
+      return res.status(400).json({ error: 'That address is not valid.' })
+    }
+
+    // Text with a character the database cannot store, such as a null byte pasted from a broken file, or half an emoji.
+    if (dbCode === '22P05' || dbCode === 'PGRST102') {
+      return res.status(400).json({ error: 'The text contains a character that cannot be saved. Remove it and try again.' })
     }
 
     if (dbCode === '42703') {

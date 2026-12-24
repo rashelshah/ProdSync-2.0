@@ -12,7 +12,36 @@ export const MOTION_DURATIONS = {
   modal: 0.26,
   drawer: 0.28,
   page: 0.16,
+  viz: 0.3,
 } as const
+
+export const popoverPanelVariants: Variants = {
+  hidden: {
+    opacity: 0,
+    scale: 0.95,
+  },
+  visible: {
+    opacity: 1,
+    scale: 1,
+    transition: {
+      duration: MOTION_DURATIONS.micro,
+      ease: PRODSYNC_EASE,
+    },
+  },
+  exit: {
+    opacity: 0,
+    scale: 0.96,
+    transition: {
+      duration: 0.12,
+      ease: PRODSYNC_EASE,
+    },
+  },
+}
+
+export const vizTransition = (reducedMotion: boolean): Transition => ({
+  duration: reducedMotion ? 0 : MOTION_DURATIONS.viz,
+  ease: 'easeOut',
+})
 
 export const backdropTransition: Transition = {
   duration: 0.22,
@@ -55,14 +84,6 @@ export const drawerPanelVariants: Variants = {
     x: 0,
     transition: {
       duration: MOTION_DURATIONS.drawer,
-      ease: PRODSYNC_EASE,
-    },
-  },
-  exit: {
-    opacity: 0.94,
-    x: '100%',
-    transition: {
-      duration: 0.2,
       ease: PRODSYNC_EASE,
     },
   },

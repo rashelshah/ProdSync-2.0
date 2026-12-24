@@ -1,5 +1,6 @@
 import { apiFetch, readApiJson } from '@/lib/api'
-import type { BudgetAllocationDepartment, PaginatedBudgetHistory, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, PlanningSectionType, ProjectTeamMember } from '@/types'
+import type { ProductionFormat } from '@/utils/postFormats'
+import type { BudgetAllocationDepartment, PaginatedBudgetHistory, PostAreas, ProjectBudgetAllocation, ProjectCurrency, ProjectDepartment, ProjectJoinRequest, ProjectMember, ProjectPhaseHistoryItem, ProjectPlanningSummary, ProjectProgressSnapshot, ProjectRecord, ProjectRequestedRole, PlanningSectionType, ProjectTeamMember } from '@/types'
 
 interface BackendProject {
   id: string
@@ -9,6 +10,7 @@ interface BackendProject {
   location: string
   status: ProjectRecord['status']
   projectPhase?: ProjectRecord['projectPhase']
+  productionFormat?: ProductionFormat
   projectType?: string
   productionHouse?: string
   client?: string
@@ -37,6 +39,7 @@ interface AccessibleProjectRow {
   accessRole: string
   department: ProjectDepartment
   modules: string[]
+  post?: PostAreas | null
   approvedAt: string | null
   project: BackendProject | null
 }
@@ -194,6 +197,7 @@ interface CreateProjectInput {
   location: string
   status: ProjectRecord['status']
   projectPhase?: ProjectRecord['projectPhase']
+  productionFormat?: ProductionFormat
   budgetUSD: number
   currency: ProjectCurrency
   activeCrew: number
@@ -232,6 +236,7 @@ function toProjectRecord(project: BackendProject): ProjectRecord {
     location: project.location,
     status: project.status,
     projectPhase: project.projectPhase ?? 'planning',
+    productionFormat: project.productionFormat ?? 'ott_series',
     projectType: project.projectType ?? '',
     productionHouse: project.productionHouse ?? '',
     client: project.client ?? '',
@@ -263,6 +268,7 @@ function toProjectMember(row: AccessibleProjectRow, userId: string): ProjectMemb
     accessRole: row.accessRole,
     department: row.department,
     modules: row.modules ?? [],
+    post: row.post ?? null,
     permissions: [],
     approvedAt: row.approvedAt ?? new Date(0).toISOString(),
   }

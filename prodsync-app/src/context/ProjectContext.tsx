@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ProjectMember, ProjectProgressSnapshot, ProjectRecord } from '@/types'
+import { isPostOnly } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useProjectsStore } from '@/features/projects/projects.store'
 import { projectsService, type ProjectQuota } from '@/services/projects.service'
@@ -44,10 +45,13 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   const activeProjectFallback = accessibleProjects.find(project => project.id === resolvedActiveProjectId) ?? null
 
+  // Post-only people may not load the project itself; the list already holds what they can see of it.
+  const postOnly = isPostOnly(accessibleProjectsQ.data?.projectMembers.find(member => member.projectId === resolvedActiveProjectId))
+
   const projectQ = useQuery({
     queryKey: ['project', resolvedActiveProjectId],
     queryFn: () => projectsService.getProject(resolvedActiveProjectId!),
-    enabled: Boolean(resolvedActiveProjectId),
+    enabled: Boolean(resolvedActiveProjectId) && !postOnly,
     staleTime: 30_000,
     placeholderData: activeProjectFallback ?? undefined,
   })
@@ -67,7 +71,10 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     project.id === liveProject?.id ? liveProject : project,
   )
 
+  const hasProjectList = accessibleProjectsQ.isSuccess
   useEffect(() => {
+    // Until the list is here nothing says the open project is gone, and forgetting it would open another one on every refresh.
+    if (!hasProjectList) return
     if (!resolvedActiveProjectId) {
       if (activeProjectId !== null || activeProjectCurrency !== 'INR') {
         setActiveProject(null, 'INR')
@@ -85,6 +92,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     activeProjectCurrency,
     activeProjectFallback?.currency,
     activeProjectId,
+    hasProjectList,
     liveProject?.currency,
     resolvedActiveProjectId,
     setActiveProject,

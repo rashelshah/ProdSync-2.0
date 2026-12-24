@@ -6,6 +6,7 @@ declare module 'zod' {
   export const z: any
 
   export class ZodError extends Error {
+    issues: Array<{ message: string }>
     flatten(): any
   }
 }

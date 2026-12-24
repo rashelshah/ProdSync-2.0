@@ -9,8 +9,8 @@ const DEPARTMENTS = ['screenplay', 'transport', 'camera', 'crew', 'expenses', 'a
 
 // Written out on purpose, not imported: changing what a role can open must also change this.
 const EXPECTED = {
-  executive_producer: ALL,
-  line_producer: ALL,
+  executive_producer: [...ALL, 'post'],
+  line_producer: [...ALL, 'post'],
   production_manager: ALL.filter(module => module !== 'reports'),
   production_coordinator: ['screenplay', 'transport', 'accommodation', 'food-beverages'],
   director: ['dashboard', 'screenplay', 'locations', 'actors', 'wardrobe', 'camera', 'expenses', 'crew', 'food-beverages'],
@@ -52,6 +52,7 @@ const SCREENS = {
   'food-beverages': p => [`/api/food-beverages/forecasts?projectId=${p}`],
   locations: p => [`/api/locations?projectId=${p}`, `/api/locations/dashboard?projectId=${p}`],
   approvals: p => [`/api/requests/${p}`, `/api/requests/${p}/history`, `/api/requests/${p}/kpis`],
+  post: p => ['', '/team', '/units', '/audit'].map(path => `/api/projects/${p}/post${path}`),
   reports: p => ['summary', 'departments', 'burn-chart'].map(name => `/api/reports/${name}?projectId=${p}`),
 }
 
@@ -134,11 +135,11 @@ test('no access without an active membership', async () => {
 })
 
 test('the owner is the producer even without a membership row', async () => {
-  await assertAccess('owner', A, ALL)
+  await assertAccess('owner', A, EXPECTED.executive_producer)
 })
 
 test('a role on one project gives nothing on another', async () => {
-  await assertAccess('both', A, ALL)
+  await assertAccess('both', A, EXPECTED.line_producer)
   await assertAccess('both', B, EXPECTED.driver)
   assert.equal((await membershipOf('both', B)).role, 'Driver')
 })

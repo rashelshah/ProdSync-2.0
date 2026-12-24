@@ -66,6 +66,7 @@ export function SceneDetailDrawer({
   useEffect(() => {
     if (!open) return undefined
     const handleKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
       const target = event.target as HTMLElement | null
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
       if (event.key === 'ArrowLeft' && prevScene) {
@@ -122,7 +123,6 @@ export function SceneDetailDrawer({
               .join(' · ')
           : undefined
       }
-      maxWidthClassName="max-w-2xl"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">

@@ -1,4 +1,5 @@
 import { adminClient } from '../config/supabaseClient'
+import { resolvePostAccess, type PostAccess } from '../utils/postRoles'
 import { getRoleDefinition, resolveProjectRole } from '../utils/projectRoles'
 
 export interface ProjectAccessResult {
@@ -7,13 +8,14 @@ export interface ProjectAccessResult {
   membershipRole: string | null
   projectRole: string | null
   department: string | null
+  post: PostAccess | null
 }
 
 export async function getProjectAccess(projectId: string, userId: string): Promise<ProjectAccessResult> {
-  const [{ data: membership }, { data: project }] = await Promise.all([
+  const [{ data: membership, error }, { data: project }] = await Promise.all([
     adminClient
       .from('project_members')
-      .select('role')
+      .select('role, post_role, vendor_id')
       .eq('project_id', projectId)
       .eq('user_id', userId)
       .eq('status', 'active')
@@ -24,6 +26,8 @@ export async function getProjectAccess(projectId: string, userId: string): Promi
       .eq('id', projectId)
       .maybeSingle(),
   ])
+
+  if (error) throw error
 
   const isOwner = project?.owner_id === userId
   const projectRole = resolveProjectRole(membership?.role, isOwner)
@@ -36,5 +40,6 @@ export async function getProjectAccess(projectId: string, userId: string): Promi
     membershipRole: definition?.accessRole ?? null,
     projectRole,
     department: definition?.department ?? null,
+    post: resolvePostAccess({ projectRole, postRole: membership?.post_role, vendorId: membership?.vendor_id, isOwner }),
   }
 }

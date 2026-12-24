@@ -19,7 +19,9 @@ import { HttpError } from '../../utils/httpError'
 import { env } from '../../utils/env'
 import { calculateTaxBreakdown, roundMoney, subtractMoney, sumMoney } from '../../utils/money'
 import { buildDefaultCrewTemplatePayload, buildDefaultExpenseTemplatePayload, PLANNING_TEMPLATE_SEED_VERSION } from './expenseTemplate.registry'
+import { countsTowardProjectLimit, resolvePostAccess } from '../../utils/postRoles'
 import { getRoleDefinition, hasModule, requireBudgetAccess, requireModule, resolveProjectRole, roleSeesBudget } from '../../utils/projectRoles'
+import { normalizeProductionFormat, PRODUCTION_FORMATS, type ProductionFormat } from '../../utils/postFormats'
 
 export const projectsRouter = Router()
 
@@ -52,6 +54,7 @@ const frontendProjectRoleSchema = z.enum([
 ])
 
 const projectPhaseSchema = z.enum(['planning', 'pre_production', 'production', 'post_production', 'completed'])
+const productionFormatSchema = z.enum(PRODUCTION_FORMATS)
 const planningSectionSchema = z.enum(['project_information', 'crew_planning', 'cast_planning', 'expense_planning', 'budget_review'])
 
 const createProjectSchema = z.object({
@@ -59,6 +62,7 @@ const createProjectSchema = z.object({
   location: z.string().trim().max(150).optional().or(z.literal('')),
   status: frontendProjectStatusSchema.default('pre-production'),
   projectPhase: projectPhaseSchema.default('planning'),
+  productionFormat: productionFormatSchema.default('ott_series'),
   budgetUSD: z.coerce.number().min(0).max(1_000_000_000),
   currency: currencySchema.default('INR'),
   activeCrew: z.coerce.number().int().min(0).max(100_000).optional(),
@@ -239,6 +243,8 @@ interface MembershipRow {
   access_role: string
   department: string
   approved_at: string | null
+  post_role: string | null
+  vendor_id: string | null
 }
 
 interface ProjectRow {
@@ -252,6 +258,7 @@ interface ProjectRow {
   start_date: string | null
   end_date: string | null
   project_phase?: string | null
+  production_format?: string | null
   project_type?: string | null
   production_house?: string | null
   client_name?: string | null
@@ -306,6 +313,7 @@ type ProjectPayload = {
   location: string
   status: 'pre-production' | 'shooting' | 'post'
   projectPhase: z.infer<typeof projectPhaseSchema>
+  productionFormat: ProductionFormat
   projectType: string
   productionHouse: string
   client: string
@@ -329,6 +337,13 @@ type ProjectPayload = {
 /** For roles that must not see money: the project without its budget, spend, or the progress derived from them. */
 function withoutBudget<T extends { budgetUSD: number; spentAmount: number; isOverBudget: boolean; progressPercent: number }>(project: T) {
   return { ...project, budgetUSD: 0, spentAmount: 0, isOverBudget: false, progressPercent: 0, budgetHidden: true }
+}
+
+/** The project as this role may see it: no money without a budget role, and only the basics for Post-only people. */
+function visibleProject(project: ProjectPayload | null, projectRole: string | null) {
+  if (!project || roleSeesBudget(projectRole)) return project
+  if (projectRole !== 'post_member') return withoutBudget(project)
+  return { ...withoutBudget(project), client: '', description: '', activeCrew: 0, otRulesLabel: '', autoApproveThreshold: 0, approvalSlaHours: 0 }
 }
 
 function formatProjectRole(role?: string | null) {
@@ -355,7 +370,7 @@ function shiftIsoDate(isoDate: string, daysDelta: number) {
 async function fetchProjectRowsWithOptionalColumns(projectIds: string[]) {
   const extended = await adminClient
     .from('projects')
-    .select('id, name, owner_id, status, location, budget, currency_code, start_date, end_date, project_phase, project_type, production_house, client_name, director_name, language, description, auto_approve_threshold, approval_sla_hours')
+    .select('id, name, owner_id, status, location, budget, currency_code, start_date, end_date, project_phase, production_format, project_type, production_house, client_name, director_name, language, description, auto_approve_threshold, approval_sla_hours')
     .in('id', projectIds)
     .eq('is_archived', false)
 
@@ -467,6 +482,7 @@ async function buildProjectPayloads(projectIds: string[]) {
       location: row.location ?? 'Location pending',
       status: dbProjectStatusToFrontend[row.status] ?? 'pre-production',
       projectPhase: projectPhaseSchema.catch('planning').parse(row.project_phase ?? 'planning'),
+      productionFormat: normalizeProductionFormat(row.production_format),
       projectType: row.project_type ?? '',
       productionHouse: row.production_house ?? '',
       client: row.client_name ?? '',
@@ -498,7 +514,7 @@ export const FREE_PROJECT_LIMIT = 2
 async function getProjectQuota(userId: string, email: string | null | undefined) {
   const { data: memberships, error: membershipError } = await adminClient
     .from('project_members')
-    .select('project_id')
+    .select('project_id, role, post_role')
     .eq('user_id', userId)
     .eq('status', 'active')
 
@@ -506,7 +522,9 @@ async function getProjectQuota(userId: string, email: string | null | undefined)
     throw membershipError
   }
 
-  const projectIds = [...new Set((memberships ?? []).map(row => String((row as { project_id: string }).project_id)))]
+  const projectIds = [...new Set(((memberships ?? []) as Array<{ project_id: string; role: string; post_role: string | null }>)
+    .filter(row => countsTowardProjectLimit(row.role, row.post_role))
+    .map(row => row.project_id))]
   let used = 0
   if (projectIds.length > 0) {
     const { count, error } = await adminClient
@@ -526,7 +544,7 @@ async function getProjectQuota(userId: string, email: string | null | undefined)
 }
 
 /** Refuses creating or joining once the user is in as many projects as their plan allows. */
-async function assertProjectSlot(userId: string, email: string | null | undefined, action: 'create' | 'join' | 'approve') {
+export async function assertProjectSlot(userId: string, email: string | null | undefined, action: 'create' | 'join' | 'approve') {
   const quota = await getProjectQuota(userId, email)
   if (quota.limit === null || quota.used < quota.limit) {
     return
@@ -540,7 +558,7 @@ async function assertProjectSlot(userId: string, email: string | null | undefine
 async function listAccessibleProjects(userId: string) {
   const { data, error } = await adminClient
     .from('project_members')
-    .select('id, project_id, role, access_role, department, approved_at')
+    .select('id, project_id, role, access_role, department, approved_at, post_role, vendor_id')
     .eq('user_id', userId)
     .eq('status', 'active')
 
@@ -556,16 +574,19 @@ async function listAccessibleProjects(userId: string) {
       const project = projectsById.get(membership.project_id) ?? null
       const projectRole = resolveProjectRole(membership.role, project?.ownerId === userId)
       const definition = getRoleDefinition(projectRole)
+      const post = resolvePostAccess({ projectRole, postRole: membership.post_role, vendorId: membership.vendor_id, isOwner: project?.ownerId === userId })
 
       return {
         id: membership.id,
         projectId: membership.project_id,
-        role: formatProjectRole(projectRole),
+        role: projectRole === 'post_member' && post ? post.title : formatProjectRole(projectRole),
         accessRole: definition?.accessRole ?? 'CREW',
         department: definition?.department ?? 'production',
-        modules: definition?.modules ?? [],
+        modules: [...(definition?.modules ?? []), ...(post ? ['post'] : [])],
+        // Which parts of Post they have, so the app can list only those.
+        post: post && { tier: post.tier, areas: post.areas },
         approvedAt: membership.approved_at,
-        project: project && !roleSeesBudget(projectRole) ? withoutBudget(project) : project,
+        project: visibleProject(project, projectRole),
       }
     })
     .filter(item => item.project)
@@ -816,7 +837,7 @@ projectsRouter.post(
     // Check membership explicitly (though DB unique constraint also prevents it)
     if (access.isMember || access.isOwner) {
       const project = await getProjectPayload(projectId)
-      return res.json({ project: project && !roleSeesBudget(access.projectRole) ? withoutBudget(project) : project })
+      return res.json({ project: visibleProject(project, access.projectRole) })
     }
 
     await assertProjectSlot(userId, req.authUser?.email, 'join')
@@ -1235,7 +1256,7 @@ projectsRouter.patch(
       data: { type: 'project_phase_changed', projectPhase: payload.projectPhase },
     })
 
-    res.json({ project: project && !roleSeesBudget(access.projectRole) ? withoutBudget(project) : project, history })
+    res.json({ project: visibleProject(project, access.projectRole), history })
   }),
 )
 
@@ -1718,31 +1739,43 @@ projectsRouter.post(
       throw new HttpError(500, 'Could not generate a unique project code.')
     }
 
-    const { data: insertedProject, error: insertError } = await adminClient
+    const projectInsertBase = {
+      owner_id: ownerId,
+      name: payload.name,
+      slug: buildProjectSlug(payload.name, projectCode),
+      location: payload.location?.trim() || null,
+      status: frontendProjectStatusToDb[payload.status],
+      project_phase: payload.projectPhase,
+      project_type: payload.projectType?.trim() || null,
+      production_house: payload.productionHouse?.trim() || null,
+      client_name: payload.client?.trim() || null,
+      director_name: payload.director?.trim() || null,
+      language: payload.language?.trim() || null,
+      description: payload.description?.trim() || null,
+      budget: payload.budgetUSD,
+      currency_code: payload.currency,
+      progress_percent: 0,
+      start_date: payload.startDate || null,
+      end_date: payload.endDate || null,
+      invite_token: crypto.randomUUID(),
+      project_code: projectCode,
+    }
+
+    let insertResult = await adminClient
       .from('projects')
-      .insert({
-        owner_id: ownerId,
-        name: payload.name,
-        slug: buildProjectSlug(payload.name, projectCode),
-        location: payload.location?.trim() || null,
-        status: frontendProjectStatusToDb[payload.status],
-        project_phase: payload.projectPhase,
-        project_type: payload.projectType?.trim() || null,
-        production_house: payload.productionHouse?.trim() || null,
-        client_name: payload.client?.trim() || null,
-        director_name: payload.director?.trim() || null,
-        language: payload.language?.trim() || null,
-        description: payload.description?.trim() || null,
-        budget: payload.budgetUSD,
-        currency_code: payload.currency,
-        progress_percent: 0,
-        start_date: payload.startDate || null,
-        end_date: payload.endDate || null,
-        invite_token: crypto.randomUUID(),
-        project_code: projectCode,
-      })
+      .insert({ ...projectInsertBase, production_format: payload.productionFormat })
       .select('id')
       .single()
+
+    if (insertResult.error && isMissingSchemaObjectError(insertResult.error)) {
+      insertResult = await adminClient
+        .from('projects')
+        .insert(projectInsertBase)
+        .select('id')
+        .single()
+    }
+
+    const { data: insertedProject, error: insertError } = insertResult
 
     if (insertError || !insertedProject) {
       console.error('[projects][create] db insert error', insertError)
@@ -1853,6 +1886,7 @@ projectsRouter.put(
 
     const projectUpdateExtended = {
       ...projectUpdateBase,
+      production_format: payload.productionFormat,
       ...(payload.autoApproveThreshold !== undefined && roleSeesBudget(access.projectRole)
         ? { auto_approve_threshold: roundMoney(payload.autoApproveThreshold) }
         : {}),
@@ -1943,7 +1977,7 @@ projectsRouter.put(
       data: { type: 'project_progress_updated' },
     })
 
-    res.json({ project: project && !roleSeesBudget(access.projectRole) ? withoutBudget(project) : project })
+    res.json({ project: visibleProject(project, access.projectRole) })
   }),
 )
 
@@ -2034,6 +2068,11 @@ projectsRouter.patch(
       const requesterId = String((joinRequest as { user_id: string }).user_id)
       const { data: requester } = await adminClient.from('users').select('email').eq('id', requesterId).maybeSingle()
       await assertProjectSlot(requesterId, (requester as { email?: string | null } | null)?.email, 'approve')
+
+      // An outside company must not become crew because of a request made before it was invited to Post Production.
+      if ((await getProjectAccess(String((joinRequest as { project_id: string }).project_id), requesterId)).post?.external) {
+        throw new HttpError(409, 'This person is on the project as an outside company. End that access on the Post Production page first.')
+      }
     }
 
     const roleUpdates: Record<string, string> = {}
@@ -2168,7 +2207,8 @@ projectsRouter.get(
     if (usersError) throw usersError
     const byId = new Map<string, { full_name: string | null; email: string | null }>((users ?? []).map(user => [String((user as { id: string }).id), user as { full_name: string | null; email: string | null }]))
 
-    const members = (rows ?? []).map(row => {
+    // Post-only people are run from Post Production, where a role change can't turn a vendor into crew.
+    const members = (rows ?? []).filter(row => (row as { role: string }).role !== 'post_member').map(row => {
       const record = row as { user_id: string; role: string; approved_at: string | null; joined_at: string | null }
       const isOwner = project?.owner_id === record.user_id
       const role = resolveProjectRole(record.role, isOwner)
@@ -2201,6 +2241,9 @@ projectsRouter.patch(
     const target = await loadMembership(projectId, targetId)
     if (!canManageMember(actor, target)) {
       throw new HttpError(403, 'You cannot change this person\'s role.')
+    }
+    if (target.role === 'post_member') {
+      throw new HttpError(409, 'Manage this person on the Post Production page.')
     }
 
     const dbRole = frontendRoleToDbRole[role]
@@ -2244,7 +2287,7 @@ projectsRouter.delete(
     // Kept as a suspended row, not deleted: their past records stay linked. Joining again goes through a new request.
     const { error } = await adminClient
       .from('project_members')
-      .update({ status: 'suspended' })
+      .update({ status: 'suspended', post_role: null, vendor_id: null })
       .eq('project_id', projectId)
       .eq('user_id', targetId)
       .eq('status', 'active')

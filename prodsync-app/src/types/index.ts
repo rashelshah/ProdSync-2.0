@@ -1,3 +1,6 @@
+import type { PostArea, PostTier } from '@/services/post.service'
+import type { ProductionFormat } from '@/utils/postFormats'
+
 // ─── Core Domain Types ──────────────────────────────────────────────────────
 
 export type UserRole = 'EP' | 'LineProducer' | 'HOD' | 'Supervisor' | 'Crew' | 'Driver' | 'DataWrangler'
@@ -15,7 +18,14 @@ export interface ProjectUser extends User {
   projectRoleTitle: ProjectRequestedRole
   departmentId: ProjectDepartment
   modules: string[]
+  post?: PostAreas | null
   budgetTotalsOverride?: boolean
+}
+
+/** What someone may do in Post Production, as the server says. */
+export interface PostAreas {
+  tier: PostTier
+  areas: Partial<Record<PostArea, readonly string[]>>
 }
 
 export type ProjectStage = 'pre-production' | 'shooting' | 'post'
@@ -65,6 +75,7 @@ export interface ProjectRecord {
   location: string
   status: ProjectStage
   projectPhase: ProjectPhase
+  productionFormat?: ProductionFormat
   projectType: string
   productionHouse: string
   client: string
@@ -152,6 +163,7 @@ export interface ProjectMember {
   accessRole: string
   department: ProjectDepartment
   modules: string[]
+  post: PostAreas | null
   permissions: string[]
   approvedAt: string
 }
