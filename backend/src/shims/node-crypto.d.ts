@@ -2,7 +2,7 @@ declare module 'node:crypto' {
   export function randomUUID(): string
   export function randomBytes(size: number): any
   export function createHash(algorithm: string): {
-    update(value: string): any
+    update(value: string | Uint8Array): any
     digest(encoding?: string): string
   }
   export function createCipheriv(algorithm: string, key: any, iv: any): {

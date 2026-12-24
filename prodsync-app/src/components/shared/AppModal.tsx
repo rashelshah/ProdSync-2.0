@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Loader2, X } from 'lucide-react'
-import { useScrollLock } from '@/hooks/useScrollLock'
+import { isModalOpen, useScrollLock } from '@/hooks/useScrollLock'
 import { FORM_BTN_DANGER, FORM_BTN_PRIMARY, FORM_BTN_SECONDARY } from '@/components/shared/formClasses'
-import { backdropTransition, drawerPanelVariants, modalPanelVariants } from '@/lib/motion'
+import { backdropTransition, drawerPanelVariants, modalPanelVariants, MOTION_DURATIONS, PRODSYNC_EASE } from '@/lib/motion'
 import { cn } from '@/utils'
 
 function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
@@ -22,8 +22,10 @@ export function useModalAccessibility(
   isSubmitting: boolean,
   containerRef: React.RefObject<HTMLDivElement | null>,
   onClose: () => void,
+  /** Sits next to the page instead of over it, so the page keeps its scrolling, its keyboard and its focus. */
+  beside = false,
 ) {
-  useScrollLock(open)
+  useScrollLock(open && !beside)
 
   const onCloseRef = useRef(onClose)
   const isSubmittingRef = useRef(isSubmitting)
@@ -54,6 +56,8 @@ export function useModalAccessibility(
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // Esc belongs to a menu or dialog first, and then to the panel on top.
+        if (beside && (event.defaultPrevented || isModalOpen() || container?.parentElement !== Array.from(document.querySelectorAll('[data-side-panel]')).pop())) return
         if (!isSubmittingRef.current) {
           event.preventDefault()
           onCloseRef.current()
@@ -61,7 +65,7 @@ export function useModalAccessibility(
         return
       }
 
-      if (event.key === 'Tab' && container) {
+      if (event.key === 'Tab' && container && !beside) {
         const focusable = getFocusableElements(container)
         if (focusable.length === 0) {
           event.preventDefault()
@@ -89,11 +93,14 @@ export function useModalAccessibility(
     return () => {
       window.clearTimeout(focusTimer)
       window.removeEventListener('keydown', handleKeyDown)
+      // Whoever has already moved on to something on the page stays there.
+      const active = document.activeElement
+      if (beside && active !== document.body && !container?.contains(active)) return
       if (previousFocus && document.contains(previousFocus)) {
-        previousFocus.focus()
+        previousFocus.focus({ preventScroll: beside })
       }
     }
-  }, [containerRef, open])
+  }, [beside, containerRef, open])
 }
 
 export function FormField({
@@ -262,67 +269,94 @@ export function AppModal({
   )
 }
 
+const WIDE = '(min-width: 768px)'
+const watchWide = (changed: () => void) => {
+  const media = window.matchMedia(WIDE)
+  media.addEventListener('change', changed)
+  return () => media.removeEventListener('change', changed)
+}
+
+/** Slides a panel out the way it came in, however it was closed. Most panels are taken off the page in the same moment they close,
+ *  so the finished element is put back, just to be seen leaving. */
+function useSlideOut(open: boolean, panelRef: React.RefObject<HTMLDivElement | null>) {
+  const reducedMotion = useReducedMotionConfig()
+  useLayoutEffect(() => {
+    const panel = panelRef.current
+    const shell = panel?.parentElement
+    if (!open || !panel || !shell || reducedMotion) return undefined
+    // Taking an element off the page resets its scrolling, sometimes before the clean-up below runs.
+    const scrolled = new Map<Element, number>()
+    const remember = (event: Event) => { if (event.target instanceof Element) scrolled.set(event.target, event.target.scrollTop) }
+    panel.addEventListener('scroll', remember, { capture: true, passive: true })
+    return () => {
+      panel.removeEventListener('scroll', remember, { capture: true })
+      queueMicrotask(() => {
+        if (shell.isConnected || document.querySelector('[data-side-panel]')) return
+        shell.removeAttribute('data-side-panel')
+        shell.inert = true
+        document.body.append(shell)
+        for (const [element, top] of scrolled) element.scrollTop = top
+        const leaving = panel.animate({ transform: 'translateX(100%)', opacity: 0.94 }, { duration: MOTION_DURATIONS.drawer * 1000, easing: `cubic-bezier(${PRODSYNC_EASE.join()})`, fill: 'forwards' })
+        leaving.onfinish = leaving.oncancel = () => shell.remove()
+      })
+    }
+  }, [open, panelRef, reducedMotion])
+}
+
+/** A side panel. It lies over the edge of the page, which stays put, visible and usable. On phones it fills the screen.
+ *  Someone can open another item while it is open, so give it a key per item when it holds a form. */
 export function AppDrawer({
   open,
   onClose,
   title,
   kicker,
   subtitle,
+  headerMeta,
   children,
   footer,
-  maxWidthClassName = 'max-w-xl',
   isSubmitting = false,
-  disableBackdropClose = false,
 }: {
   open: boolean
   onClose: () => void
   title: string
   kicker?: string
   subtitle?: string
+  headerMeta?: ReactNode
   children: ReactNode
   footer?: ReactNode
-  maxWidthClassName?: string
   isSubmitting?: boolean
-  disableBackdropClose?: boolean
 }) {
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement | null>(null)
-  useModalAccessibility(open, isSubmitting, panelRef, onClose)
+  const beside = useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches, () => true)
+  // Going from one item to the next swaps the content, without sliding in again.
+  const [replaces] = useState(() => typeof document !== 'undefined' && document.querySelector('[data-side-panel]') !== null)
+  useSlideOut(open, panelRef)
+  useModalAccessibility(open, isSubmitting, panelRef, onClose, beside)
 
   if (typeof document === 'undefined') {
     return null
   }
 
   return createPortal(
-    <AnimatePresence>
-      {open ? (
+    open ? (
         <motion.div
-          key="app-drawer-backdrop"
-          initial={{ opacity: 0 }}
+          initial={replaces ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0, pointerEvents: 'none' }}
           transition={backdropTransition}
-          className="fixed inset-0 z-[100] flex h-[100dvh] w-screen justify-end bg-black/65 backdrop-blur-md"
+          className={beside ? 'fixed inset-y-0 right-0 z-50 w-[clamp(26rem,30vw,36rem)]' : 'fixed inset-0 z-[100] h-[100dvh] w-screen'}
+          data-side-panel
           role="dialog"
-          aria-modal="true"
+          aria-modal={beside ? undefined : true}
           aria-labelledby={titleId}
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !isSubmitting && !disableBackdropClose) {
-              onClose()
-            }
-          }}
         >
           <motion.div
             ref={panelRef}
             tabIndex={-1}
             variants={drawerPanelVariants}
-            initial="hidden"
+            initial={replaces ? false : 'hidden'}
             animate="visible"
-            exit="exit"
-            className={cn(
-              'relative flex h-[100dvh] w-full flex-col overflow-hidden border-l border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] shadow-2xl outline-none',
-              maxWidthClassName,
-            )}
+            className="relative flex h-[100dvh] w-full flex-col overflow-hidden border-l border-[color:var(--app-border)] bg-[color:var(--app-surface-strong)] shadow-2xl outline-none"
           >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[color:var(--app-border)] px-5 py-4">
           <div className="min-w-0">
@@ -342,6 +376,9 @@ export function AppDrawer({
             </h2>
             {subtitle ? (
               <p className="mt-0.5 text-[12.5px] text-[color:var(--app-muted)]">{subtitle}</p>
+            ) : null}
+            {headerMeta ? (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">{headerMeta}</div>
             ) : null}
           </div>
           <button
@@ -364,8 +401,7 @@ export function AppDrawer({
         ) : null}
           </motion.div>
         </motion.div>
-      ) : null}
-    </AnimatePresence>,
+    ) : null,
     document.body,
   )
 }

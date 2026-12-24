@@ -1,9 +1,10 @@
 import { useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
-import { APP_NAV_ITEMS, canAccessRoute, type AppRouteId } from '@/features/auth/access-rules'
+import { APP_NAV_ITEMS, canAccessRoute, isPostOnly, navItemFor, type AppRouteId } from '@/features/auth/access-rules'
 import { isProducerUser } from '@/features/auth/role-capabilities'
 import { useProjectUser } from '@/features/projects/useProjectUser'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
+import { POST_MODULES, postModuleFor } from '@/modules/post/tabs'
 import type { ProjectPhase, ProjectRecord, ProjectUser } from '@/types'
 
 export type WorkflowModuleId = AppRouteId
@@ -43,6 +44,8 @@ export function formatProjectPhase(phase: ProjectPhase | null | undefined) {
 export function canManageProjectWorkflowClient(user: ProjectUser | null | undefined) {
   return isProducerUser(user)
 }
+
+const POST_NAV = POST_MODULES.map(item => ({ routeId: item.routeId }))
 
 const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
   planning: {
@@ -117,6 +120,9 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
       { routeId: 'camera' },
       { routeId: 'expenses', label: 'Art Department' },
       { routeId: 'locations' },
+      // Footage and early cuts arrive in chronological studio order while the shoot is still on.
+      { routeId: 'post-media' },
+      { routeId: 'post-pipeline' },
       { routeId: 'approvals' },
       { routeId: 'reports' },
       { routeId: 'settings' },
@@ -139,6 +145,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'post_production',
     nav: [
       { routeId: 'dashboard' },
+      ...POST_NAV,
       { routeId: 'screenplay' },
       { routeId: 'budget' },
       { routeId: 'projects', label: 'Project Workspace' },
@@ -163,6 +170,7 @@ const PHASE_CONFIG: Record<ProjectPhase, WorkflowPhaseConfig> = {
     id: 'completed',
     nav: [
       { routeId: 'dashboard' },
+      ...POST_NAV,
       { routeId: 'budget' },
       { routeId: 'projects', label: 'Project Workspace' },
       { routeId: 'reports' },
@@ -192,9 +200,13 @@ export function getWorkflowPhaseConfig(phase: ProjectPhase | null | undefined) {
 }
 
 export function getPhaseNavItems(user: ProjectUser | null, phase: ProjectPhase | null | undefined) {
-  return getWorkflowPhaseConfig(phase).nav.flatMap(entry => {
+  // It is all they have, so it is there whatever phase the project is in.
+  const nav: WorkflowPhaseConfig['nav'] = isPostOnly(user)
+    ? [{ routeId: 'projects' as const, label: 'Project Workspace' }, ...POST_NAV]
+    : getWorkflowPhaseConfig(phase).nav
+  return nav.flatMap(entry => {
     const item = itemForRoute(entry.routeId)
-    return item && canAccessRoute(user, entry.routeId) ? [{ ...item, label: entry.label ?? item.label }] : []
+    return item && canAccessRoute(user, entry.routeId) ? [{ ...item, label: entry.label ?? postModuleFor(user?.post, entry.routeId)?.label ?? item.label }] : []
   })
 }
 
@@ -222,7 +234,7 @@ export function getPathAfterProjectSwitch(
     return canPlan ? `/projects/${project.id}/planning` : getDefaultWorkspacePath(user, project.projectPhase)
   }
   // Sub-pages show a record of the old project, so go up to the module itself.
-  const module = APP_NAV_ITEMS.find(item => pathname === item.path || pathname.startsWith(`${item.path}/`))
+  const module = navItemFor(pathname)
   return module && canAccessRoute(user, module.routeId) ? module.path : getDefaultWorkspacePath(user, project.projectPhase)
 }
 
@@ -246,7 +258,7 @@ export function useProjectWorkflow() {
   const isProjectScreenplayPath = /^\/projects\/[^/]+\/screenplay(?:\/|$)/.test(location.pathname)
   const currentNavItem = isProjectScreenplayPath
     ? itemForRoute('screenplay')
-    : APP_NAV_ITEMS.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)) ?? null
+    : navItemFor(location.pathname)
   const isCurrentRouteHiddenByPhase = Boolean(
     currentNavItem
       && currentNavItem.routeId !== 'projects'

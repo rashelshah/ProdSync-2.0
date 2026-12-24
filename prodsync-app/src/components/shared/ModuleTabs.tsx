@@ -1,7 +1,8 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { LayoutGroup, motion } from 'motion/react'
 import type { LucideIcon } from 'lucide-react'
 import { AppTooltip } from '@/components/shared/AppTooltip'
+import { useTheme } from '@/components/theme/ThemeProvider'
 import { PRODSYNC_EASE } from '@/lib/motion'
 import { cn } from '@/utils'
 
@@ -33,7 +34,19 @@ export function ModuleTabs<T extends string = string>({
   className,
   idPrefix = 'module-tab',
 }: ModuleTabsProps<T>) {
+  const { reducedMotion } = useTheme()
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+
+  // On a narrow screen the open section may be far along the row. Moves the row only, never the page.
+  useEffect(() => {
+    const tab = tabRefs.current[tabs.findIndex(item => item.id === activeTab)]
+    const row = tab?.closest('[role="tablist"]')
+    if (!tab || !row) return
+    const [from, to, start, end] = [tab.getBoundingClientRect().left, tab.getBoundingClientRect().right, row.getBoundingClientRect().left, row.getBoundingClientRect().right]
+    if (from < start || to > end) row.scrollLeft += (from + to - start - end) / 2
+    // Only when another section opens, not each time the list is built again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab])
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const enabledIndices = tabs
@@ -125,7 +138,7 @@ export function ModuleTabs<T extends string = string>({
                 {isActive ? (
                   <motion.span
                     layoutId={`${idPrefix}-active-bar`}
-                    transition={{ duration: 0.2, ease: PRODSYNC_EASE }}
+                    transition={{ duration: reducedMotion ? 0 : 0.2, ease: PRODSYNC_EASE }}
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[color:var(--app-accent)]"
                   />

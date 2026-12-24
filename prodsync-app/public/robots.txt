@@ -16,6 +16,9 @@ Allow: /favicon.svg
 # Disallow authenticated application routes
 Disallow: /dashboard
 Disallow: /projects
+Disallow: /budget
+Disallow: /screenplay
+Disallow: /post
 Disallow: /transport
 Disallow: /camera
 Disallow: /crew
@@ -28,6 +31,7 @@ Disallow: /locations
 Disallow: /approvals
 Disallow: /reports
 Disallow: /settings
+Disallow: /profile
 Disallow: /join/
 
 # Disallow backend API
