@@ -10,7 +10,7 @@
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "node --test tests/rbac.test.js tests/authLookup.test.js tests/approvals.test.js tests/uploads.test.js tests/storage.test.js tests/members.test.js tests/post.test.js tests/postPipeline.test.js tests/postDelivery.test.js tests/postFinance.test.js tests/postCache.test.js tests/postSync.test.js tests/assistantPost.test.js tests/realtime.test.js tests/assistant.test.js tests/reports.test.js tests/projectLimit.test.js tests/fieldEncryption.test.js tests/screenplayParser.test.js tests/scriptLifecycle.test.js tests/aiBudgetMath.test.js tests/aiBudget.test.js",
+    "test": "node --test tests/rbac.test.js tests/authLookup.test.js tests/approvals.test.js tests/uploads.test.js tests/storage.test.js tests/members.test.js tests/post.test.js tests/postPipeline.test.js tests/postDelivery.test.js tests/postFinance.test.js tests/postCache.test.js tests/postSync.test.js tests/assistantPost.test.js tests/realtime.test.js tests/assistant.test.js tests/reports.test.js tests/projectLimit.test.js tests/fieldEncryption.test.js tests/supabaseClient.test.js tests/screenplayParser.test.js tests/scriptLifecycle.test.js tests/aiBudgetMath.test.js tests/aiBudget.test.js",
     "encrypt-existing-data": "ts-node --transpile-only src/jobs/encryptExistingData.ts"
   },
   "dependencies": {

@@ -3,11 +3,20 @@ import { env } from '../utils/env'
 import { createFieldCipher } from '../utils/fieldEncryption'
 
 // Node drops a connection after 4 idle seconds, and the next click then pays for a new one: about as much as the query itself.
-// Its own Agent is only reachable through this symbol. Should that ever change, requests simply go out as they did before.
+// Its own Agent is only reachable through these symbols: newer Node keeps it under .2 and leaves a wrapper that is no Agent under .1.
+// This is only a speed-up, so if Node changes it again, requests go out over the default connections instead of failing.
 let connections: unknown
 const steadyFetch: typeof fetch = (input, init) => {
-  const Agent = (globalThis as Record<symbol, { constructor?: new (options: object) => unknown } | undefined>)[Symbol.for('undici.globalDispatcher.1')]?.constructor
-  connections ??= Agent && new Agent({ keepAliveTimeout: 60_000 })
+  if (connections === undefined) {
+    const globals = globalThis as Record<symbol, { constructor: new (options: object) => unknown } | undefined>
+    const agent = globals[Symbol.for('undici.globalDispatcher.2')] ?? globals[Symbol.for('undici.globalDispatcher.1')]
+    try {
+      connections = agent && new agent.constructor({ keepAliveTimeout: 60_000 })
+    } catch (error) {
+      connections = null
+      console.warn('[supabase] keep-alive unavailable on this Node version, using default connections', error)
+    }
+  }
   return fetch(input, connections ? { ...init, dispatcher: connections } as RequestInit : init)
 }
 
