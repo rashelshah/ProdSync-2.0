@@ -106,6 +106,11 @@ export function createApp() {
     })
   })
 
+  // Pinged by the site on load and by an uptime monitor, so Render's free instance never idles to sleep.
+  app.get('/api/ping', (_req, res) => {
+    res.status(200).json({ ok: true, timestamp: new Date().toISOString() })
+  })
+
   app.get('/api/ready', (_req, res) => {
     res.json({
       ok: true,
