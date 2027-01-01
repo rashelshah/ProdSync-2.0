@@ -120,8 +120,11 @@ async function leaveOtherProjectRooms(
   }
 }
 
+// The feed carries every vehicle, so drivers (who may only see their own) stay out of it.
 function canAccessTrackingFeed(access: Access) {
-  return roleHasModule(access.projectRole, 'transport') && hasTransportTrackingViewerAccess({ projectAccess: access })
+  return roleHasModule(access.projectRole, 'transport')
+    && hasTransportTrackingViewerAccess({ projectAccess: access })
+    && (canSeeAllTransport(access) || !getTransportAccessRoles({ projectAccess: access }).has('DRIVER'))
 }
 
 export function initializeRealtimeServer(server: HttpServer) {
@@ -295,6 +298,11 @@ export function emitTransportEvent(
     audience = audience.to(transportOwnerRoom(payload.projectId, ownerUserId))
   }
   audience.emit(eventName, payload)
+
+  // Everyone watching the map (Production Managers too) learns that a vehicle came or went.
+  if (eventName === 'trip_started' || eventName === 'trip_ended') {
+    io.to(trackingRoom(payload.projectId)).emit('tracking_changed', { projectId: payload.projectId })
+  }
 }
 
 export function emitProjectEvent(eventName: 'project_updated', payload: ProjectRealtimeEventPayload) {

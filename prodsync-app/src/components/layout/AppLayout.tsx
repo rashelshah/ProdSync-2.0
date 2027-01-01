@@ -9,11 +9,18 @@ import { usePreviewModeStore } from '@/features/auth/previewMode.store'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { useProjectWorkflow } from '@/features/workflow/projectWorkflow'
 import { AssistantWidget } from '@/components/assistant/AssistantWidget'
+import { useTripBroadcast } from '@/modules/transport/hooks/useTripBroadcast'
 import { OnboardingNudges } from '@/components/system/OnboardingNudges'
 
 const SIDEBAR_EXPANDED_WIDTH = 248
 const SIDEBAR_MOBILE_EXPANDED_WIDTH = 272
 const SIDEBAR_COLLAPSED_WIDTH = 76
+
+/** Its own component, so sharing a trip never redraws the page around it. */
+function TripBroadcaster() {
+  useTripBroadcast()
+  return null
+}
 
 export function AppLayout({ children }: { children?: ReactNode }) {
   const location = useLocation()
@@ -125,6 +132,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
         </main>
       </div>
 
+      <TripBroadcaster />
       <OnboardingNudges />
       <AssistantWidget />
     </div>

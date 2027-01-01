@@ -17,20 +17,15 @@ import { getCacheJson, getCacheStrings, setCacheJson } from './cache.service'
 import { getMapboxBudgetState, getMapProvider, hasMapboxToken } from './location.service'
 import { checkAndConsumeQuota } from './mapQuotaService'
 import { haversineDistanceKm, roundDistance } from '../utils/location'
-import {
-  buildHybridTrackingPolicy,
-  hasEnteredNearDestinationWindow,
-  isHybridTrackingPolicy,
-  resolveCheckpointIntervalMs,
-  type HybridTrackingPolicy,
-} from './trackingPolicy.service'
 import { getMapboxToken, incrementMapboxUsage, safeMapboxCall, type MapProviderRole } from './mapboxUsageService'
 
 const LAST_LOCATION_TTL_SECONDS = 24 * 60 * 60
-const LIVE_RESPONSE_TTL_SECONDS = 10
 const MAP_IMAGE_TTL_SECONDS = 5 * 60
 const ROUTE_CACHE_TTL_SECONDS = 24 * 60 * 60
+// Off-trip vehicles ping once a minute, a vehicle on a trip every few seconds.
 const STALE_AFTER_MS = 10 * 60 * 1000
+const ACTIVE_TRIP_STALE_AFTER_MS = 2 * 60 * 1000
+const NEAR_DESTINATION_RADIUS_KM = 6
 
 function isValidCoordinatePair(lat: unknown, lng: unknown): lat is number {
   return (
@@ -56,11 +51,11 @@ function derivePresenceGpsStatus(
   if (!hasValidCoords) return 'offline'
   if (pingAt) {
     const pingMs = new Date(pingAt).getTime()
-    if (Number.isFinite(pingMs) && Date.now() - pingMs > STALE_AFTER_MS) {
+    if (Number.isFinite(pingMs) && Date.now() - pingMs > (hasActiveTrip ? ACTIVE_TRIP_STALE_AFTER_MS : STALE_AFTER_MS)) {
       return 'stale'
     }
   }
-  return hasActiveTrip || rawStatus === 'live' ? 'live' : 'static'
+  return hasActiveTrip ? 'live' : 'static'
 }
 
 type TrackingMode = LiveVehicleLocationRecord['trackingMode']
@@ -104,30 +99,6 @@ export interface TrackingLiveMeta {
   fallbackActive: boolean
 }
 
-type TrackingStateRecord = {
-  projectId: string
-  tripId: string
-  vehicleId: string
-  vehicleName: string
-  registrationNumber: string | null
-  driverUserId: string | null
-  driverName: string | null
-  prevLat: number | null
-  prevLng: number | null
-  prevCapturedAt: string | null
-  lastLat: number
-  lastLng: number
-  lastUpdatedAt: string
-  speedKph: number | null
-  heading: number | null
-  accuracyMeters: number | null
-  updateIntervalMs: number | null
-  expectedNextUpdateAt: string | null
-  distanceRemainingKm: number | null
-  trackingMode: TrackingMode
-  movingStatus: MovingStatus
-}
-
 type TrackingPlan = {
   destinationLocation?: {
     latitude?: number
@@ -136,20 +107,10 @@ type TrackingPlan = {
   } | null
   estimatedDistanceKm?: number | null
   estimatedDurationMinutes?: number | null
-  hybridPolicy?: HybridTrackingPolicy | null
 }
 
 function liveLocationCacheKey(projectId: string, vehicleId: string) {
   return `tracking:last:${projectId}:${vehicleId}`
-}
-
-function liveStateCacheKey(projectId: string, vehicleId: string) {
-  return `tracking:state:${projectId}:${vehicleId}`
-}
-
-function liveResponseCacheKey(projectId: string, actorUserId: string | null, roles: Set<TransportAccessRole>) {
-  const roleKey = Array.from(roles).sort().join('-') || 'none'
-  return `tracking:live-response:${projectId}:${roleKey}:${actorUserId ?? 'anonymous'}`
 }
 
 function routeCacheKey(from: { latitude: number; longitude: number }, to: { latitude: number; longitude: number }, provider: string) {
@@ -197,20 +158,13 @@ function resolveMapProviderRole(roles: Set<TransportAccessRole>): MapProviderRol
 
 function extractTrackingPlan(metadata: Record<string, unknown> | null | undefined): TrackingPlan {
   const raw = metadata?.trackingPlan
-  if (!raw || typeof raw !== 'object') {
-    return {}
-  }
+  return raw && typeof raw === 'object' ? raw as TrackingPlan : {}
+}
 
-  const trackingPlan = raw as TrackingPlan
-  return {
-    ...trackingPlan,
-    hybridPolicy: isHybridTrackingPolicy(trackingPlan.hybridPolicy)
-      ? trackingPlan.hybridPolicy
-      : buildHybridTrackingPolicy({
-        estimatedDurationMinutes: trackingPlan.estimatedDurationMinutes ?? null,
-        estimatedDistanceKm: trackingPlan.estimatedDistanceKm ?? null,
-      }),
-  }
+function distanceToDestinationKm(plan: TrackingPlan, from: { latitude: number; longitude: number }) {
+  return hasNumericCoordinates(plan.destinationLocation)
+    ? roundDistance(haversineDistanceKm(from, plan.destinationLocation))
+    : null
 }
 
 function buildStraightLineRoute(from: { latitude: number; longitude: number }, to: { latitude: number; longitude: number }, steps = 18) {
@@ -272,13 +226,12 @@ function deriveTrackingMode(params: {
   speedKph: number | null
   estimatedDurationMinutes: number | null
   distanceRemainingKm: number | null
-  nearDestinationRadiusKm: number
 }) {
   if (params.distanceRemainingKm != null && params.distanceRemainingKm <= 0.25) {
     return 'arrived' as const
   }
 
-  if (params.distanceRemainingKm != null && params.distanceRemainingKm <= params.nearDestinationRadiusKm) {
+  if (params.distanceRemainingKm != null && params.distanceRemainingKm <= NEAR_DESTINATION_RADIUS_KM) {
     return 'approaching_destination' as const
   }
 
@@ -294,7 +247,7 @@ function deriveTrackingMode(params: {
 }
 
 function deriveMovingStatus(mode: TrackingMode, capturedAt: string) {
-  if (Date.now() - new Date(capturedAt).getTime() > STALE_AFTER_MS) {
+  if (Date.now() - new Date(capturedAt).getTime() > ACTIVE_TRIP_STALE_AFTER_MS) {
     return 'stale' as const
   }
 
@@ -311,21 +264,6 @@ function deriveMovingStatus(mode: TrackingMode, capturedAt: string) {
   }
 
   return 'enroute' as const
-}
-
-async function resolveRouteCoordinates(
-  from: { latitude: number; longitude: number } | null,
-  to: { latitude: number; longitude: number },
-  userRole: MapProviderRole,
-) {
-  if (!from) {
-    return {
-      routeCoordinates: [[to.longitude, to.latitude]] as Array<[number, number]>,
-      routeProvider: 'none' as const,
-    }
-  }
-
-  return generateRoute(from, to, userRole)
 }
 
 async function resolvePlannedRouteCoordinates(
@@ -454,15 +392,10 @@ async function loadLatestGpsRow(projectId: string, tripId: string, vehicleId: st
   return (data as GpsRow | null) ?? null
 }
 
-async function loadTrackingState(projectId: string, vehicleId: string) {
-  return getCacheJson<TrackingStateRecord>(liveStateCacheKey(projectId, vehicleId))
-}
-
 function mapTripToLiveLocation(
   trip: ActiveTripRow,
   gps: GpsRow | null,
   source: LiveVehicleLocationRecord['source'],
-  state?: TrackingStateRecord | null,
 ): LiveVehicleLocationRecord | null {
   const latitude = gps?.latitude ?? trip.start_location?.latitude
   const longitude = gps?.longitude ?? trip.start_location?.longitude
@@ -472,27 +405,12 @@ function mapTripToLiveLocation(
   }
 
   const trackingPlan = extractTrackingPlan(trip.metadata)
-  const destinationLocation = trackingPlan.destinationLocation
-  const hybridPolicy = trackingPlan.hybridPolicy ?? buildHybridTrackingPolicy({
+  const distanceRemainingKm = distanceToDestinationKm(trackingPlan, { latitude, longitude })
+  const trackingMode = deriveTrackingMode({
+    speedKph: gps?.speed_kph ?? null,
     estimatedDurationMinutes: trackingPlan.estimatedDurationMinutes ?? null,
-    estimatedDistanceKm: trackingPlan.estimatedDistanceKm ?? null,
+    distanceRemainingKm,
   })
-  const distanceRemainingKm = state?.distanceRemainingKm
-    ?? (destinationLocation?.latitude != null && destinationLocation?.longitude != null
-      ? roundDistance(haversineDistanceKm(
-        { latitude, longitude },
-        { latitude: destinationLocation.latitude, longitude: destinationLocation.longitude },
-      ))
-      : null)
-  const trackingMode = state?.trackingMode
-    ?? deriveTrackingMode({
-      speedKph: gps?.speed_kph ?? null,
-      estimatedDurationMinutes: trackingPlan.estimatedDurationMinutes ?? null,
-      distanceRemainingKm,
-      nearDestinationRadiusKm: hybridPolicy.nearDestinationRadiusKm,
-    })
-  const updateIntervalMs = state?.updateIntervalMs
-    ?? resolveCheckpointIntervalMs(hybridPolicy, distanceRemainingKm)
   const capturedAt = gps?.captured_at ?? trip.start_time
 
   return {
@@ -510,17 +428,15 @@ function mapTripToLiveLocation(
     accuracyMeters: typeof gps?.metadata?.accuracyMeters === 'number' ? gps.metadata.accuracyMeters : null,
     capturedAt,
     source,
-    previousLatitude: state?.prevLat ?? null,
-    previousLongitude: state?.prevLng ?? null,
-    previousCapturedAt: state?.prevCapturedAt ?? null,
+    previousLatitude: null,
+    previousLongitude: null,
+    previousCapturedAt: null,
     routeCoordinates: [[longitude, latitude]],
     routeProvider: 'none',
-    updateIntervalMs,
-    expectedNextUpdateAt: state?.expectedNextUpdateAt
-      ?? (updateIntervalMs != null ? new Date(new Date(capturedAt).getTime() + updateIntervalMs).toISOString() : null),
+    updateIntervalMs: env.transportTrackingIntervalMs,
     distanceRemainingKm,
     trackingMode,
-    movingStatus: state?.movingStatus ?? deriveMovingStatus(trackingMode, capturedAt),
+    movingStatus: deriveMovingStatus(trackingMode, capturedAt),
   }
 }
 
@@ -663,12 +579,6 @@ export async function listLiveVehicleLocationsForActor(
   actorUserId: string | null,
   roles: Set<TransportAccessRole>,
 ) {
-  const responseCacheKey = liveResponseCacheKey(query.projectId, actorUserId, roles)
-  const cachedResponse = await getCacheJson<LiveVehicleLocationRecord[]>(responseCacheKey)
-  if (cachedResponse) {
-    return cachedResponse
-  }
-
   const providerRole = resolveMapProviderRole(roles)
   const activeTrips = await listAccessibleActiveTrips(query.projectId, actorUserId, roles)
   const isDriverOnly =
@@ -713,59 +623,22 @@ export async function listLiveVehicleLocationsForActor(
       const trackingPlan = extractTrackingPlan(trip.metadata)
       const plannedRoute = await resolvePlannedRouteCoordinates(trip, trackingPlan, providerRole)
       const cached = cachedLookup.get(trip.vehicle_id)
-      if (cached && cached.tripId === trip.id) {
-        if (!isValidCoordinatePair(cached.latitude, cached.longitude)) {
-          return null
-        }
-        const resolvedRoute = await resolveRouteCoordinates(
-          cached.previousLatitude != null && cached.previousLongitude != null
-            ? { latitude: cached.previousLatitude, longitude: cached.previousLongitude }
-            : null,
-          { latitude: cached.latitude, longitude: cached.longitude },
-          providerRole,
-        )
-
-        const staleCheck = derivePresenceGpsStatus('live', cached.capturedAt, true, true)
-        return {
-          ...cached,
-          vehicleType: cached.vehicleType ?? vehicleType,
-          gpsStatus: staleCheck,
-          isActiveTrip: true,
-          source: 'cache' as const,
-          routeCoordinates: resolvedRoute.routeCoordinates,
-          routeProvider: resolvedRoute.routeProvider,
-          plannedRouteCoordinates: plannedRoute.plannedRouteCoordinates,
-          plannedRouteProvider: plannedRoute.plannedRouteProvider,
-          movingStatus: staleCheck === 'stale' ? 'stale' as const : deriveMovingStatus(cached.trackingMode ?? 'long_trip', cached.capturedAt),
-        }
+      const location = cached && cached.tripId === trip.id
+        ? { ...cached, source: 'cache' as const }
+        : mapTripToLiveLocation(trip, await loadLatestGpsRow(query.projectId, trip.id, trip.vehicle_id), 'database')
+      if (!location || !isValidCoordinatePair(location.latitude, location.longitude)) {
+        return null
       }
 
-      const state = await loadTrackingState(query.projectId, trip.vehicle_id)
-      const gps = await loadLatestGpsRow(query.projectId, trip.id, trip.vehicle_id)
-      const mapped = mapTripToLiveLocation(trip, gps, 'database', state)
-      if (mapped) {
-        if (!isValidCoordinatePair(mapped.latitude, mapped.longitude)) {
-          return null
-        }
-        const resolvedRoute = await resolveRouteCoordinates(
-          mapped.previousLatitude != null && mapped.previousLongitude != null
-            ? { latitude: mapped.previousLatitude, longitude: mapped.previousLongitude }
-            : null,
-          { latitude: mapped.latitude, longitude: mapped.longitude },
-          providerRole,
-        )
-        const staleCheck = derivePresenceGpsStatus('live', mapped.capturedAt, true, true)
-        mapped.vehicleType = vehicleType
-        mapped.gpsStatus = staleCheck
-        mapped.isActiveTrip = true
-        mapped.routeCoordinates = resolvedRoute.routeCoordinates
-        mapped.routeProvider = resolvedRoute.routeProvider
-        mapped.plannedRouteCoordinates = plannedRoute.plannedRouteCoordinates
-        mapped.plannedRouteProvider = plannedRoute.plannedRouteProvider
-        mapped.movingStatus = staleCheck === 'stale' ? 'stale' : deriveMovingStatus(mapped.trackingMode, mapped.capturedAt)
-        await setCacheJson(liveLocationCacheKey(query.projectId, trip.vehicle_id), mapped, LAST_LOCATION_TTL_SECONDS)
+      return {
+        ...location,
+        vehicleType,
+        gpsStatus: derivePresenceGpsStatus('live', location.capturedAt, true, true),
+        isActiveTrip: true,
+        plannedRouteCoordinates: plannedRoute.plannedRouteCoordinates,
+        plannedRouteProvider: plannedRoute.plannedRouteProvider,
+        movingStatus: deriveMovingStatus(location.trackingMode, location.capturedAt),
       }
-      return mapped
     }))
     : []
 
@@ -823,7 +696,8 @@ export async function listLiveVehicleLocationsForActor(
       driverName: driver?.full_name ? String(driver.full_name) : null,
       latitude: lat,
       longitude: lng,
-      speedKph: vehicle.last_speed_kmh != null ? Number(vehicle.last_speed_kmh) : null,
+      // Off trip the last speed is left over from the trip that ended.
+      speedKph: null,
       heading: vehicle.last_heading != null ? Number(vehicle.last_heading) : null,
       accuracyMeters: null,
       capturedAt: pingAt,
@@ -838,14 +712,12 @@ export async function listLiveVehicleLocationsForActor(
       plannedRouteCoordinates: [],
       plannedRouteProvider: 'none',
       updateIntervalMs: null,
-      expectedNextUpdateAt: null,
       distanceRemainingKm: null,
       trackingMode: 'idle',
       movingStatus: gpsStatus === 'stale' ? 'stale' : 'idle',
     })
   }
 
-  await setCacheJson(responseCacheKey, locations, LIVE_RESPONSE_TTL_SECONDS)
   return locations
 }
 
@@ -872,9 +744,13 @@ export async function recordVehicleLocationUpdate(
   actorUserId: string,
   roles: Set<TransportAccessRole>,
 ) {
+  if (!isValidCoordinatePair(input.latitude, input.longitude)) {
+    throw new HttpError(400, 'Valid non-zero GPS coordinates are required.')
+  }
+
   const { data, error } = await adminClient
     .from('trips')
-    .select('id, project_id, vehicle_id, driver_user_id, status, start_location, metadata, vehicle:vehicles!trips_vehicle_id_fkey(name, registration_number), driver:users!trips_driver_user_id_fkey(full_name)')
+    .select('id, project_id, vehicle_id, driver_user_id, status, metadata, vehicle:vehicles!trips_vehicle_id_fkey(name, vehicle_type, registration_number), driver:users!trips_driver_user_id_fkey(full_name)')
     .eq('id', input.tripId)
     .eq('project_id', input.projectId)
     .eq('vehicle_id', input.vehicleId)
@@ -897,37 +773,17 @@ export async function recordVehicleLocationUpdate(
     throw new HttpError(403, 'Drivers can only stream location for their own active trip.')
   }
 
-  const capturedAt = input.capturedAt ?? new Date().toISOString()
-  const trackingPlan = extractTrackingPlan(((data as Record<string, unknown>).metadata as Record<string, unknown> | null) ?? null)
-  const hybridPolicy = trackingPlan.hybridPolicy ?? buildHybridTrackingPolicy({
-    estimatedDurationMinutes: trackingPlan.estimatedDurationMinutes ?? null,
-    estimatedDistanceKm: trackingPlan.estimatedDistanceKm ?? null,
-  })
-  const previousState = await loadTrackingState(input.projectId, input.vehicleId)
-  const destinationLocation = trackingPlan.destinationLocation
-  const computedDistanceRemainingKm = destinationLocation?.latitude != null && destinationLocation?.longitude != null
-    ? roundDistance(haversineDistanceKm(
-      { latitude: input.latitude, longitude: input.longitude },
-      { latitude: destinationLocation.latitude, longitude: destinationLocation.longitude },
-    ))
-    : null
-  const distanceRemainingKm = computedDistanceRemainingKm ?? previousState?.distanceRemainingKm ?? null
+  // Our clock, not the phone's: a phone running a few minutes off would show as stale or be ignored as out of date.
+  const capturedAt = new Date().toISOString()
+  const trackingPlan = extractTrackingPlan((data as Record<string, unknown>).metadata as Record<string, unknown> | null)
+  const cached = await getCacheJson<LiveVehicleLocationRecord>(liveLocationCacheKey(input.projectId, input.vehicleId))
+  const previous = cached?.tripId === input.tripId ? cached : null
+  const distanceRemainingKm = distanceToDestinationKm(trackingPlan, input)
   const trackingMode = deriveTrackingMode({
     speedKph: input.speedKph ?? null,
     estimatedDurationMinutes: trackingPlan.estimatedDurationMinutes ?? null,
     distanceRemainingKm,
-    nearDestinationRadiusKm: hybridPolicy.nearDestinationRadiusKm,
   })
-  const movingStatus = deriveMovingStatus(trackingMode, capturedAt)
-  const updateIntervalMs = resolveCheckpointIntervalMs(hybridPolicy, distanceRemainingKm)
-  const expectedNextUpdateAt = updateIntervalMs != null
-    ? new Date(new Date(capturedAt).getTime() + updateIntervalMs).toISOString()
-    : null
-  const metadata = {
-    source: 'hybrid_checkpoint',
-    accuracyMeters: input.accuracyMeters ?? null,
-    updatesPausedNearDestination: hasEnteredNearDestinationWindow(distanceRemainingKm, hybridPolicy),
-  }
 
   const { error: insertError } = await adminClient
     .from('gps_logs')
@@ -941,7 +797,7 @@ export async function recordVehicleLocationUpdate(
       heading: input.heading ?? null,
       captured_at: capturedAt,
       geofence_status: 'live',
-      metadata,
+      metadata: { source: 'live_stream', accuracyMeters: input.accuracyMeters ?? null },
     })
 
   if (insertError) {
@@ -951,25 +807,12 @@ export async function recordVehicleLocationUpdate(
   const vehicle = (data as Record<string, unknown>).vehicle as Record<string, unknown> | null
   const driver = (data as Record<string, unknown>).driver as Record<string, unknown> | null
 
-  const previousLocation = previousState?.lastLat != null && previousState?.lastLng != null
-    ? { latitude: previousState.lastLat, longitude: previousState.lastLng }
-    : null
-  const currentLocation = { latitude: input.latitude, longitude: input.longitude }
-  const providerRole = resolveMapProviderRole(roles)
-  const route = await resolveRouteCoordinates(previousLocation, currentLocation, providerRole)
-  const tripStartLocation = ((data as Record<string, unknown>).start_location as { latitude?: number; longitude?: number } | null) ?? null
-  const plannedRoute = hasNumericCoordinates(tripStartLocation) && hasNumericCoordinates(destinationLocation)
-    ? await generateRoute(tripStartLocation, destinationLocation, providerRole)
-    : {
-      routeCoordinates: [] as Array<[number, number]>,
-      routeProvider: 'none' as const,
-    }
-
   const payload: LiveVehicleLocationRecord = {
     projectId: input.projectId,
     tripId: input.tripId,
     vehicleId: input.vehicleId,
     vehicleName: vehicle?.name ? String(vehicle.name) : 'Vehicle',
+    ...(vehicle?.vehicle_type ? { vehicleType: String(vehicle.vehicle_type) } : {}),
     registrationNumber: vehicle?.registration_number ? String(vehicle.registration_number) : null,
     driverUserId,
     driverName: driver?.full_name ? String(driver.full_name) : null,
@@ -980,45 +823,19 @@ export async function recordVehicleLocationUpdate(
     accuracyMeters: input.accuracyMeters ?? null,
     capturedAt,
     source: 'stream',
-    previousLatitude: previousState?.lastLat ?? null,
-    previousLongitude: previousState?.lastLng ?? null,
-    previousCapturedAt: previousState?.lastUpdatedAt ?? null,
-    routeCoordinates: route.routeCoordinates,
-    routeProvider: route.routeProvider,
-    plannedRouteCoordinates: plannedRoute.routeCoordinates,
-    plannedRouteProvider: plannedRoute.routeProvider,
-    updateIntervalMs,
-    expectedNextUpdateAt,
+    gpsStatus: 'live',
+    isActiveTrip: true,
+    previousLatitude: previous?.latitude ?? null,
+    previousLongitude: previous?.longitude ?? null,
+    previousCapturedAt: previous?.capturedAt ?? null,
+    routeCoordinates: [[input.longitude, input.latitude]],
+    routeProvider: 'none',
+    updateIntervalMs: env.transportTrackingIntervalMs,
     distanceRemainingKm,
     trackingMode,
-    movingStatus,
+    movingStatus: deriveMovingStatus(trackingMode, capturedAt),
   }
 
-  const nextState: TrackingStateRecord = {
-    projectId: input.projectId,
-    tripId: input.tripId,
-    vehicleId: input.vehicleId,
-    vehicleName: payload.vehicleName,
-    registrationNumber: payload.registrationNumber,
-    driverUserId,
-    driverName: payload.driverName,
-    prevLat: previousState?.lastLat ?? null,
-    prevLng: previousState?.lastLng ?? null,
-    prevCapturedAt: previousState?.lastUpdatedAt ?? null,
-    lastLat: input.latitude,
-    lastLng: input.longitude,
-    lastUpdatedAt: capturedAt,
-    speedKph: input.speedKph ?? null,
-    heading: input.heading ?? null,
-    accuracyMeters: input.accuracyMeters ?? null,
-    updateIntervalMs,
-    expectedNextUpdateAt,
-    distanceRemainingKm,
-    trackingMode,
-    movingStatus,
-  }
-
-  await setCacheJson(liveStateCacheKey(input.projectId, input.vehicleId), nextState, LAST_LOCATION_TTL_SECONDS)
   await setCacheJson(liveLocationCacheKey(input.projectId, input.vehicleId), payload, LAST_LOCATION_TTL_SECONDS)
 
   void adminClient

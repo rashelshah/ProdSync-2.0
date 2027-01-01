@@ -85,8 +85,6 @@ export function useTransportData(filters: TripFilters = {}) {
         return
       }
 
-      socket.emit('project:subscribe', activeProjectId)
-
       socket.on('trip_started', handleTransportUpdate)
       socket.on('trip_ended', handleTransportUpdate)
       socket.on('fuel_logged', handleTransportUpdate)
@@ -100,7 +98,6 @@ export function useTransportData(filters: TripFilters = {}) {
         socket?.off('trip_ended', handleTransportUpdate)
         socket?.off('fuel_logged', handleTransportUpdate)
         socket?.off('alert_created', handleTransportUpdate)
-        socket?.emit('project:unsubscribe', activeProjectId)
       })
     }
   }, [activeProjectId, queryClient, user?.id])

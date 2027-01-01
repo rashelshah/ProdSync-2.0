@@ -46,6 +46,7 @@ import type {
   VehicleGpsStatus,
 } from '@/modules/transport/types'
 import { cn, formatCurrency, formatDate, formatTime, timeAgo } from '@/utils'
+import { filterByGps, type MapGpsFilter } from '../live-tracking'
 import { TransportTrackingMap, type LeafletFocusLocation } from './TransportTrackingMap'
 
 function VehicleTypeGlyph({ vehicleType, className }: { vehicleType?: string; className?: string }) {
@@ -355,6 +356,8 @@ export function LiveMapAndFleetTab({
   leafletFocusLocation,
   mapModeOverride,
   focusedVehicleId: controlledFocusedVehicleId,
+  mapFilter: controlledMapFilter,
+  onChangeMapFilter,
   onFocusVehicle,
   onFitAll,
   onAttachMapSlot,
@@ -375,6 +378,8 @@ export function LiveMapAndFleetTab({
   leafletFocusLocation: LeafletFocusLocation | null
   mapModeOverride: MapProviderMode
   focusedVehicleId?: string | null
+  mapFilter?: MapGpsFilter
+  onChangeMapFilter?: (filter: MapGpsFilter) => void
   onFocusVehicle?: (id: string | null) => void
   onFitAll?: () => void
   onAttachMapSlot?: (slot: HTMLDivElement | null) => void
@@ -386,7 +391,9 @@ export function LiveMapAndFleetTab({
   onEditVehicle: (vehicle: Vehicle) => void
   onAddVehicle: () => void
 }) {
-  const [mapFilter, setMapFilter] = useState<'all' | 'live' | 'static'>('all')
+  const [localMapFilter, setLocalMapFilter] = useState<MapGpsFilter>('all')
+  const mapFilter = controlledMapFilter ?? localMapFilter
+  const setMapFilter = onChangeMapFilter ?? setLocalMapFilter
   const [localFocusedVehicleId, setLocalFocusedVehicleId] = useState<string | null>(null)
   const [fitAllSignal, setFitAllSignal] = useState(0)
   const focusedVehicleId = controlledFocusedVehicleId !== undefined ? controlledFocusedVehicleId : localFocusedVehicleId
@@ -407,11 +414,7 @@ export function LiveMapAndFleetTab({
     return map
   }, [liveLocations])
 
-  const mapLocations = useMemo(() => {
-    if (mapFilter === 'all') return liveLocations
-    if (mapFilter === 'live') return liveLocations.filter((l) => l.isActiveTrip || l.gpsStatus === 'live')
-    return liveLocations.filter((l) => !l.isActiveTrip && l.gpsStatus !== 'live')
-  }, [liveLocations, mapFilter])
+  const mapLocations = useMemo(() => filterByGps(liveLocations, mapFilter), [liveLocations, mapFilter])
 
   const filteredPresenceVehicles = useMemo(() => {
     const q = presenceSearch.trim().toLowerCase()
@@ -474,6 +477,7 @@ export function LiveMapAndFleetTab({
                   { id: 'all', label: 'All' },
                   { id: 'live', label: 'En Route' },
                   { id: 'static', label: 'Static' },
+                  { id: 'stale', label: 'Stale' },
                 ] as const
               ).map((chip) => (
                 <button
@@ -622,7 +626,7 @@ export function LiveMapAndFleetTab({
                       </p>
                       <p className="mt-1 text-[11px] tabular-nums text-[color:var(--app-muted)]">
                         {live
-                          ? `${live.speedKph != null ? `${Math.round(live.speedKph)} km/h` : 'Stationary'} · ${timeAgo(live.capturedAt)}`
+                          ? `${live.speedKph ? `${Math.round(live.speedKph)} km/h` : 'Stationary'} · ${timeAgo(live.capturedAt)}${live.isActiveTrip && live.distanceRemainingKm != null ? ` · ${live.distanceRemainingKm} km left` : ''}`
                           : vehicle.lastPingAt
                             ? `Last ping ${timeAgo(vehicle.lastPingAt)}`
                             : 'Awaiting GPS ping'}

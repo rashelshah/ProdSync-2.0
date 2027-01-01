@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
@@ -16,6 +16,8 @@ import { useResolvedProjectContext } from '@/features/projects/useResolvedProjec
 import { getCurrentDeviceLocation } from '@/modules/transport/location-intelligence'
 import { useTransportData } from '@/modules/transport/hooks/useTransportData'
 import { useTransportLiveTracking } from '@/modules/transport/hooks/useTransportLiveTracking'
+import { useTripBroadcastStore } from '@/modules/transport/hooks/useTripBroadcast'
+import { filterByGps, type MapGpsFilter } from '@/modules/transport/live-tracking'
 import type {
   CreateVehicleInput,
   EndTripInput,
@@ -78,6 +80,7 @@ export function TransportView() {
   const { activeProjectId, activeProject, isLoadingProjectContext } = useResolvedProjectContext()
 
   const [tripFilters, setTripFilters] = useState<TripFilters>({})
+  const [mapFilter, setMapFilter] = useState<MapGpsFilter>('all')
   const [mapModeOverride, setMapModeOverride] = useState<MapProviderMode>('auto')
   const [fullscreenMapOpen, setFullscreenMapOpen] = useState(false)
   const [focusedVehicleId, setFocusedVehicleId] = useState<string | null>(null)
@@ -140,7 +143,6 @@ export function TransportView() {
     user?.projectRoleTitle === 'Line Producer'
   const canViewTracking =
     isProducer || isProductionManagerUser(user) || isTransportCaptain(user) || isDriver
-  const trackingMode = isProducer ? 'stream' : canViewTracking ? 'leaflet' : 'none'
   const isDriverCockpitOnly = isDriver && !canManageTransport
 
   const activeTrips = useMemo(() => trips.filter((t) => t.status === 'active'), [trips])
@@ -160,16 +162,18 @@ export function TransportView() {
     liveLocations,
     liveMeta,
     trackingLoading,
-    streamState,
   } = useTransportLiveTracking({
     activeProjectId,
-    activeTrips,
     canViewLiveTracking: canViewTracking && !isDriverCockpitOnly,
-    trackingMode,
     isDriver,
-    assignedVehicleId: assignedDriverVehicle?.id ?? null,
+    isOnTrip: activeTrips.some((t) => t.driverUserId === user?.id),
+    assignedVehicleId: assignedDriverVehicle?.assignedDriverUserId === user?.id ? assignedDriverVehicle?.id : null,
     mapVisible: activeTab === 'live' || fullscreenMapOpen,
   })
+  const mapLocations = useMemo(() => filterByGps(liveLocations, mapFilter), [liveLocations, mapFilter])
+  const broadcastMessage = useTripBroadcastStore((state) => state.message)
+
+  const releaseFocus = useCallback(() => setFocusedVehicleId(null), [])
 
   const setActiveTab = (tabId: TransportTabId) => {
     const next = new URLSearchParams(searchParams)
@@ -432,7 +436,7 @@ export function TransportView() {
           activeTrip={driverActiveTrip}
           trips={trips}
           fuelLogs={fuelLogs}
-          streamMessage={streamState.message}
+          streamMessage={broadcastMessage}
           onRefreshPresence={() => {
             void handleManualPresencePing()
           }}
@@ -503,6 +507,8 @@ export function TransportView() {
                 leafletFocusLocation={leafletFocusLocation}
                 mapModeOverride={mapModeOverride}
                 focusedVehicleId={focusedVehicleId}
+                mapFilter={mapFilter}
+                onChangeMapFilter={setMapFilter}
                 onFocusVehicle={setFocusedVehicleId}
                 onFitAll={() => {
                   setFocusedVehicleId(null)
@@ -596,17 +602,18 @@ export function TransportView() {
         ? createPortal(
             <TransportTrackingMap
               projectId={activeProjectId ?? undefined}
-              liveLocations={liveLocations}
+              liveLocations={mapLocations}
               liveMeta={liveMeta}
               loading={trackingLoading}
-              hasActiveTrips={activeTrips.length > 0}
+              hasActiveTrips={liveLocations.some((location) => location.isActiveTrip)}
               leafletFocusLocation={leafletFocusLocation}
               mapModeOverride={mapModeOverride}
               isMapVisible={activeTab === 'live' || fullscreenMapOpen}
               focusedVehicleId={focusedVehicleId}
               fitAllSignal={fitAllSignal}
               heightClassName="h-full"
-              onSelectVehicle={(id) => setFocusedVehicleId(id)}
+              onSelectVehicle={setFocusedVehicleId}
+              onReleaseFocus={releaseFocus}
             />,
             mapHostEl,
           )
@@ -624,6 +631,8 @@ export function TransportView() {
         leafletFocusLocation={leafletFocusLocation}
         mapModeOverride={mapModeOverride}
         focusedVehicleId={focusedVehicleId}
+        filter={mapFilter}
+        onChangeFilter={setMapFilter}
         onFocusVehicle={setFocusedVehicleId}
         onFitAll={() => {
           setFocusedVehicleId(null)

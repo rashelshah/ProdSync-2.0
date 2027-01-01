@@ -85,7 +85,7 @@ export const LIVE_LOCATIONS: LiveVehicleLocation[] = ROUTES.map((route, index) =
     projectId, tripId: `trip-${id}`, vehicleId: id, vehicleName: name, vehicleType, registrationNumber, driverUserId: null, driverName: assignedDriverName,
     latitude, longitude, speedKph: SPEEDS[index], heading: 180, accuracyMeters: 9, capturedAt: ago(index), source: 'cache',
     gpsStatus: SPEEDS[index] ? 'live' : 'static', isActiveTrip: SPEEDS[index] > 0, previousLatitude: null, previousLongitude: null, previousCapturedAt: null,
-    routeCoordinates: route, routeProvider: 'mapbox', updateIntervalMs: null, expectedNextUpdateAt: null, distanceRemainingKm: null,
+    routeCoordinates: route, routeProvider: 'mapbox', updateIntervalMs: null, distanceRemainingKm: null,
     trackingMode: 'short_trip', movingStatus: SPEEDS[index] ? 'enroute' : 'arrived',
   }
 })

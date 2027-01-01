@@ -1,8 +1,8 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
 import L, { type LatLngExpression } from 'leaflet'
 import type mapboxgl from 'mapbox-gl'
-import type { FeatureCollection, LineString } from 'geojson'
-import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet'
+import type { FeatureCollection, LineString, Point } from 'geojson'
+import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet'
 import { Car, ChevronRight, LocateFixed, Maximize2, Navigation, PanelRightClose, PanelRightOpen, Radio } from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
 import 'mapbox-gl/dist/mapbox-gl.css'
@@ -12,6 +12,7 @@ import { useTheme } from '@/components/theme/ThemeProvider'
 import { MAP_CONFIG, type MapProviderMode } from '@/config/map.config'
 import { apiFetch, readApiJson } from '@/lib/api'
 import { cn, timeAgo } from '@/utils'
+import { filterByGps, glideDurationMs, type MapGpsFilter } from '../live-tracking'
 import type { LiveTrackingMeta, LiveVehicleLocation } from '../types'
 
 export type LeafletFocusLocation = {
@@ -33,16 +34,18 @@ type TransportTrackingMapProps = {
   focusedVehicleId?: string | null
   fitAllSignal?: number
   heightClassName?: string
-  onExpandClick?: () => void
   onSelectVehicle?: (vehicleId: string) => void
+  /** The person dragged the map away from the selected vehicle. */
+  onReleaseFocus?: () => void
 }
 
 type MarkerHandle = {
   marker: mapboxgl.Marker
   popup: mapboxgl.Popup
   element: HTMLDivElement
-  animationFrame: number | null
-  lastCapturedAt: string | null
+  html: string
+  stop: () => void
+  capturedAt: string
 }
 
 const ROUTE_SOURCE_ID = 'transport-live-routes'
@@ -130,7 +133,7 @@ function buildMarkerSvg(location: LiveVehicleLocation): string {
 function buildPopupHtml(location: LiveVehicleLocation) {
   const { badge } = resolveStatusAccent(location)
   const freshness = timeAgo(location.capturedAt)
-  const speedText = location.speedKph != null ? `${Math.round(location.speedKph)} km/h` : 'Stationary'
+  const speedText = location.speedKph ? `${Math.round(location.speedKph)} km/h` : 'Stationary'
   const phoneLink = location.driverPhone
     ? `<a href="tel:${escapeHtml(location.driverPhone)}" style="color:#17110D;font-weight:600;text-decoration:underline;font-size:11px;margin-left:6px;">Call</a>`
     : ''
@@ -145,6 +148,7 @@ function buildPopupHtml(location: LiveVehicleLocation) {
       <div style="margin-top:8px;padding-top:8px;border-top:1px solid #e5e7eb;font-size:12px;color:#374151;">
         <div><strong>Driver:</strong> ${escapeHtml(location.driverName ?? 'Unassigned')}${phoneLink}</div>
         <div style="margin-top:3px;"><strong>Telemetry:</strong> ${escapeHtml(speedText)} · ${escapeHtml(freshness)}</div>
+        ${location.isActiveTrip && location.distanceRemainingKm != null ? `<div style="margin-top:3px;"><strong>To destination:</strong> ${location.distanceRemainingKm} km</div>` : ''}
         ${location.destination ? `<div style="margin-top:3px;"><strong>Route:</strong> ${escapeHtml(location.destination)}</div>` : ''}
       </div>
     </div>
@@ -160,17 +164,17 @@ function buildMarkerElement(location: LiveVehicleLocation) {
   return element
 }
 
-function buildLeafletIcon(tone: 'vehicle' | 'focus', location?: LiveVehicleLocation) {
-  if (tone === 'vehicle' && location) {
-    return L.divIcon({
-      className: 'transport-custom-marker',
-      html: buildMarkerSvg(location),
-      iconSize: [40, 40],
-      iconAnchor: [20, 20],
-      popupAnchor: [0, -20],
-    })
-  }
+function buildVehicleIcon(html: string) {
+  return L.divIcon({
+    className: 'transport-custom-marker',
+    html,
+    iconSize: [40, 40],
+    iconAnchor: [20, 20],
+    popupAnchor: [0, -20],
+  })
+}
 
+function buildFocusIcon() {
   return L.divIcon({
     className: 'transport-custom-marker',
     html: `
@@ -211,10 +215,10 @@ function getDisplayRouteCoordinates(location: LiveVehicleLocation) {
   return [[location.longitude, location.latitude]] as Array<[number, number]>
 }
 
-function buildRouteCollection(liveLocations: LiveVehicleLocation[]): FeatureCollection<LineString> {
+function buildRouteCollection(liveLocations: LiveVehicleLocation[]): FeatureCollection<LineString | Point> {
   return {
     type: 'FeatureCollection',
-    features: liveLocations
+    features: [...liveLocations
       .map((location) => ({
         location,
         routeCoordinates: getDisplayRouteCoordinates(location),
@@ -230,96 +234,15 @@ function buildRouteCollection(liveLocations: LiveVehicleLocation[]): FeatureColl
           coordinates: entry.routeCoordinates,
         },
       })),
+    // Destination pins.
+    ...liveLocations
+      .filter((location) => (location.plannedRouteCoordinates?.length ?? 0) > 1)
+      .map((location) => ({
+        type: 'Feature' as const,
+        properties: { vehicleId: location.vehicleId },
+        geometry: { type: 'Point' as const, coordinates: location.plannedRouteCoordinates!.slice(-1)[0] },
+      }))],
   }
-}
-
-function interpolateRoute(routeCoordinates: Array<[number, number]>, progress: number): [number, number] {
-  if (routeCoordinates.length === 0) return [0, 0]
-  if (routeCoordinates.length === 1 || progress <= 0) return routeCoordinates[0]
-  if (progress >= 1) return routeCoordinates[routeCoordinates.length - 1]
-
-  const segments = routeCoordinates.slice(1).map((coordinate, index) => {
-    const previous = routeCoordinates[index]
-    const deltaX = coordinate[0] - previous[0]
-    const deltaY = coordinate[1] - previous[1]
-    return { from: previous, to: coordinate, length: Math.hypot(deltaX, deltaY) }
-  })
-  const totalLength = segments.reduce((sum, segment) => sum + segment.length, 0)
-  if (totalLength <= 0) return routeCoordinates[routeCoordinates.length - 1]
-
-  let remaining = totalLength * progress
-  for (const segment of segments) {
-    if (remaining <= segment.length) {
-      const segmentProgress = segment.length === 0 ? 0 : remaining / segment.length
-      return [
-        segment.from[0] + (segment.to[0] - segment.from[0]) * segmentProgress,
-        segment.from[1] + (segment.to[1] - segment.from[1]) * segmentProgress,
-      ]
-    }
-    remaining -= segment.length
-  }
-
-  return routeCoordinates[routeCoordinates.length - 1]
-}
-
-function closestProgressOnRoute(routeCoordinates: Array<[number, number]>, point: [number, number]) {
-  if (routeCoordinates.length < 2) return 0
-
-  let totalLength = 0
-  let traversed = 0
-  let bestProgress = 0
-  let bestDistance = Number.POSITIVE_INFINITY
-
-  for (let index = 1; index < routeCoordinates.length; index += 1) {
-    const start = routeCoordinates[index - 1]
-    const end = routeCoordinates[index]
-    const segmentLength = Math.hypot(end[0] - start[0], end[1] - start[1])
-    if (segmentLength > 0) totalLength += segmentLength
-  }
-  if (totalLength === 0) return 0
-
-  for (let index = 1; index < routeCoordinates.length; index += 1) {
-    const start = routeCoordinates[index - 1]
-    const end = routeCoordinates[index]
-    const deltaX = end[0] - start[0]
-    const deltaY = end[1] - start[1]
-    const segmentLength = Math.hypot(deltaX, deltaY)
-    if (segmentLength === 0) continue
-
-    const projection = Math.max(
-      0,
-      Math.min(1, ((point[0] - start[0]) * deltaX + (point[1] - start[1]) * deltaY) / (segmentLength * segmentLength)),
-    )
-    const projectedPoint: [number, number] = [start[0] + deltaX * projection, start[1] + deltaY * projection]
-    const projectedDistance = Math.hypot(point[0] - projectedPoint[0], point[1] - projectedPoint[1])
-
-    if (projectedDistance < bestDistance) {
-      bestDistance = projectedDistance
-      bestProgress = (traversed + segmentLength * projection) / totalLength
-    }
-    traversed += segmentLength
-  }
-
-  return bestProgress
-}
-
-function resolvePredictedCoordinate(
-  location: LiveVehicleLocation,
-  routeCoordinates: Array<[number, number]>,
-  now: number,
-): [number, number] {
-  const capturedAt = new Date(location.capturedAt).getTime()
-  const expectedNextUpdateAt = location.expectedNextUpdateAt ? new Date(location.expectedNextUpdateAt).getTime() : Number.NaN
-
-  if (!Number.isFinite(capturedAt) || !Number.isFinite(expectedNextUpdateAt) || expectedNextUpdateAt <= capturedAt) {
-    return [location.longitude, location.latitude]
-  }
-
-  const progressStart = closestProgressOnRoute(routeCoordinates, [location.longitude, location.latitude])
-  const maxProgress = Math.min(0.985, progressStart + (1 - progressStart) * 0.92)
-  const elapsedProgress = Math.max(0, Math.min(1, (now - capturedAt) / (expectedNextUpdateAt - capturedAt)))
-
-  return interpolateRoute(routeCoordinates, progressStart + (maxProgress - progressStart) * elapsedProgress)
 }
 
 function toLeafletRoute(routeCoordinates: Array<[number, number]> | undefined) {
@@ -328,47 +251,103 @@ function toLeafletRoute(routeCoordinates: Array<[number, number]> | undefined) {
     .map(([longitude, latitude]) => [latitude, longitude] as LatLngExpression)
 }
 
-function leafletLocationKey(
+type LngLat = [number, number]
+
+/** Drives a marker to its new position instead of jumping there. Returns a function that stops it. */
+function glide(from: LngLat, to: LngLat, durationMs: number, place: (point: LngLat) => void) {
+  let frame = 0
+  const startedAt = performance.now()
+  const step = (now: number) => {
+    const progress = Math.min(1, Math.max(0, (now - startedAt) / durationMs))
+    place([from[0] + (to[0] - from[0]) * progress, from[1] + (to[1] - from[1]) * progress])
+    if (progress < 1) frame = requestAnimationFrame(step)
+  }
+  frame = requestAnimationFrame(step)
+  return () => cancelAnimationFrame(frame)
+}
+
+interface FleetCamera {
+  container: HTMLElement
+  contains: (point: LngLat) => boolean
+  fit: (points: LngLat[]) => void
+  follow: (point: LngLat, zoomIn: boolean) => void
+  onDrag: (handler: () => void) => () => void
+}
+
+/**
+ * Follows the selected vehicle, or keeps the whole fleet in view, until the person moves the map themselves.
+ * Selecting a vehicle or pressing Fit All hands control back.
+ */
+function useFleetCamera(
+  camera: FleetCamera | null,
   liveLocations: LiveVehicleLocation[],
-  focus?: LeafletFocusLocation | null,
-  focusedVehicleId?: string | null,
-  fitAllSignal?: number,
+  focusedVehicleId: string | null | undefined,
+  fitAllSignal: number,
+  onReleaseFocus?: () => void,
 ) {
-  return JSON.stringify({
-    fitAllSignal,
-    focusedVehicleId,
-    focus: focus ? [focus.latitude, focus.longitude] : null,
-    locations: liveLocations.map((location) => [
-      location.vehicleId,
-      location.latitude,
-      location.longitude,
-      location.capturedAt,
-    ]),
+  const movedByUserRef = useRef(false)
+  const lastRef = useRef<{ camera: FleetCamera | null; focused: string | null; fitAllSignal: number }>({
+    camera: null, focused: null, fitAllSignal: 0,
   })
+
+  useEffect(() => {
+    if (!camera) return
+    const takeOver = () => { movedByUserRef.current = true }
+    const stopDrag = camera.onDrag(() => {
+      takeOver()
+      onReleaseFocus?.()
+    })
+    camera.container.addEventListener('pointerdown', takeOver, true)
+    camera.container.addEventListener('wheel', takeOver, { capture: true, passive: true })
+    return () => {
+      stopDrag()
+      camera.container.removeEventListener('pointerdown', takeOver, true)
+      camera.container.removeEventListener('wheel', takeOver, true)
+    }
+  }, [camera, onReleaseFocus])
+
+  useEffect(() => {
+    if (!camera || liveLocations.length === 0) return
+    const last = lastRef.current
+    const focused = focusedVehicleId ?? null
+    const asked = last.camera !== camera || last.fitAllSignal !== fitAllSignal || (focused !== null && focused !== last.focused)
+    lastRef.current = { camera, focused, fitAllSignal }
+    if (asked) movedByUserRef.current = false
+
+    const target = focused ? liveLocations.find((location) => location.vehicleId === focused) : undefined
+    if (target) {
+      camera.follow([target.longitude, target.latitude], asked)
+      return
+    }
+
+    const points = liveLocations.map((location): LngLat => [location.longitude, location.latitude])
+    if (asked || (!movedByUserRef.current && !points.every(camera.contains))) camera.fit(points)
+  }, [camera, fitAllSignal, focusedVehicleId, liveLocations])
 }
 
 function LeafletViewport({
   liveLocations,
   focus,
   focusedVehicleId,
-  fitAllSignal,
+  fitAllSignal = 0,
+  onReleaseFocus,
 }: {
   liveLocations: LiveVehicleLocation[]
   focus?: LeafletFocusLocation | null
   focusedVehicleId?: string | null
   fitAllSignal?: number
+  onReleaseFocus?: () => void
 }) {
   const map = useMap()
-  const viewportKey = useMemo(
-    () => leafletLocationKey(liveLocations, focus, focusedVehicleId, fitAllSignal),
-    [fitAllSignal, focus, focusedVehicleId, liveLocations],
-  )
+  // The map can be created before its container is on the page; fitting it at zero size leaves a useless zoom.
+  const [hasSize, setHasSize] = useState(false)
 
   // Ensure Leaflet recalculates size whenever sidebar toggles or container resizes
   useEffect(() => {
     const container = map.getContainer()
     const observer = new ResizeObserver(() => {
       map.invalidateSize({ pan: false })
+      setHasSize(container.clientWidth > 0 && container.clientHeight > 0)
     })
     observer.observe(container)
     const timer = window.setTimeout(() => map.invalidateSize({ pan: false }), 120)
@@ -378,36 +357,75 @@ function LeafletViewport({
     }
   }, [map])
 
-  useEffect(() => {
-    if (focusedVehicleId) {
-      const match = liveLocations.find((l) => l.vehicleId === focusedVehicleId)
-      if (match) {
-        map.setView([match.latitude, match.longitude], 15, { animate: true })
-        return
+  const camera = useMemo<FleetCamera | null>(() => hasSize ? {
+    container: map.getContainer(),
+    contains: ([lng, lat]) => map.getBounds().contains([lat, lng]),
+    fit: (points) => {
+      if (points.length > 1) {
+        map.fitBounds(L.latLngBounds(points.map(([lng, lat]) => [lat, lng])), { padding: [42, 42], maxZoom: 14 })
+      } else {
+        map.setView([points[0][1], points[0][0]], 14, { animate: true })
       }
-    }
+    },
+    follow: ([lng, lat], zoomIn) => {
+      if (zoomIn) map.setView([lat, lng], 15, { animate: true })
+      else map.panTo([lat, lng])
+    },
+    onDrag: (handler) => {
+      map.on('dragstart', handler)
+      return () => { map.off('dragstart', handler) }
+    },
+  } : null, [hasSize, map])
 
-    const points =
-      liveLocations.length > 0
-        ? liveLocations.map((location) => [location.latitude, location.longitude] as LatLngExpression)
-        : focus && isValidCoord(focus.latitude, focus.longitude)
-          ? [[focus.latitude, focus.longitude] as LatLngExpression]
-          : []
+  useFleetCamera(camera, liveLocations, focusedVehicleId, fitAllSignal, onReleaseFocus)
 
-    if (points.length > 1) {
-      map.fitBounds(L.latLngBounds(points), {
-        padding: [42, 42],
-        maxZoom: 14,
-      })
-      return
-    }
-
-    if (points.length === 1) {
-      map.setView(points[0], 13, { animate: true })
-    }
-  }, [focusedVehicleId, liveLocations, focus, map, viewportKey])
+  const showFocus = liveLocations.length === 0 && focus && isValidCoord(focus.latitude, focus.longitude)
+  const focusLat = showFocus ? focus.latitude : null
+  const focusLng = showFocus ? focus.longitude : null
+  useEffect(() => {
+    if (focusLat != null && focusLng != null) map.setView([focusLat, focusLng], 13, { animate: true })
+  }, [focusLat, focusLng, map])
 
   return null
+}
+
+function LeafletVehicleMarker({
+  location,
+  onSelectVehicle,
+}: {
+  location: LiveVehicleLocation
+  onSelectVehicle?: (vehicleId: string) => void
+}) {
+  const { vehicleId, latitude, longitude, capturedAt } = location
+  const markerRef = useRef<L.Marker | null>(null)
+  const capturedAtRef = useRef(capturedAt)
+  // Only where the marker first appears; after that it is moved below.
+  const [firstPosition] = useState<LatLngExpression>([latitude, longitude])
+
+  useEffect(() => {
+    const marker = markerRef.current
+    if (!marker) return
+    const from = marker.getLatLng()
+    const durationMs = glideDurationMs(capturedAtRef.current, capturedAt)
+    capturedAtRef.current = capturedAt
+    return glide([from.lng, from.lat], [longitude, latitude], durationMs, ([lng, lat]) => marker.setLatLng([lat, lng]))
+  }, [capturedAt, latitude, longitude])
+
+  const html = buildMarkerSvg(location)
+  const icon = useMemo(() => buildVehicleIcon(html), [html])
+
+  return (
+    <Marker
+      ref={markerRef}
+      position={firstPosition}
+      icon={icon}
+      eventHandlers={{ click: () => onSelectVehicle?.(vehicleId) }}
+    >
+      <Popup>
+        <div dangerouslySetInnerHTML={{ __html: buildPopupHtml(location) }} />
+      </Popup>
+    </Marker>
+  )
 }
 
 function LeafletTrackingMap({
@@ -420,6 +438,7 @@ function LeafletTrackingMap({
   heightClassName,
   fallbackReason,
   onSelectVehicle,
+  onReleaseFocus,
 }: {
   liveLocations: LiveVehicleLocation[]
   focus?: LeafletFocusLocation | null
@@ -430,6 +449,7 @@ function LeafletTrackingMap({
   heightClassName: string
   fallbackReason?: string | null
   onSelectVehicle?: (vehicleId: string) => void
+  onReleaseFocus?: () => void
 }) {
   const center: LatLngExpression = liveLocations[0]
     ? [liveLocations[0].latitude, liveLocations[0].longitude]
@@ -437,7 +457,7 @@ function LeafletTrackingMap({
       ? [focus.latitude, focus.longitude]
       : DEFAULT_LEAFLET_CENTER
 
-  const focusIcon = useMemo(() => buildLeafletIcon('focus'), [])
+  const focusIcon = useMemo(() => buildFocusIcon(), [])
 
   return (
     <div
@@ -448,7 +468,7 @@ function LeafletTrackingMap({
       )}
     >
       {fallbackReason ? (
-        <span className="pointer-events-none absolute left-3 top-3 z-[400] rounded-md border border-white/25 bg-zinc-950/85 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+        <span className="pointer-events-none absolute left-14 top-3 z-[400] rounded-md border border-white/25 bg-zinc-950/85 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
           {fallbackReason}
         </span>
       ) : null}
@@ -464,32 +484,36 @@ function LeafletTrackingMap({
           focus={focus}
           focusedVehicleId={focusedVehicleId}
           fitAllSignal={fitAllSignal}
+          onReleaseFocus={onReleaseFocus}
         />
 
         {liveLocations.map((location) => {
           const route = toLeafletRoute(getDisplayRouteCoordinates(location))
-          return route.length > 1 ? (
-            <Polyline
-              key={`${location.vehicleId}-route`}
-              positions={route}
-              pathOptions={{ color: 'var(--app-accent)', weight: 3.5, opacity: 0.85 }}
-            />
-          ) : null
+          if (route.length < 2) return null
+          const planned = (location.plannedRouteCoordinates?.length ?? 0) > 1
+          // Dashed when there is no road route to show, so a straight line does not pass for one.
+          const dashArray = planned && location.plannedRouteProvider !== 'mapbox' ? '6 8' : undefined
+          return (
+            <Fragment key={`${location.vehicleId}-route`}>
+              <Polyline
+                positions={route}
+                pathOptions={{ color: 'var(--app-accent)', weight: 3.5, opacity: 0.85, dashArray }}
+              />
+              {planned ? (
+                <CircleMarker
+                  center={route[route.length - 1]}
+                  radius={7}
+                  pathOptions={{ color: '#ffffff', weight: 2.5, fillColor: '#DC2626', fillOpacity: 1 }}
+                >
+                  <Popup>{`${location.vehicleName} · Destination`}</Popup>
+                </CircleMarker>
+              ) : null}
+            </Fragment>
+          )
         })}
 
         {liveLocations.map((location) => (
-          <Marker
-            key={location.vehicleId}
-            position={[location.latitude, location.longitude]}
-            icon={buildLeafletIcon('vehicle', location)}
-            eventHandlers={{
-              click: () => onSelectVehicle?.(location.vehicleId),
-            }}
-          >
-            <Popup>
-              <div dangerouslySetInnerHTML={{ __html: buildPopupHtml(location) }} />
-            </Popup>
-          </Marker>
+          <LeafletVehicleMarker key={location.vehicleId} location={location} onSelectVehicle={onSelectVehicle} />
         ))}
 
         {liveLocations.length === 0 && focus && isValidCoord(focus.latitude, focus.longitude) ? (
@@ -530,25 +554,16 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
   fitAllSignal = 0,
   heightClassName = 'h-[380px] sm:h-[420px]',
   onSelectVehicle,
+  onReleaseFocus,
 }: TransportTrackingMapProps) {
   const { theme } = useTheme()
   const containerRef = useRef<HTMLDivElement | null>(null)
-  const mapRef = useRef<mapboxgl.Map | null>(null)
-  const mapboxRef = useRef<typeof mapboxgl | null>(null)
   const markersRef = useRef<Map<string, MarkerHandle>>(new Map())
-  const hasFitBoundsRef = useRef(false)
-  const [mapReady, setMapReady] = useState(false)
+  const selectVehicleRef = useRef(onSelectVehicle)
+  useEffect(() => { selectVehicleRef.current = onSelectVehicle }, [onSelectVehicle])
+  const [ready, setReady] = useState<{ map: mapboxgl.Map; mapbox: typeof mapboxgl } | null>(null)
   const [mapUnavailable, setMapUnavailable] = useState(false)
   const [quotaGuardOpen, setQuotaGuardOpen] = useState(false)
-  const [tabVisible, setTabVisible] = useState(() =>
-    typeof document === 'undefined' ? true : document.visibilityState === 'visible',
-  )
-
-  useEffect(() => {
-    const onVisibilityChange = () => setTabVisible(document.visibilityState === 'visible')
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
-  }, [])
 
   // Strictly drop phantom (0, 0) or non-finite pins
   const validLocations = useMemo(
@@ -559,10 +574,10 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
   const routeCollection = useMemo(() => buildRouteCollection(validLocations), [validLocations])
   const mapboxAvailable = Boolean(MAP_CONFIG.publicToken && (liveMeta?.mapEnabled ?? false))
 
-  // Mapbox Free-Tier Guardrail: only spin up Mapbox GL when activeTrips > 0 AND map is actively visible
+  // Mapbox Free-Tier Guardrail: only spin up Mapbox GL when activeTrips > 0 AND map is actively visible.
+  // Not tied to the browser tab: every return to it would then load, and be billed for, a new map.
   const wantsMapbox =
     isMapVisible &&
-    tabVisible &&
     hasActiveTrips &&
     (mapModeOverride === 'mapbox'
       ? mapboxAvailable
@@ -575,7 +590,7 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
     theme === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/light-v11'
 
   useEffect(() => {
-    if (!shouldUseMapbox || !containerRef.current || mapRef.current) {
+    if (!shouldUseMapbox || !containerRef.current) {
       return
     }
 
@@ -612,7 +627,6 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
       if (disposed || !containerRef.current) return
 
       const mapbox = module.default
-      mapboxRef.current = mapbox
       mapbox.accessToken = MAP_CONFIG.publicToken
       map = new mapbox.Map({
         container: containerRef.current,
@@ -621,6 +635,11 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
       })
 
       map.addControl(new mapbox.NavigationControl({ showCompass: false }), 'top-right')
+      // Mapbox refuses tiles when the token does not allow this web address, which leaves an empty grey map.
+      map.on('error', ({ error }) => {
+        const { status } = error as Error & { status?: number }
+        if (!disposed && (status === 401 || status === 403)) setMapUnavailable(true)
+      })
       map.on('load', () => {
         if (disposed) return
 
@@ -647,8 +666,15 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
           paint: { 'line-color': routeColor, 'line-width': 3.5, 'line-opacity': 0.94 },
         })
 
-        mapRef.current = map
-        setMapReady(true)
+        map?.addLayer({
+          id: `${ROUTE_SOURCE_ID}-destination`,
+          type: 'circle',
+          source: ROUTE_SOURCE_ID,
+          filter: ['==', ['geometry-type'], 'Point'],
+          paint: { 'circle-radius': 7, 'circle-color': '#DC2626', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 },
+        })
+
+        if (map) setReady({ map, mapbox })
       })
     })().catch(() => {
       if (!disposed) setMapUnavailable(true)
@@ -657,22 +683,20 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
     return () => {
       disposed = true
       markers.forEach((handle) => {
-        if (handle.animationFrame != null) cancelAnimationFrame(handle.animationFrame)
+        handle.stop()
         handle.popup.remove()
         handle.marker.remove()
       })
       markers.clear()
-      hasFitBoundsRef.current = false
-      setMapReady(false)
+      setReady(null)
       map?.remove()
-      mapRef.current = null
     }
   }, [mapboxStyle, projectId, shouldUseMapbox, theme])
 
   // Keep Mapbox sized properly when sidebar toggles or fullscreen opens/closes (throttled to rAF for 60fps)
   useEffect(() => {
-    if (!mapReady || !mapRef.current || !containerRef.current) return
-    const map = mapRef.current
+    if (!ready || !containerRef.current) return
+    const { map } = ready
     const container = containerRef.current
     let rafId: number | null = null
 
@@ -695,102 +719,87 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
       window.clearTimeout(settleTimer)
       if (rafId !== null) window.cancelAnimationFrame(rafId)
     }
-  }, [mapReady])
+  }, [ready])
 
   useEffect(() => {
-    if (!mapReady || !mapRef.current) return
-    const source = mapRef.current.getSource(ROUTE_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined
+    if (!ready) return
+    const source = ready.map.getSource(ROUTE_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined
     source?.setData(routeCollection)
-  }, [mapReady, routeCollection])
+  }, [ready, routeCollection])
 
   useEffect(() => {
-    if (!mapReady || !mapRef.current || !mapboxRef.current) return
-    const map = mapRef.current
-    const mapbox = mapboxRef.current
+    if (!ready) return
+    const { map, mapbox } = ready
     const activeVehicleIds = new Set(validLocations.map((location) => location.vehicleId))
 
     markersRef.current.forEach((handle, vehicleId) => {
       if (activeVehicleIds.has(vehicleId)) return
-      if (handle.animationFrame != null) cancelAnimationFrame(handle.animationFrame)
+      handle.stop()
       handle.popup.remove()
       handle.marker.remove()
       markersRef.current.delete(vehicleId)
     })
 
     validLocations.forEach((location) => {
-      let handle = markersRef.current.get(location.vehicleId)
-      if (!handle) {
-        const element = buildMarkerElement(location)
-        const popup = new mapbox.Popup({ closeButton: false, closeOnClick: false, offset: 20 }).setHTML(
-          buildPopupHtml(location),
-        )
+      const known = markersRef.current.get(location.vehicleId)
+      if (known) {
+        const html = buildMarkerSvg(location)
+        if (known.html !== html) known.element.innerHTML = known.html = html
+        known.popup.setHTML(buildPopupHtml(location))
+        // Another vehicle moved, not this one: leave any glide in progress alone.
+        if (known.capturedAt === location.capturedAt) return
 
-        const marker = new mapbox.Marker({ element, anchor: 'center' })
-          .setLngLat([location.longitude, location.latitude])
-          .addTo(map)
-
-        element.addEventListener('mouseenter', () => popup.setLngLat(marker.getLngLat()).addTo(map))
-        element.addEventListener('mouseleave', () => popup.remove())
-        element.addEventListener('click', () => {
-          onSelectVehicle?.(location.vehicleId)
-          popup.setLngLat(marker.getLngLat()).addTo(map)
+        const durationMs = glideDurationMs(known.capturedAt, location.capturedAt)
+        const { lng, lat } = known.marker.getLngLat()
+        known.capturedAt = location.capturedAt
+        known.stop()
+        known.stop = glide([lng, lat], [location.longitude, location.latitude], durationMs, (point) => {
+          known.marker.setLngLat(point)
+          known.popup.setLngLat(point)
         })
-
-        handle = { marker, popup, element, animationFrame: null, lastCapturedAt: null }
-        markersRef.current.set(location.vehicleId, handle)
-      }
-
-      handle.element.innerHTML = buildMarkerSvg(location)
-      handle.popup.setHTML(buildPopupHtml(location))
-
-      const routeCoordinates = getDisplayRouteCoordinates(location)
-      const [targetLng, targetLat] = resolvePredictedCoordinate(location, routeCoordinates, Date.now())
-      if (handle.animationFrame != null) cancelAnimationFrame(handle.animationFrame)
-
-      const startLngLat = handle.marker.getLngLat()
-      const startTime = performance.now()
-      const durationMs = handle.lastCapturedAt === location.capturedAt ? 0 : 900
-      handle.lastCapturedAt = location.capturedAt
-
-      if (durationMs === 0) {
-        handle.marker.setLngLat([targetLng, targetLat])
         return
       }
 
-      const animateStep = (frameTime: number) => {
-        const progress = Math.min(1, (frameTime - startTime) / durationMs)
-        handle?.marker.setLngLat([
-          startLngLat.lng + (targetLng - startLngLat.lng) * progress,
-          startLngLat.lat + (targetLat - startLngLat.lat) * progress,
-        ])
-        if (progress < 1) {
-          handle!.animationFrame = requestAnimationFrame(animateStep)
-        }
-      }
-      handle.animationFrame = requestAnimationFrame(animateStep)
+      const element = buildMarkerElement(location)
+      const popup = new mapbox.Popup({ closeButton: false, closeOnClick: false, offset: 20 }).setHTML(
+        buildPopupHtml(location),
+      )
+      const marker = new mapbox.Marker({ element, anchor: 'center' })
+        .setLngLat([location.longitude, location.latitude])
+        .addTo(map)
+
+      element.addEventListener('mouseenter', () => popup.setLngLat(marker.getLngLat()).addTo(map))
+      element.addEventListener('mouseleave', () => popup.remove())
+      element.addEventListener('click', () => {
+        selectVehicleRef.current?.(location.vehicleId)
+        popup.setLngLat(marker.getLngLat()).addTo(map)
+      })
+
+      markersRef.current.set(location.vehicleId, {
+        marker, popup, element, html: buildMarkerSvg(location), stop: () => undefined, capturedAt: location.capturedAt,
+      })
     })
-  }, [mapReady, onSelectVehicle, validLocations])
+  }, [ready, validLocations])
 
-  useEffect(() => {
-    if (!mapReady || !mapRef.current || !mapboxRef.current) return
-    const map = mapRef.current
-    const mapbox = mapboxRef.current
-
-    if (focusedVehicleId) {
-      const target = validLocations.find((l) => l.vehicleId === focusedVehicleId)
-      if (target) {
-        map.easeTo({ center: [target.longitude, target.latitude], zoom: 14.5, duration: 500 })
-        return
-      }
+  const camera = useMemo<FleetCamera | null>(() => {
+    if (!ready) return null
+    const { map, mapbox } = ready
+    return {
+      container: map.getContainer(),
+      contains: (point) => map.getBounds()?.contains(point) ?? false,
+      fit: (points) => {
+        const bounds = new mapbox.LngLatBounds()
+        points.forEach((point) => bounds.extend(point))
+        map.fitBounds(bounds, { padding: 54, maxZoom: 13.5, duration: 500 })
+      },
+      follow: (center, zoomIn) => map.easeTo({ center, duration: 500, ...(zoomIn ? { zoom: 14.5 } : {}) }),
+      onDrag: (handler) => {
+        map.on('dragstart', handler)
+        return () => { map.off('dragstart', handler) }
+      },
     }
-
-    if (validLocations.length > 0 && (!hasFitBoundsRef.current || fitAllSignal > 0)) {
-      const bounds = new mapbox.LngLatBounds()
-      validLocations.forEach((loc) => bounds.extend([loc.longitude, loc.latitude]))
-      map.fitBounds(bounds, { padding: 54, maxZoom: 13.5, duration: 500 })
-      hasFitBoundsRef.current = true
-    }
-  }, [fitAllSignal, focusedVehicleId, mapReady, validLocations])
+  }, [ready])
+  useFleetCamera(camera, validLocations, focusedVehicleId, fitAllSignal, onReleaseFocus)
 
   if (!shouldUseMapbox) {
     return (
@@ -808,6 +817,7 @@ export const TransportTrackingMap = memo(function TransportTrackingMap({
             : null
         }
         onSelectVehicle={onSelectVehicle}
+        onReleaseFocus={onReleaseFocus}
       />
     )
   }
@@ -839,6 +849,8 @@ export function FullscreenTransportMapModal({
   leafletFocusLocation,
   mapModeOverride,
   focusedVehicleId: controlledFocusedVehicleId,
+  filter: filterMode,
+  onChangeFilter: setFilterMode,
   onFocusVehicle,
   onFitAll,
   onAttachMapSlot,
@@ -853,11 +865,12 @@ export function FullscreenTransportMapModal({
   leafletFocusLocation?: LeafletFocusLocation | null
   mapModeOverride?: MapProviderMode
   focusedVehicleId?: string | null
+  filter: MapGpsFilter
+  onChangeFilter: (filter: MapGpsFilter) => void
   onFocusVehicle?: (id: string | null) => void
   onFitAll?: () => void
   onAttachMapSlot?: (slot: HTMLDivElement | null) => void
 }) {
-  const [filterMode, setFilterMode] = useState<'all' | 'live' | 'static' | 'stale'>('all')
   const [localFocusedVehicleId, setLocalFocusedVehicleId] = useState<string | null>(null)
   const [fitAllSignal, setFitAllSignal] = useState(0)
   const focusedVehicleId = controlledFocusedVehicleId !== undefined ? controlledFocusedVehicleId : localFocusedVehicleId
@@ -875,14 +888,7 @@ export function FullscreenTransportMapModal({
     [liveLocations],
   )
 
-  const filteredLocations = useMemo(() => {
-    if (filterMode === 'all') return validLocations
-    return validLocations.filter((loc) => {
-      if (filterMode === 'stale') return loc.gpsStatus === 'stale' || loc.movingStatus === 'stale'
-      if (filterMode === 'static') return loc.gpsStatus === 'static' || (!loc.isActiveTrip && loc.movingStatus === 'idle')
-      return loc.isActiveTrip || loc.gpsStatus === 'live'
-    })
-  }, [filterMode, validLocations])
+  const filteredLocations = useMemo(() => filterByGps(validLocations, filterMode), [filterMode, validLocations])
 
   return (
     <AppModal

@@ -9,7 +9,6 @@ import { rangeFromPagination, toPaginatedResult } from '../utils/pagination'
 import type { TransportAccessRole } from '../utils/role'
 import { runtimeProcess } from '../utils/runtime'
 import { createTransportAlert } from './alert.service'
-import { buildHybridTrackingPolicy } from './trackingPolicy.service'
 
 const tripSelectClause = '*, vehicle:vehicles!trips_vehicle_id_fkey(name), driver:users!trips_driver_user_id_fkey(full_name)'
 const DISTANCE_TOLERANCE_PERCENT = Math.min(25, Math.max(5, Number(runtimeProcess.env.TRANSPORT_DISTANCE_TOLERANCE_PERCENT ?? 8)))
@@ -133,18 +132,28 @@ async function insertGpsLog(projectId: string, vehicleId: string, tripId: string
 }
 
 async function listTripGpsTrack(projectId: string, tripId: string) {
-  const { data, error } = await adminClient
-    .from('gps_logs')
-    .select('latitude, longitude, captured_at')
-    .eq('project_id', projectId)
-    .eq('trip_id', tripId)
-    .order('captured_at', { ascending: true })
+  // Supabase returns at most 1000 rows per request, about 3 hours of driving.
+  const PAGE = 1000
+  const rows: Array<Record<string, unknown>> = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await adminClient
+      .from('gps_logs')
+      .select('latitude, longitude, captured_at')
+      .eq('project_id', projectId)
+      .eq('trip_id', tripId)
+      .order('captured_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE - 1)
 
-  if (error) {
-    throw error
+    if (error) {
+      throw error
+    }
+
+    rows.push(...(data ?? []))
+    if ((data ?? []).length < PAGE) break
   }
 
-  return (data ?? []).map(item => ({
+  return rows.map(item => ({
     latitude: Number(item.latitude),
     longitude: Number(item.longitude),
     address: undefined,
@@ -316,10 +325,6 @@ export async function startTrip(input: TripStartInput, actorUserId: string, isDr
     destinationLocation: input.destinationLocation ?? null,
     estimatedDistanceKm,
     estimatedDurationMinutes,
-    hybridPolicy: buildHybridTrackingPolicy({
-      estimatedDurationMinutes,
-      estimatedDistanceKm,
-    }),
   }
 
   if (isDriver && vehicle.assigned_driver_user_id && String(vehicle.assigned_driver_user_id) !== actorUserId) {

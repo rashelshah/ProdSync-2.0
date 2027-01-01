@@ -54,16 +54,21 @@ export function calculateTrackDistanceKm(
   }
 
   let totalDistance = 0
+  let anchor = validPoints[0]
 
   for (let index = 1; index < validPoints.length; index += 1) {
-    const segmentDistance = haversineDistanceKm(validPoints[index - 1], validPoints[index])
+    const segmentDistance = haversineDistanceKm(anchor, validPoints[index])
 
-    // Ignore tiny jitter from GPS drift and implausibly huge jumps from bad fixes.
-    if (segmentDistance * 1000 < minSegmentMeters || segmentDistance > maxSegmentKm) {
+    // Ignore GPS drift, measuring from the last counted point so slow, frequent updates still add up.
+    if (segmentDistance * 1000 < minSegmentMeters) {
       continue
     }
 
-    totalDistance += segmentDistance
+    anchor = validPoints[index]
+    // Implausibly huge jumps are bad fixes.
+    if (segmentDistance <= maxSegmentKm) {
+      totalDistance += segmentDistance
+    }
   }
 
   return roundDistance(totalDistance)

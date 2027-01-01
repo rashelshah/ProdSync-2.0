@@ -5,7 +5,7 @@ import { isPostOnly } from '@/features/auth/access-rules'
 import { useAuthStore } from '@/features/auth/auth.store'
 import { useProjectsStore } from '@/features/projects/projects.store'
 import { projectsService, type ProjectQuota } from '@/services/projects.service'
-import { getTransportSocket } from '@/modules/transport/realtime'
+import { getTransportSocket, joinRoom } from '@/modules/transport/realtime'
 import { showError, showSuccess } from '@/lib/toast'
 import { invalidateProjectData } from './project-sync'
 
@@ -104,6 +104,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     }
 
     let cancelled = false
+    let leaveProject: (() => void) | undefined
     let subscribedSocket: Awaited<ReturnType<typeof getTransportSocket>> = null
 
     const handleProjectUpdated = (payload: { projectId?: string } | undefined) => {
@@ -146,7 +147,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       }
 
       subscribedSocket = socket
-      socket.emit('project:subscribe', resolvedActiveProjectId)
+      leaveProject = joinRoom(socket, 'project', resolvedActiveProjectId)
       socket.on('project_updated', handleProjectUpdated)
       socket.on('session:permissions_updated', handlePermissionsUpdated)
       socket.on('project:access_revoked', handleAccessRevoked)
@@ -157,7 +158,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       subscribedSocket?.off('project_updated', handleProjectUpdated)
       subscribedSocket?.off('session:permissions_updated', handlePermissionsUpdated)
       subscribedSocket?.off('project:access_revoked', handleAccessRevoked)
-      subscribedSocket?.emit('project:unsubscribe', resolvedActiveProjectId)
+      leaveProject?.()
     }
   }, [queryClient, resolvedActiveProjectId, setActiveProject, user?.id])
 

@@ -181,7 +181,6 @@ export interface LiveVehicleLocation {
   plannedRouteCoordinates?: Array<[number, number]>
   plannedRouteProvider?: 'mapbox' | 'straight_line' | 'none'
   updateIntervalMs: number | null
-  expectedNextUpdateAt: string | null
   distanceRemainingKm: number | null
   trackingMode: 'short_trip' | 'long_trip' | 'approaching_destination' | 'idle' | 'arrived'
   movingStatus: 'enroute' | 'approaching_destination' | 'arrived' | 'idle' | 'stale'

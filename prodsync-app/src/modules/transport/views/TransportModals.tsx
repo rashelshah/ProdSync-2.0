@@ -638,7 +638,7 @@ export function StartTripModal(props: {
       onClose={props.onClose}
       kicker="Dispatch & Tracking"
       title="Start Production Trip"
-      subtitle="Live route checkpoints activate automatically once the trip begins."
+      subtitle="Live tracking starts by itself once the trip begins. Keep the app open on the driver's phone."
       maxWidthClassName="max-w-lg"
       isSubmitting={props.isSubmitting}
     >

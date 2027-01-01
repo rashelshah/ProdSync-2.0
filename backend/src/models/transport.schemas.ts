@@ -145,7 +145,6 @@ export const liveLocationUpdateSchema = z.object({
   speedKph: z.number().min(0).max(300).optional().nullable(),
   heading: z.number().min(0).max(360).optional().nullable(),
   accuracyMeters: z.number().min(0).max(5000).optional().nullable(),
-  capturedAt: z.string().datetime().optional(),
 })
 
 export const driverPresenceSchema = z.object({
