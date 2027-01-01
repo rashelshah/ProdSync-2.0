@@ -354,6 +354,8 @@ function LeafletViewport({
     return () => {
       observer.disconnect()
       window.clearTimeout(timer)
+      // Leaflet finishes a zoom on a timer, even on a map that is gone by then, and throws.
+      ;(map as unknown as { _animatingZoom: boolean })._animatingZoom = false
     }
   }, [map])
 

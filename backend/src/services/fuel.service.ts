@@ -7,9 +7,10 @@ import { HttpError } from '../utils/httpError'
 import { rangeFromPagination, toPaginatedResult } from '../utils/pagination'
 import type { TransportAccessRole } from '../utils/role'
 import { createTransportAlert } from './alert.service'
+import { settleFuelLogFollowUps } from './transportApproval.service'
 import { assessFuelFraud } from './fraud.service'
 import { validateOdometerImage } from './transportOcr.service'
-import { runReceiptOcr, extractAmount, extractQuantity } from '../modules/art/services/ocrService'
+import { runReceiptOcr, extractAmount } from '../modules/art/services/ocrService'
 import { signedFileUrls, storeFile } from '../utils/fileStorage'
 import { runtimeBuffer, runtimeProcess } from '../utils/runtime'
 
@@ -131,6 +132,11 @@ function toFuelLogRecord(row: Record<string, unknown>): FuelLogRecord {
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   }
+}
+
+async function projectCurrency(projectId: string) {
+  const { data } = await adminClient.from('projects').select('currency_code').eq('id', projectId).maybeSingle()
+  return toOptionalString(data?.currency_code) ?? 'INR'
 }
 
 async function ensureVehicle(projectId: string, vehicleId: string) {
@@ -378,28 +384,44 @@ async function insertReceiptRecord(params: {
   }
 }
 
-async function runFraudEvaluation(log: FuelLogRecord) {
+const FRAUD_RANK = { NORMAL: 0, SUSPICIOUS: 1, FRAUD: 2 } as const
+
+/** Runs after the receipt was read, and only ever adds to what is already known to be wrong with the log. */
+async function runFraudEvaluation(created: FuelLogRecord) {
   try {
+    const log = await fetchFuelLogById(created.id, created.projectId)
+    if (!log || log.reviewedAt) {
+      return
+    }
+
     const assessment = await assessFuelFraud({
       projectId: log.projectId,
       vehicleId: log.vehicleId,
       tripId: log.tripId,
       liters: log.liters,
+      odometerKm: log.odometerReading ?? null,
+      odometerMileage: log.calculatedMileage,
       expectedMileage: log.expectedMileage,
     })
 
-    const auditStatus = assessment.status === 'NORMAL' ? 'verified' : 'mismatch'
+    const worse = FRAUD_RANK[assessment.status] >= FRAUD_RANK[log.fraudStatus]
+    const fraudStatus = worse ? assessment.status : log.fraudStatus
+    const auditStatus = fraudStatus !== 'NORMAL' || log.ocrStatus === 'mismatch'
+      ? 'mismatch'
+      : log.ocrStatus === 'verified' ? 'verified' : 'pending'
     const { error } = await adminClient
       .from('fuel_logs')
       .update({
         actual_mileage: assessment.actualMileage,
         expected_mileage: assessment.expectedMileage,
-        fraud_status: assessment.status,
-        fraud_score: assessment.score,
-        fraud_reason: assessment.reason,
+        fraud_status: fraudStatus,
+        fraud_score: Math.max(assessment.score, log.fraudScore),
+        fraud_reason: [log.fraudReason, assessment.reason].filter(Boolean).join('. ') || null,
         audit_status: auditStatus,
       })
       .eq('id', log.id)
+      // Someone may have decided while this was running.
+      .is('reviewed_at', null)
 
     if (error) {
       return
@@ -410,10 +432,10 @@ async function runFraudEvaluation(log: FuelLogRecord) {
       return
     }
 
-    if (updated.fraudStatus !== 'NORMAL') {
-      const alertType = updated.fraudReason?.toLowerCase().includes('distance')
+    if (assessment.status !== 'NORMAL') {
+      const alertType = assessment.reason?.toLowerCase().includes('distance')
         ? 'odometer_mismatch'
-        : updated.fraudStatus === 'FRAUD'
+        : assessment.status === 'FRAUD'
           ? 'high_fuel_usage'
           : 'fuel_mismatch'
       await createTransportAlert({
@@ -422,10 +444,10 @@ async function runFraudEvaluation(log: FuelLogRecord) {
         fuelLogId: updated.id,
         tripId: updated.tripId,
         requestedBy: updated.loggedBy,
-        severity: updated.fraudStatus === 'FRAUD' ? 'critical' : 'warning',
+        severity: assessment.status === 'FRAUD' ? 'critical' : 'warning',
         alertType,
-        title: updated.fraudStatus === 'FRAUD' ? 'Potential fuel fraud detected' : 'Fuel mismatch detected',
-        message: updated.fraudReason ?? 'Fuel variance crossed the review threshold.',
+        title: assessment.status === 'FRAUD' ? 'Potential fuel fraud detected' : 'Fuel mismatch detected',
+        message: assessment.reason ?? 'Fuel variance crossed the review threshold.',
         metadata: {
           fraudStatus: updated.fraudStatus,
           fraudScore: updated.fraudScore,
@@ -448,10 +470,7 @@ async function runFuelOcrValidation(params: {
   manualOdometerKm: number | null
 }) {
   const [receiptResult, odometerValidation] = await Promise.allSettled([
-    runReceiptOcr(params.receiptImage, {
-      manualAmount: params.manualCost ?? undefined,
-      manualQuantity: params.manualLiters ?? undefined,
-    }),
+    runReceiptOcr(params.receiptImage, { manualAmount: params.manualCost ?? undefined }),
     params.odometerImage
       ? validateOdometerImage({
           file: params.odometerImage,
@@ -466,9 +485,7 @@ async function runFuelOcrValidation(params: {
       const extractedCost = params.manualCost != null
         ? extractAmount(receiptResult.value.text, params.manualCost)
         : (receiptResult.value.extractedAmount || 0)
-      const extractedLiters = params.manualLiters != null
-        ? extractQuantity(receiptResult.value.text, params.manualLiters)
-        : receiptResult.value.extractedQuantity
+      const extractedLiters = extractLitres(receiptResult.value.text, params.manualLiters ?? undefined)
       const allowedCostDelta = params.manualCost != null ? Math.max(1, params.manualCost * RECEIPT_OCR_TOLERANCE_RATIO) : null
       const allowedLitersDelta = params.manualLiters != null ? Math.max(0.5, params.manualLiters * RECEIPT_OCR_TOLERANCE_RATIO) : null
       const costDelta = params.manualCost != null && extractedCost > 0 ? Math.abs(extractedCost - params.manualCost) : null
@@ -527,16 +544,18 @@ async function runFuelOcrValidation(params: {
     }
 
   const nextOcrStatus: FuelLogRecord['ocrStatus'] =
-    params.record.ocrStatus === 'unreadable' || params.record.ocrStatus === 'overridden'
-      ? params.record.ocrStatus
-      : !receiptValidation.success
+    !receiptValidation.success || (receiptValidation.extractedCost == null && receiptValidation.extractedLiters == null)
         ? 'unreadable'
         : receiptValidation.flagged
           ? 'mismatch'
           : 'verified'
 
+  const otherFlags = (params.record.anomalyFlags ?? []).filter(flag => flag !== 'OCR_MISMATCH')
+  const anomalyFlags = nextOcrStatus === 'mismatch' ? [...otherFlags, 'OCR_MISMATCH'] : otherFlags
+
   const nextMetadata = {
     ...params.record.metadata,
+    anomalyFlags,
     receiptValidation,
     ...(odometerResult ? { odometerValidation: odometerResult } : {}),
     ocrStatus: nextOcrStatus,
@@ -555,9 +574,11 @@ async function runFuelOcrValidation(params: {
       metadata: nextMetadata,
       ocr_status: nextOcrStatus,
       ocr_extracted_json: nextMetadata.ocrExtractedJson,
+      anomaly_flags: anomalyFlags,
     })
     .eq('project_id', params.record.projectId)
     .eq('id', params.record.id)
+    .is('reviewed_at', null)
 
   if (ocrUpdate.error && String(ocrUpdate.error.message ?? '').toLowerCase().includes('ocr_status')) {
     await adminClient
@@ -603,16 +624,32 @@ async function runFuelOcrValidation(params: {
 }
 
 function extractReceiptDate(text: string): string | null {
-  const isoMatch = /\b(20\d{2}[-/]\d{1,2}[-/]\d{1,2})\b/.exec(text)
-  if (isoMatch) return isoMatch[1].replace(/\//g, '-')
-  const dmyMatch = /\b(\d{1,2})[-/](\d{1,2})[-/](20\d{2}|\d{2})\b/.exec(text)
-  if (dmyMatch) {
-    const day = dmyMatch[1].padStart(2, '0')
-    const month = dmyMatch[2].padStart(2, '0')
-    const year = dmyMatch[3].length === 2 ? `20${dmyMatch[3]}` : dmyMatch[3]
-    return `${year}-${month}-${day}`
-  }
-  return null
+  const iso = /\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/.exec(text)
+  const dmy = /\b(\d{1,2})[-/](\d{1,2})[-/](20\d{2}|\d{2})\b/.exec(text)
+  const [year, month, day] = iso ? [iso[1], iso[2], iso[3]] : dmy ? [dmy[3].padStart(4, '20'), dmy[2], dmy[1]] : []
+  if (!year || !month || !day) return null
+
+  // Misread digits give dates like 45/19/2026, which do not survive the round trip.
+  const date = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
+  const parsed = new Date(`${date}T00:00:00.000Z`)
+  return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date || date > latestLogDate() ? null : date
+}
+
+/** Today, wherever in the world it is latest. */
+function latestLogDate() {
+  return new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
+/** Pump receipts print "Volume: 35.50 L", "Qty (Ltrs) 12.90" or "20 Ltr". A rate such as "89.62 /L" is not a quantity. */
+function extractLitres(text: string, typed?: number) {
+  const found = [
+    ...text.matchAll(/\b(?:qty|quantity|vol(?:ume)?)\b[^\d\n]{0,16}(\d{1,4}(?:[.,]\d{1,3})?)/gi),
+    ...text.matchAll(/\b(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:l|lt|ltrs?|lit(?:re|er)s?)\b/gi),
+  ].map(match => Number(match[1].replace(',', '.'))).filter(value => value > 0)
+
+  return typed == null
+    ? found[0] ?? null
+    : found.sort((left, right) => Math.abs(left - typed) - Math.abs(right - typed))[0] ?? null
 }
 
 export async function parseFuelReceiptOcr(params: {
@@ -623,10 +660,9 @@ export async function parseFuelReceiptOcr(params: {
   try {
     const result = await runReceiptOcr(params.file, {
       manualAmount: params.manualCost,
-      manualQuantity: params.manualLiters,
     })
     const extractedAmount = result.extractedAmount > 0 ? result.extractedAmount : null
-    const extractedLiters = result.extractedQuantity ?? null
+    const extractedLiters = extractLitres(result.text, params.manualLiters)
     const extractedDate = extractReceiptDate(result.text)
     const readable = Boolean(result.success && (extractedAmount != null || extractedLiters != null))
     const amountMismatch =
@@ -679,24 +715,41 @@ export async function createFuelLog(params: {
     .update(receiptImage.buffer ? runtimeBuffer.from(receiptImage.buffer).toString('base64') : `${receiptImage.originalname}:${receiptImage.size}`)
     .digest('hex')
   const logDate = params.body.logDate ?? new Date().toISOString().slice(0, 10)
+  if (logDate > latestLogDate()) {
+    throw new HttpError(400, 'The fill date cannot be in the future.')
+  }
+
+  if (params.body.tripId) {
+    const { data: trip, error: tripError } = await adminClient
+      .from('trips')
+      .select('vehicle_id')
+      .eq('project_id', params.body.projectId)
+      .eq('id', params.body.tripId)
+      .maybeSingle()
+    if (tripError) throw tripError
+    if (trip?.vehicle_id !== params.body.vehicleId) {
+      throw new HttpError(400, 'The linked trip was made with a different vehicle.')
+    }
+  }
+
   const effectiveOdometer = params.body.odometerReading ?? params.body.odometerKm ?? null
-
-  // Determine previous odometer from vehicle master and latest fuel logs
-  const { data: prevLogs } = await adminClient
-    .from('fuel_logs')
-    .select('odometer_km')
-    .eq('project_id', params.body.projectId)
-    .eq('vehicle_id', params.body.vehicleId)
-    .not('odometer_km', 'is', null)
-    .order('odometer_km', { ascending: false })
-    .limit(1)
-
   const vehicleMeta = (vehicle.metadata as Record<string, unknown> | null) ?? {}
-  const prevOdometer = Math.max(
-    Number(vehicle.last_odometer ?? 0) || 0,
-    Number(vehicleMeta.lastOdometer ?? 0) || 0,
-    Number(((prevLogs ?? []) as Array<Record<string, unknown>>)[0]?.odometer_km ?? 0) || 0,
-  )
+  // The vehicle holds the last reading. A captain can correct it there, so an old mistyped log must not outvote it.
+  const prevOdometer = Number(vehicle.last_odometer ?? 0) || Number(vehicleMeta.lastOdometer ?? 0) || 0
+
+  // Mileage runs from fill to fill. Trips move the last reading too, so that one says nothing about fuel used.
+  const { data: previousFills, error: previousFillsError } = effectiveOdometer != null
+    ? await adminClient
+        .from('fuel_logs')
+        .select('odometer_km')
+        .eq('project_id', params.body.projectId)
+        .eq('vehicle_id', params.body.vehicleId)
+        .lte('odometer_km', effectiveOdometer)
+        .order('odometer_km', { ascending: false })
+        .limit(1)
+    : { data: [], error: null }
+  if (previousFillsError) throw previousFillsError
+  const previousFillKm = Number((previousFills as Array<Record<string, unknown>> | null)?.[0]?.odometer_km ?? 0) || 0
 
   if (effectiveOdometer != null && prevOdometer > 0 && effectiveOdometer < prevOdometer) {
     throw new HttpError(
@@ -706,8 +759,9 @@ export async function createFuelLog(params: {
   }
 
   const calculatedMileage =
-    effectiveOdometer != null && prevOdometer > 0 && effectiveOdometer > prevOdometer && params.body.liters > 0
-      ? Number(((effectiveOdometer - prevOdometer) / params.body.liters).toFixed(2))
+    effectiveOdometer != null && previousFillKm > 0 && effectiveOdometer > previousFillKm
+      // Capped at what the column holds, which one extra digit on the odometer exceeds.
+      ? Math.min(9999.99, Number(((effectiveOdometer - previousFillKm) / params.body.liters).toFixed(2)))
       : null
 
   const anomalyFlags: string[] = []
@@ -787,7 +841,7 @@ export async function createFuelLog(params: {
     expected_mileage: params.body.expectedMileage ?? null,
     actual_mileage: calculatedMileage,
     cost_amount: params.body.cost ?? null,
-    currency_code: params.body.currencyCode,
+    currency_code: params.body.currencyCode ?? await projectCurrency(params.body.projectId),
     audit_status: hasCriticalAnomaly || ocrStatus === 'mismatch' ? 'mismatch' : ocrStatus === 'verified' ? 'verified' : 'pending',
     fraud_status: anomalyFlags.includes('DUPLICATE_RECEIPT') ? 'FRAUD' : hasCriticalAnomaly ? 'SUSPICIOUS' : 'NORMAL',
     fraud_score: anomalyFlags.includes('DUPLICATE_RECEIPT') ? 90 : anomalyFlags.length > 0 ? 60 : 0,
@@ -840,8 +894,8 @@ export async function createFuelLog(params: {
     const odoUpdate = await adminClient
       .from('vehicles')
       .update({
-        last_odometer: Math.round(effectiveOdometer),
-        metadata: { ...vehicleMeta, lastOdometer: Math.round(effectiveOdometer) },
+        last_odometer: Math.floor(effectiveOdometer),
+        metadata: { ...vehicleMeta, lastOdometer: Math.floor(effectiveOdometer) },
       })
       .eq('id', params.body.vehicleId)
       .eq('project_id', params.body.projectId)
@@ -849,7 +903,7 @@ export async function createFuelLog(params: {
     if (odoUpdate.error && String(odoUpdate.error.message ?? '').toLowerCase().includes('last_odometer')) {
       await adminClient
         .from('vehicles')
-        .update({ metadata: { ...vehicleMeta, lastOdometer: Math.round(effectiveOdometer) } })
+        .update({ metadata: { ...vehicleMeta, lastOdometer: Math.floor(effectiveOdometer) } })
         .eq('id', params.body.vehicleId)
         .eq('project_id', params.body.projectId)
     }
@@ -895,7 +949,7 @@ export async function createFuelLog(params: {
       alertType: 'IMPOSSIBLE_MILEAGE',
       title: 'Abnormal fuel mileage detected',
       message: `Computed ${calculatedMileage} km/L sits outside expected commercial bounds (3–35 km/L).`,
-      metadata: { calculatedMileage, prevOdometer, effectiveOdometer },
+      metadata: { calculatedMileage, previousFillKm, effectiveOdometer },
     })
   }
 
@@ -906,6 +960,7 @@ export async function createFuelLog(params: {
     data: record,
   }, record.loggedBy)
 
+  // One after the other: the verdict needs to know what the receipt says.
   void runFuelOcrValidation({
     record,
     receiptImage,
@@ -919,9 +974,15 @@ export async function createFuelLog(params: {
       fuelLogId: record.id,
       error: ocrErr instanceof Error ? ocrErr.message : ocrErr,
     })
+  }).then(() => runFraudEvaluation(record)).then(() => {
+    // The screen showed the log as pending; now there is a result.
+    emitTransportEvent('fuel_logged', {
+      projectId: record.projectId,
+      entityId: record.id,
+      type: 'fuel_checked',
+      data: { id: record.id },
+    }, record.loggedBy)
   })
-
-  void runFraudEvaluation(record)
   return record
 }
 
@@ -935,8 +996,12 @@ export async function reviewFuelLog(fuelLogId: string, input: FuelReviewInput, a
     decision === 'fraud' ? 'FRAUD' : decision === 'overridden' || decision === 'verified' ? 'NORMAL' : 'SUSPICIOUS'
 
   const existing = await fetchFuelLogById(fuelLogId, input.projectId)
+  if (!existing) {
+    throw new HttpError(404, 'Fuel log not found.')
+  }
+
   const nextMeta = {
-    ...(existing?.metadata ?? {}),
+    ...existing.metadata,
     ocrStatus: nextOcrStatus,
     reviewDecision: decision,
   }
@@ -974,6 +1039,14 @@ export async function reviewFuelLog(fuelLogId: string, input: FuelReviewInput, a
   if (error) {
     throw error
   }
+
+  await settleFuelLogFollowUps({
+    projectId: input.projectId,
+    fuelLogId,
+    reviewerId: actorUserId,
+    decision: nextAuditStatus === 'verified' ? 'approved' : 'rejected',
+    reason: input.approvalNote ?? null,
+  })
 
   const record = await fetchFuelLogById(fuelLogId, input.projectId)
   if (!record) {

@@ -9,42 +9,18 @@ import {
 import { getTransportAccessRoles } from '../utils/role'
 
 export async function getLiveTrackingController(req: Request, res: Response) {
-  try {
-    const roles = getTransportAccessRoles(req)
-    const meta = await getTrackingLiveMetaForRoles(roles)
-    const query = trackingLiveQuerySchema.parse(req.query)
-    const locations = await listLiveVehicleLocationsForActor(query, req.authUser?.id ?? null, roles)
-    return res.json({
-      data: locations,
-      vehicles: locations,
-      meta,
-      mapEnabled: meta.mapEnabled,
-      provider: meta.provider,
-      fallback: meta.fallback,
-    })
-  } catch (error) {
-    console.warn('[tracking][live] safe fallback', {
-      error: error instanceof Error ? error.message : error,
-    })
-
-    return res.json({
-      data: [],
-      vehicles: [],
-      meta: {
-        mapEnabled: false,
-        provider: 'osm',
-        mode: 'fallback',
-        fallback: true,
-        reason: 'Fallback active',
-        mapboxMode: 'disabled',
-        mapboxEnabledForAdmin: false,
-        fallbackActive: true,
-      },
-      mapEnabled: false,
-      provider: 'osm',
-      fallback: true,
-    })
-  }
+  const roles = getTransportAccessRoles(req)
+  const query = trackingLiveQuerySchema.parse(req.query)
+  const meta = await getTrackingLiveMetaForRoles(roles)
+  const locations = await listLiveVehicleLocationsForActor(query, req.authUser?.id ?? null, roles)
+  res.json({
+    data: locations,
+    vehicles: locations,
+    meta,
+    mapEnabled: meta.mapEnabled,
+    provider: meta.provider,
+    fallback: meta.fallback,
+  })
 }
 
 export async function getTrackingMapImageController(req: Request, res: Response) {

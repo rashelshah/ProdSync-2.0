@@ -22,6 +22,21 @@ import type {
 
 interface PaginatedResponse<T> {
   data: T[]
+  pagination?: { totalPages: number }
+}
+
+/**
+ * The whole list. The API answers 20 rows unless asked otherwise, which hid every vehicle, trip and receipt after that.
+ * ponytail: loads everything, fine for a few thousand trips; page on the server if a project outgrows that.
+ */
+async function getAllPages<T>(path: string): Promise<T[]> {
+  const getPage = async (page: number) =>
+    readApiJson<PaginatedResponse<T>>(await apiFetch(`${path}&page=${page}&pageSize=100`))
+  const first = await getPage(1)
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, (first.pagination?.totalPages ?? 1) - 1) }, (_, index) => getPage(index + 2)),
+  )
+  return [first, ...rest].flatMap((page) => page.data)
 }
 
 function withProjectId(projectId: string) {
@@ -61,27 +76,27 @@ function normalizeFuelLog(log: FuelLog): FuelLog {
 
 export const transportService = {
   async getTrips(projectId: string, filters?: TripFilters): Promise<Trip[]> {
-    const response = await apiFetch(`/trips?${withProjectFilters(projectId, filters)}`)
-    const payload = await readApiJson<PaginatedResponse<Trip>>(response)
-    return payload.data
+    return getAllPages<Trip>(`/trips?${withProjectFilters(projectId, filters)}`)
   },
 
   async getFuelLogs(projectId: string, filters?: TripFilters): Promise<FuelLog[]> {
-    const response = await apiFetch(`/fuel?${withProjectFilters(projectId, filters)}`)
-    const payload = await readApiJson<PaginatedResponse<FuelLog>>(response)
-    return payload.data.map(normalizeFuelLog)
+    return (await getAllPages<FuelLog>(`/fuel?${withProjectFilters(projectId, filters)}`)).map(normalizeFuelLog)
   },
 
   async getVehicles(projectId: string): Promise<Vehicle[]> {
-    const response = await apiFetch(`/vehicles?${withProjectId(projectId)}`)
-    const payload = await readApiJson<PaginatedResponse<Vehicle>>(response)
-    return payload.data
+    return getAllPages<Vehicle>(`/vehicles?${withProjectId(projectId)}`)
   },
 
+  /** Alerts still waiting for someone. */
   async getAlerts(projectId: string): Promise<TransportAlert[]> {
-    const response = await apiFetch(`/transport-alerts?${withProjectId(projectId)}`)
-    const payload = await readApiJson<PaginatedResponse<TransportAlert>>(response)
-    return payload.data
+    return getAllPages<TransportAlert>(`/transport-alerts?${withProjectId(projectId)}&status=open`)
+  },
+
+  async resolveAlert(projectId: string, id: string): Promise<void> {
+    await readApiJson(await apiFetch(`/transport-alerts/${encodeURIComponent(id)}/resolve`, {
+      method: 'PATCH',
+      body: JSON.stringify({ projectId }),
+    }))
   },
 
   async getAssignableDrivers(projectId: string): Promise<TransportDriver[]> {

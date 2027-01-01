@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express'
-import { alertsListQuerySchema } from '../models/transport.schemas'
-import { listTransportAlerts } from '../services/alert.service'
+import { alertResolveSchema, alertsListQuerySchema } from '../models/transport.schemas'
+import { listTransportAlerts, resolveTransportAlert } from '../services/alert.service'
 
 export async function getTransportAlertsController(req: Request, res: Response) {
   console.log('[transport][alerts][list] route hit', { query: req.query })
@@ -9,4 +9,9 @@ export async function getTransportAlertsController(req: Request, res: Response) 
   console.log('[transport][alerts][list] db result', { projectId: query.projectId, count: alerts.data.length })
 
   res.json(alerts)
+}
+
+export async function resolveTransportAlertController(req: Request, res: Response) {
+  const { projectId } = alertResolveSchema.parse(req.body)
+  res.json({ alert: await resolveTransportAlert(String(req.params.id ?? ''), projectId, req.authUser?.id ?? '') })
 }

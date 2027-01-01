@@ -48,6 +48,9 @@ export const vehicleCreateSchema = z.object({
 
 export const vehicleUpdateSchema = vehicleCreateSchema.partial().extend({
   projectId: uuidSchema,
+  // Redeclared without the default: zod fills defaults in even on a partial schema, so editing a note reset the status.
+  status: z.enum(['active', 'idle', 'maintenance', 'exception']).optional(),
+  capacity: z.number().int().min(0).max(500).nullable().optional(),
 })
 
 export const tripListQuerySchema = paginationSchema.extend({
@@ -175,13 +178,15 @@ export const fuelCreateBodySchema = z.object({
   tripId: uuidSchema.optional(),
   logDate: z.string().date().optional(),
   fuelType: z.string().trim().min(2).max(50).default('diesel'),
-  liters: z.coerce.number().positive().max(10000),
+  // The database keeps two decimals, and refuses what would round to zero.
+  liters: z.coerce.number().min(0.01).max(10000),
   cost: z.coerce.number().positive().max(100000000).optional(),
-  currencyCode: z.string().trim().min(3).max(8).default('INR'),
+  currencyCode: z.string().trim().min(3).max(8).optional(),
   odometerKm: z.coerce.number().min(0).max(10000000).optional(),
   odometerReading: z.coerce.number().int().min(0).max(10000000).optional(),
   expectedMileage: z.coerce.number().positive().max(200).optional(),
-  ocrStatus: z.enum(['verified', 'mismatch', 'unreadable', 'overridden', 'pending']).optional(),
+  // 'overridden' is a manager's decision, made in review.
+  ocrStatus: z.enum(['verified', 'mismatch', 'unreadable', 'pending']).optional(),
   ocrExtractedJson: z.string().max(4000).optional(),
   notes: z.string().trim().max(1000).optional(),
 })
@@ -205,6 +210,10 @@ export const fuelOdometerOcrSchema = z.object({
 export const alertsListQuerySchema = paginationSchema.extend({
   projectId: uuidSchema,
   status: z.enum(['open', 'acknowledged', 'resolved']).optional(),
+})
+
+export const alertResolveSchema = z.object({
+  projectId: uuidSchema,
 })
 
 export const gpsLogsListQuerySchema = paginationSchema.extend({

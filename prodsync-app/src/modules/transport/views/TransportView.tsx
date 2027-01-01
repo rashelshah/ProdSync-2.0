@@ -17,7 +17,7 @@ import { getCurrentDeviceLocation } from '@/modules/transport/location-intellige
 import { useTransportData } from '@/modules/transport/hooks/useTransportData'
 import { useTransportLiveTracking } from '@/modules/transport/hooks/useTransportLiveTracking'
 import { useTripBroadcastStore } from '@/modules/transport/hooks/useTripBroadcast'
-import { filterByGps, type MapGpsFilter } from '@/modules/transport/live-tracking'
+import { filterByGps, filterTrips, type MapGpsFilter } from '@/modules/transport/live-tracking'
 import type {
   CreateVehicleInput,
   EndTripInput,
@@ -133,7 +133,7 @@ export function TransportView() {
     alerts,
     drivers,
     canManageTransport,
-  } = useTransportData(tripFilters)
+  } = useTransportData()
 
   const isDriver = user?.role === 'Driver' || user?.projectRoleTitle === 'Driver'
   const isProducer =
@@ -148,11 +148,15 @@ export function TransportView() {
   const activeTrips = useMemo(() => trips.filter((t) => t.status === 'active'), [trips])
   const filteredTrips = useMemo(
     () =>
-      urlSceneId
-        ? trips.filter((t) => t.sceneId === urlSceneId || (t.sceneIds?.includes(urlSceneId) ?? false))
-        : trips,
-    [trips, urlSceneId],
+      filterTrips(trips, tripFilters).filter(
+        (t) => !urlSceneId || t.sceneId === urlSceneId || (t.sceneIds?.includes(urlSceneId) ?? false),
+      ),
+    [tripFilters, trips, urlSceneId],
   )
+  const readyVehicles = useMemo(() => {
+    const busy = new Set(activeTrips.map((t) => t.vehicleId))
+    return vehicles.filter((v) => !busy.has(v.id) && v.status !== 'maintenance')
+  }, [activeTrips, vehicles])
   const assignedDriverVehicle = useMemo(
     () => vehicles.find((v) => v.assignedDriverUserId === user?.id) ?? vehicles[0] ?? null,
     [user?.id, vehicles],
@@ -264,6 +268,15 @@ export function TransportView() {
     onError: (err) => setAuditError(resolveErrorMessage(err, 'Could not submit audit review.')),
   })
 
+  const resolveAlertMutation = useMutation({
+    mutationFn: (id: string) => transportService.resolveAlert(activeProjectId!, id),
+    onSuccess: async () => {
+      showSuccess('Alert resolved.')
+      await refreshAll()
+    },
+    onError: (err) => showError(resolveErrorMessage(err, 'Could not resolve the alert.')),
+  })
+
   const handleManualPresencePing = async () => {
     if (!activeProjectId || !assignedDriverVehicle) return
     setRefreshingPresence(true)
@@ -301,7 +314,9 @@ export function TransportView() {
   const pendingOcrCount = useMemo(
     () =>
       fuelLogs.filter(
-        (l) => !l.ocrStatus || l.ocrStatus === 'pending' || l.ocrStatus === 'mismatch' || l.ocrStatus === 'unreadable',
+        (l) =>
+          !l.reviewedAt &&
+          (!l.ocrStatus || l.ocrStatus === 'pending' || l.ocrStatus === 'mismatch' || l.ocrStatus === 'unreadable'),
       ).length,
     [fuelLogs],
   )
@@ -384,7 +399,7 @@ export function TransportView() {
             : 'Monitor live fleet telemetry, dispatch trips, and audit OCR fuel receipts.'
         }
         actions={
-          isDriverCockpitOnly ? undefined : (
+          !canManageTransport ? undefined : (
             <>
               <button
                 type="button"
@@ -400,7 +415,7 @@ export function TransportView() {
               </button>
               <button
                 type="button"
-                disabled={vehicles.length === 0}
+                disabled={readyVehicles.length === 0}
                 onClick={() => {
                   setStartTripVehicle(null)
                   setStartTripError(null)
@@ -498,6 +513,7 @@ export function TransportView() {
           >
             {activeTab === 'live' ? (
               <LiveMapAndFleetTab
+                canManage={canManageTransport}
                 projectId={activeProjectId ?? undefined}
                 vehicles={vehicles}
                 liveLocations={liveLocations}
@@ -547,6 +563,7 @@ export function TransportView() {
 
             {activeTab === 'trips' ? (
               <TripHistoryTab
+                canManage={canManageTransport}
                 trips={filteredTrips}
                 fuelLogs={fuelLogs}
                 filters={tripFilters}
@@ -565,6 +582,7 @@ export function TransportView() {
 
             {activeTab === 'fuel' ? (
               <FuelAuditTab
+                canManage={canManageTransport}
                 fuelLogs={fuelLogs}
                 onLogFuel={() => {
                   setFuelInitialVehicle(null)
@@ -587,6 +605,8 @@ export function TransportView() {
                   setAuditError(null)
                   setAuditTarget(log)
                 }}
+                onResolve={(id) => resolveAlertMutation.mutate(id)}
+                isResolving={resolveAlertMutation.isPending}
                 onJumpToLiveMap={() => setActiveTab('live')}
                 onJumpToTrips={() => setActiveTab('trips')}
               />
@@ -598,7 +618,7 @@ export function TransportView() {
       <TaperedDivider className="mt-4" />
 
       {/* Single persistent live map instance shared between inline view and Expand Map */}
-      {mapHostEl && (activeTab === 'live' || fullscreenMapOpen)
+      {mapHostEl && !isDriverCockpitOnly && (activeTab === 'live' || fullscreenMapOpen)
         ? createPortal(
             <TransportTrackingMap
               projectId={activeProjectId ?? undefined}
@@ -666,7 +686,7 @@ export function TransportView() {
       <StartTripModal
         open={startTripModalOpen}
         projectId={activeProjectId}
-        vehicles={vehicles}
+        vehicles={readyVehicles}
         drivers={drivers}
         initialVehicle={startTripVehicle}
         isDriver={isDriverCockpitOnly}
@@ -698,6 +718,7 @@ export function TransportView() {
         projectId={activeProjectId}
         vehicles={vehicles}
         trips={trips}
+        fuelLogs={fuelLogs}
         initialVehicle={fuelInitialVehicle}
         initialTrip={fuelInitialTrip}
         isSubmitting={logFuelMutation.isPending}
@@ -712,6 +733,7 @@ export function TransportView() {
       <OcrReceiptAuditModal
         projectId={activeProjectId}
         log={auditTarget}
+        canReview={canManageTransport}
         isSubmitting={reviewFuelMutation.isPending}
         serverError={auditError}
         onClose={() => {

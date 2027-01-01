@@ -9,9 +9,11 @@ import { rangeFromPagination, toPaginatedResult } from '../utils/pagination'
 import type { TransportAccessRole } from '../utils/role'
 import { runtimeProcess } from '../utils/runtime'
 import { createTransportAlert } from './alert.service'
+import { ensureProjectMember } from './vehicle.service'
 
 const tripSelectClause = '*, vehicle:vehicles!trips_vehicle_id_fkey(name), driver:users!trips_driver_user_id_fkey(full_name)'
 const DISTANCE_TOLERANCE_PERCENT = Math.min(25, Math.max(5, Number(runtimeProcess.env.TRANSPORT_DISTANCE_TOLERANCE_PERCENT ?? 8)))
+const CLOCK_SLACK_MS = 5 * 60 * 1000
 const DISTANCE_TOLERANCE_MIN_KM = Math.max(1, Number(runtimeProcess.env.TRANSPORT_DISTANCE_TOLERANCE_MIN_KM ?? 3))
 
 function toOptionalCoordinate(value: unknown) {
@@ -99,7 +101,7 @@ function toTripRecord(row: Record<string, unknown>): TripRecord {
 async function ensureVehicle(projectId: string, vehicleId: string) {
   const { data, error } = await adminClient
     .from('vehicles')
-    .select('id, name, assigned_driver_user_id')
+    .select('*')
     .eq('project_id', projectId)
     .eq('id', vehicleId)
     .maybeSingle()
@@ -331,6 +333,23 @@ export async function startTrip(input: TripStartInput, actorUserId: string, isDr
     throw new HttpError(403, 'Drivers can only start trips for vehicles assigned to them.')
   }
 
+  if (!isDriver && input.driverId) {
+    await ensureProjectMember(input.projectId, input.driverId)
+  }
+
+  if (vehicle.status === 'maintenance') {
+    throw new HttpError(409, `${String(vehicle.name)} is in maintenance. Change its status before starting a trip.`)
+  }
+
+  if (input.startTime && Date.parse(input.startTime) > Date.now() + CLOCK_SLACK_MS) {
+    throw new HttpError(400, 'A trip cannot start in the future.')
+  }
+
+  const lastOdometer = Number(vehicle.last_odometer ?? 0) || 0
+  if (input.odometerKm != null && input.odometerKm < lastOdometer) {
+    throw new HttpError(400, `Opening odometer (${input.odometerKm} km) cannot be lower than the last reading of this vehicle (${lastOdometer} km).`)
+  }
+
   const resolvedTripSceneIds = Array.from(
     new Set([
       ...(Array.isArray(input.sceneIds) ? input.sceneIds : []),
@@ -379,6 +398,12 @@ export async function startTrip(input: TripStartInput, actorUserId: string, isDr
       .single()
     data = retry.data
     error = retry.error
+  }
+
+  if (error?.code === '23505') {
+    throw new HttpError(409, error.message.includes('driver')
+      ? 'This driver is already on a trip. End that trip first.'
+      : `${String(vehicle.name)} is already on a trip. End that trip first.`)
   }
 
   if (error) {
@@ -431,6 +456,10 @@ export async function endTrip(input: TripEndInput, actorUserId: string, isDriver
   }
 
   const endTime = input.endTime ?? new Date().toISOString()
+  if (Date.parse(endTime) < Date.parse(trip.startTime) || Date.parse(endTime) > Date.now() + CLOCK_SLACK_MS) {
+    throw new HttpError(400, 'The end time must be after the trip started and not in the future.')
+  }
+
   const minutes = durationMinutes(trip.startTime, endTime)
   const odometerDistance = trip.startOdometerKm != null ? input.odometerKm - trip.startOdometerKm : null
   const gpsTrack = await listTripGpsTrack(input.projectId, trip.id)
@@ -505,18 +534,26 @@ export async function endTrip(input: TripEndInput, actorUserId: string, isDriver
     })
     .eq('id', input.tripId)
     .eq('project_id', input.projectId)
+    // Of two people ending the trip at once, or a double tap, only the first does.
+    .eq('status', 'active')
     .select(tripSelectClause)
-    .single()
+    .maybeSingle()
 
   if (updateError) {
     throw updateError
   }
 
+  if (!updated) {
+    throw new HttpError(409, 'Only active trips can be ended.')
+  }
+
   const completedTrip = toTripRecord(updated as Record<string, unknown>)
-  const nextVehicleStatus = outstationFlag ? 'active' : 'idle'
+  const vehicle = await ensureVehicle(input.projectId, trip.vehicleId)
+  const nextVehicleStatus = vehicle.status === 'maintenance' ? 'maintenance' : 'idle'
   const vehicleUpdate = await adminClient
     .from('vehicles')
-    .update({ status: nextVehicleStatus, last_odometer: Math.round(input.odometerKm) })
+    // Rounded down, or the next reading could look lower than this one. Never lowered by a mistyped reading.
+    .update({ status: nextVehicleStatus, last_odometer: Math.max(Number(vehicle.last_odometer ?? 0) || 0, Math.floor(input.odometerKm)) })
     .eq('id', trip.vehicleId)
     .eq('project_id', input.projectId)
   if (vehicleUpdate.error && String(vehicleUpdate.error.message ?? '').toLowerCase().includes('last_odometer')) {

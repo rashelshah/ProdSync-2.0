@@ -1,5 +1,4 @@
-import fs from 'node:fs/promises'
-import { recognize } from 'tesseract.js'
+import { readImageText } from '../modules/art/services/ocrService'
 
 export interface OdometerValidationResult {
   success: boolean
@@ -130,9 +129,7 @@ export async function validateOdometerImage(params: {
   const marginKm = params.marginKm ?? 7
 
   try {
-    const buffer = params.file.buffer ?? await fs.readFile(params.file.path)
-    const result = await recognize(buffer, 'eng')
-    const text = result.data.text?.trim() ?? ''
+    const text = await readImageText(params.file)
     const extractedOdometerKm = extractOdometerKm(text, params.manualOdometerKm)
     const deltaKm = extractedOdometerKm != null && params.manualOdometerKm != null
       ? Math.abs(extractedOdometerKm - params.manualOdometerKm)

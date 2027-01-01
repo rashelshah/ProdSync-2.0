@@ -267,7 +267,7 @@ export interface UpdateVehicleInput {
   vehicleType?: string
   registrationNumber?: string
   status?: VehicleStatus
-  capacity?: number
+  capacity?: number | null
   assignedDriverUserId?: string | null
   baseLocation?: string
   lastOdometer?: number

@@ -11,6 +11,9 @@ export async function assessFuelFraud(params: {
   vehicleId: string
   tripId: string | null
   liters: number
+  odometerKm: number | null
+  /** km per litre since the previous fill, from the odometer. */
+  odometerMileage: number | null
   expectedMileage?: number | null
 }): Promise<FraudAssessment> {
   const [{ data: trip }, { data: settings }] = await Promise.all([
@@ -32,7 +35,22 @@ export async function assessFuelFraud(params: {
   const distanceKm = trip?.distance_km ? Number(trip.distance_km) : null
   const derivedExpectedMileage = params.expectedMileage ?? (settings?.fuel_allowance_per_km ? 1 / Number(settings.fuel_allowance_per_km) : null)
 
-  if (!distanceKm || distanceKm <= 0) {
+  // The odometer comes first: a tank usually lasts longer than the one trip a receipt is linked to.
+  const mileage = params.odometerMileage ?? (distanceKm && distanceKm > 0 ? distanceKm / params.liters : null)
+
+  if (mileage == null && params.odometerKm != null) {
+    // The first fill with a reading. There is nothing to compare it with, and the next fill will have this one.
+    return {
+      status: 'NORMAL',
+      score: 0,
+      reason: null,
+      actualMileage: null,
+      expectedMileage: derivedExpectedMileage,
+      variancePercent: null,
+    }
+  }
+
+  if (mileage == null) {
     if (params.liters >= 10) {
       return {
         status: 'FRAUD',
@@ -54,7 +72,7 @@ export async function assessFuelFraud(params: {
     }
   }
 
-  const actualMileage = roundNumber(distanceKm / params.liters)
+  const actualMileage = roundNumber(mileage)
   if (!derivedExpectedMileage || derivedExpectedMileage <= 0) {
     return {
       status: 'SUSPICIOUS',

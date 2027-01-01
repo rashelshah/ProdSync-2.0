@@ -6,31 +6,24 @@ import { transportService } from '@/services/transport.service'
 import { mapTransportKpis, transformFuelLog, transformTripForUI } from '@/services/adapters/transport.adapter'
 import { useResolvedProjectContext } from '@/features/projects/useResolvedProjectContext'
 import { getTransportSocket } from '../realtime'
-import type { TransportAlert, TripFilters } from '../types'
+import type { TransportAlert } from '../types'
 
-export function useTransportData(filters: TripFilters = {}) {
+export function useTransportData() {
   const queryClient = useQueryClient()
   const { activeProjectId, isLoadingProjectContext, isErrorProjectContext } = useResolvedProjectContext()
   const user = useProjectUser()
   const canViewAlerts = user?.role === 'EP' || user?.role === 'LineProducer' || user?.projectRoleTitle === 'Transport Captain'
   const canManageTransport = user?.role === 'EP' || user?.role === 'LineProducer' || user?.projectRoleTitle === 'Transport Captain'
-  const sanitizedFilters = {
-    vehicleId: filters.vehicleId || undefined,
-    driverId: filters.driverId || undefined,
-    dateFrom: filters.dateFrom || undefined,
-    dateTo: filters.dateTo || undefined,
-    status: filters.status || undefined,
-  }
 
   const tripsQ = useQuery({
-    queryKey: ['trips', activeProjectId, sanitizedFilters],
-    queryFn: () => transportService.getTrips(activeProjectId!, sanitizedFilters),
+    queryKey: ['trips', activeProjectId],
+    queryFn: () => transportService.getTrips(activeProjectId!),
     staleTime: 15_000,
     enabled: Boolean(activeProjectId),
   })
   const fuelQ = useQuery({
-    queryKey: ['fuel-logs', activeProjectId, sanitizedFilters],
-    queryFn: () => transportService.getFuelLogs(activeProjectId!, sanitizedFilters),
+    queryKey: ['fuel-logs', activeProjectId],
+    queryFn: () => transportService.getFuelLogs(activeProjectId!),
     staleTime: 30_000,
     enabled: Boolean(activeProjectId),
   })
@@ -59,7 +52,8 @@ export function useTransportData(filters: TripFilters = {}) {
   const alerts = alertsQ.data ?? []
   const drivers = driversQ.data ?? []
   const isCoreLoading = isLoadingProjectContext || tripsQ.isLoading || vehiclesQ.isLoading
-  const isCoreError = isErrorProjectContext || tripsQ.isError || vehiclesQ.isError
+  // Only when there is nothing to show. One failed refresh must not take End Trip away from a driver on the road.
+  const isCoreError = (isErrorProjectContext && !activeProjectId) || tripsQ.isLoadingError || vehiclesQ.isLoadingError
   const isAlertsLoading = canViewAlerts ? alertsQ.isLoading : false
   const isDriversLoading = canManageTransport ? driversQ.isLoading : false
 

@@ -348,6 +348,7 @@ export function DriverCockpitView({
 
 export function LiveMapAndFleetTab({
   projectId,
+  canManage = true,
   vehicles,
   liveLocations,
   liveMeta,
@@ -370,6 +371,8 @@ export function LiveMapAndFleetTab({
   onAddVehicle,
 }: {
   projectId?: string
+  /** Others can look, and the server would refuse them anything else. */
+  canManage?: boolean
   vehicles: Vehicle[]
   liveLocations: LiveVehicleLocation[]
   liveMeta: LiveTrackingMeta | null
@@ -400,7 +403,7 @@ export function LiveMapAndFleetTab({
   const setFocusedVehicleId = onFocusVehicle ?? setLocalFocusedVehicleId
   const [presenceSearch, setPresenceSearch] = useState('')
   const [rosterSearch, setRosterSearch] = useState('')
-  const [rosterStatus, setRosterStatus] = useState<'all' | 'active' | 'idle' | 'maintenance'>('all')
+  const [rosterStatus, setRosterStatus] = useState<'all' | 'transit' | 'idle' | 'maintenance'>('all')
 
   const activeTripByVehicle = useMemo(() => {
     const map = new Map<string, TripUI>()
@@ -438,7 +441,7 @@ export function LiveMapAndFleetTab({
     const q = rosterSearch.trim().toLowerCase()
     return vehicles.filter((v) => {
       const onTrip = activeTripByVehicle.has(v.id)
-      const effectiveStatus = onTrip ? 'active' : v.status
+      const effectiveStatus = onTrip ? 'transit' : v.status
       if (rosterStatus !== 'all' && effectiveStatus !== rosterStatus) return false
       if (!q) return true
       return `${v.name} ${v.registrationNumber ?? ''} ${v.assignedDriverName ?? ''} ${v.vehicleType} ${v.baseLocation ?? ''}`
@@ -678,7 +681,7 @@ export function LiveMapAndFleetTab({
               {(
                 [
                   { id: 'all', label: 'All' },
-                  { id: 'active', label: 'In Transit' },
+                  { id: 'transit', label: 'In Transit' },
                   { id: 'idle', label: 'Idle' },
                   { id: 'maintenance', label: 'Maintenance' },
                 ] as const
@@ -708,7 +711,7 @@ export function LiveMapAndFleetTab({
               title={vehicles.length === 0 ? 'No vehicles registered' : 'No matching vehicles'}
               description="Add unit vehicles, camera vans, or artist cars to begin live tracking."
             />
-            {vehicles.length === 0 ? (
+            {vehicles.length === 0 && canManage ? (
               <button type="button" onClick={onAddVehicle} className={FORM_BTN_PRIMARY}>
                 <Plus className="h-3.5 w-3.5" strokeWidth={2} />
                 <span>Add Vehicle</span>
@@ -726,7 +729,7 @@ export function LiveMapAndFleetTab({
                     <th className={CANVAS_TH}>Status</th>
                     <th className={CANVAS_TH}>GPS Presence</th>
                     <th className={cn(CANVAS_TH, 'text-right')}>Odometer &amp; Base</th>
-                    <th className={cn(CANVAS_TH, 'text-right')}>Actions</th>
+                    {canManage ? <th className={cn(CANVAS_TH, 'text-right')}>Actions</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -779,7 +782,7 @@ export function LiveMapAndFleetTab({
                           </p>
                         </td>
 
-                        <td className="px-3 py-3.5 align-middle text-right">
+                        {canManage ? <td className="px-3 py-3.5 align-middle text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             {activeTrip ? (
                               <button
@@ -816,7 +819,7 @@ export function LiveMapAndFleetTab({
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
                           </div>
-                        </td>
+                        </td> : null}
                       </tr>
                     )
                   })}
@@ -846,7 +849,7 @@ export function LiveMapAndFleetTab({
                       <span className="text-[12px] tabular-nums text-[color:var(--app-muted)]">
                         Odo {(vehicle.lastOdometer ?? 0).toLocaleString()} km
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      {canManage ? <div className="flex items-center gap-1.5">
                         {activeTrip ? (
                           <button
                             type="button"
@@ -858,12 +861,20 @@ export function LiveMapAndFleetTab({
                         ) : (
                           <button
                             type="button"
+                            disabled={vehicle.status === 'maintenance'}
                             onClick={() => onStartTrip(vehicle)}
-                            className="inline-flex h-7 items-center rounded-md border border-[color:var(--app-border)] px-2.5 text-[11.5px] font-medium text-[color:var(--app-text)]"
+                            className="inline-flex h-7 items-center rounded-md border border-[color:var(--app-border)] px-2.5 text-[11.5px] font-medium text-[color:var(--app-text)] disabled:opacity-40"
                           >
                             Start Trip
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => onLogFuel(vehicle, activeTrip ?? null)}
+                          className="inline-flex h-7 items-center rounded-md border border-[color:var(--app-border)] px-2 text-[11.5px] text-[color:var(--app-muted)]"
+                        >
+                          Fuel
+                        </button>
                         <button
                           type="button"
                           onClick={() => onEditVehicle(vehicle)}
@@ -871,7 +882,7 @@ export function LiveMapAndFleetTab({
                         >
                           Edit
                         </button>
-                      </div>
+                      </div> : null}
                     </div>
                   </div>
                 )
@@ -898,6 +909,7 @@ export function LiveMapAndFleetTab({
 /* -------------------------------------------------------------------------- */
 
 export function TripHistoryTab({
+  canManage,
   trips,
   fuelLogs,
   filters,
@@ -905,6 +917,7 @@ export function TripHistoryTab({
   onStartTrip,
   onEndTrip,
 }: {
+  canManage: boolean
   trips: TripUI[]
   fuelLogs: FuelLogUI[]
   filters: TripFilters
@@ -992,10 +1005,10 @@ export function TripHistoryTab({
           />
         </div>
 
-        <button type="button" onClick={onStartTrip} className={FORM_BTN_PRIMARY}>
+        {canManage ? <button type="button" onClick={onStartTrip} className={FORM_BTN_PRIMARY}>
           <Navigation className="h-3.5 w-3.5" strokeWidth={1.75} />
           <span>Start Trip</span>
-        </button>
+        </button> : null}
       </div>
 
       {filteredTrips.length === 0 ? (
@@ -1084,7 +1097,7 @@ export function TripHistoryTab({
                           className="px-3 py-3.5 align-middle text-right"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {trip.status === 'active' ? (
+                          {trip.status === 'active' && canManage ? (
                             <button
                               type="button"
                               onClick={() => onEndTrip(trip)}
@@ -1172,10 +1185,12 @@ export function TripHistoryTab({
 /* -------------------------------------------------------------------------- */
 
 export function FuelAuditTab({
+  canManage = true,
   fuelLogs,
   onLogFuel,
   onInspectLog,
 }: {
+  canManage?: boolean
   fuelLogs: FuelLogUI[]
   onLogFuel: () => void
   onInspectLog: (log: FuelLogUI) => void
@@ -1243,10 +1258,10 @@ export function FuelAuditTab({
           </div>
         </div>
 
-        <button type="button" onClick={onLogFuel} className={FORM_BTN_PRIMARY}>
+        {canManage ? <button type="button" onClick={onLogFuel} className={FORM_BTN_PRIMARY}>
           <Fuel className="h-3.5 w-3.5" strokeWidth={1.75} />
           <span>Log Fuel</span>
-        </button>
+        </button> : null}
       </div>
 
       {filtered.length === 0 ? (
@@ -1256,10 +1271,10 @@ export function FuelAuditTab({
             title="No fuel audit logs"
             description="Uploaded receipts, OCR discrepancies, and mileage validations appear here."
           />
-          <button type="button" onClick={onLogFuel} className={FORM_BTN_PRIMARY}>
+          {canManage ? <button type="button" onClick={onLogFuel} className={FORM_BTN_PRIMARY}>
             <Fuel className="h-3.5 w-3.5" />
             <span>Log Fuel</span>
-          </button>
+          </button> : null}
         </div>
       ) : (
         <>
@@ -1370,12 +1385,16 @@ export function TransportAlertsTab({
   alerts,
   fuelLogs,
   onInspectFuelLog,
+  onResolve,
+  isResolving,
   onJumpToLiveMap,
   onJumpToTrips,
 }: {
   alerts: TransportAlert[]
   fuelLogs: FuelLogUI[]
   onInspectFuelLog: (log: FuelLogUI) => void
+  onResolve: (alertId: string) => void
+  isResolving: boolean
   onJumpToLiveMap: () => void
   onJumpToTrips: () => void
 }) {
@@ -1475,6 +1494,16 @@ export function TransportAlertsTab({
                     className="inline-flex h-7 items-center rounded-md border border-[color:var(--app-border)] px-2.5 text-[11.5px] font-medium text-[color:var(--app-text-secondary)] hover:text-[color:var(--app-text)]"
                   >
                     Open Live Map
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isResolving}
+                    onClick={() => onResolve(alert.id)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-[color:var(--app-border)] px-2.5 text-[11.5px] font-medium text-[color:var(--app-text-secondary)] hover:text-[color:var(--app-text)] disabled:opacity-40"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>Resolve</span>
                   </button>
                 </div>
               </div>

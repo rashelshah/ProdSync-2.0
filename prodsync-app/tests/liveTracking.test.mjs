@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { filterByGps, glideDurationMs, mergeLiveLocations, shouldSendFix, toGpsFix } from '@/modules/transport/live-tracking'
+import { filterByGps, filterTrips, glideDurationMs, mergeLiveLocations, shouldSendFix, toGpsFix } from '@/modules/transport/live-tracking'
 
 const at = seconds => new Date(1_800_000_000_000 + seconds * 1000).toISOString()
 const fix = (seconds, metersEast = 0, extra = {}) => ({ latitude: 0, longitude: 78 + metersEast / 111_195, speedKph: 40, heading: 90, accuracyMeters: 8, capturedAt: seconds * 1000, ...extra })
@@ -58,4 +58,14 @@ test('markers glide for as long as the vehicle took, and catch up quickly after 
   assert.equal(glideDurationMs(at(0), at(10)), 10_000)
   assert.equal(glideDurationMs(at(0), at(0)), 900)
   assert.equal(glideDurationMs(at(0), at(300)), 900)
+})
+
+test('trips are filtered by the day where the viewer is, not by the day in London', () => {
+  process.env.TZ = 'Asia/Kolkata'
+  const trips = [{ status: 'completed', startTime: '2026-03-09T23:30:00Z' }, { status: 'active', startTime: '2026-03-10T19:00:00Z' }]
+  const count = filters => filterTrips(trips, filters).length
+  assert.equal(count({ dateFrom: '2026-03-10', dateTo: '2026-03-10' }), 1) // 5 am on the 10th; the other is 00:30 on the 11th
+  assert.equal(count({ dateFrom: '2026-03-11' }), 1)
+  assert.equal(count({ dateTo: '2026-03-09' }), 0)
+  assert.deepEqual([count({}), count({ status: 'active' }), count({ status: '' })], [2, 1, 2])
 })

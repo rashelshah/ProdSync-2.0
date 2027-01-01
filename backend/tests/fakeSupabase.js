@@ -81,8 +81,9 @@ function createFakeSupabase(db) {
       }
       // Copies, as from a real database: a later update must not reach into what was read before it.
       if (!write) result = result.map(row => ({ ...row }))
+      const count = result.length // of everything that matches, as Postgres counts it, not of this page
       if (page) result = result.slice(...page)
-      if (!one) return { data: result, error: null, count: result.length }
+      if (!one) return { data: result, error: null, count }
       const error = one === 'single' && !result[0] ? { code: 'PGRST116', message: 'No rows' } : null
       return { data: result[0] ?? null, error }
     }

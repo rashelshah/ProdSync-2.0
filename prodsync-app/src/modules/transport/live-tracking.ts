@@ -1,4 +1,4 @@
-import type { LiveVehicleLocation } from './types'
+import type { LiveVehicleLocation, TripFilters } from './types'
 
 type Point = { latitude: number; longitude: number }
 
@@ -104,4 +104,17 @@ export function filterByGps(locations: LiveVehicleLocation[], filter: MapGpsFilt
 export function glideDurationMs(previousCapturedAt: string, capturedAt: string) {
   const gap = Date.parse(capturedAt) - Date.parse(previousCapturedAt)
   return gap > HEARTBEAT_MS + 5_000 ? 900 : Math.min(10_000, Math.max(900, gap || 0))
+}
+
+/** A day as the person filtering sees it. In UTC, a 5 am call time in India belongs to the day before. */
+export function localDate(at: string | number | Date = Date.now()) {
+  const date = new Date(at)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+export function filterTrips<T extends { status: string; startTime: string }>(trips: T[], { status, dateFrom, dateTo }: TripFilters) {
+  return trips.filter((trip) => {
+    const day = localDate(trip.startTime)
+    return (!status || trip.status === status) && (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo)
+  })
 }

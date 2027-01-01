@@ -84,10 +84,35 @@ function toVehicleRecord(row: Record<string, unknown>, activeTripVehicleIds?: Se
   }
 }
 
+/** Ids are checked against the project: a valid id of someone outside it must not get a vehicle or a trip. */
+export async function ensureProjectMember(projectId: string, userId: string) {
+  const { data, error } = await adminClient
+    .from('project_members')
+    .select('user_id')
+    .eq('project_id', projectId)
+    .eq('user_id', userId)
+    .eq('status', 'active')
+    .limit(1)
+
+  if (error) {
+    throw error
+  }
+
+  if (!data?.length) {
+    throw new HttpError(400, 'That driver is not a member of this project.')
+  }
+}
+
+function vehicleSaveError(error: { code?: string }, registrationNumber?: string | null) {
+  return error.code === '23505' && registrationNumber
+    ? new HttpError(409, `Another vehicle in this project already has the registration number ${registrationNumber}.`)
+    : error
+}
+
 async function ensureVehicleExists(id: string, projectId: string) {
   const { data, error } = await adminClient
     .from('vehicles')
-    .select('id')
+    .select('id, assigned_driver_user_id')
     .eq('id', id)
     .eq('project_id', projectId)
     .maybeSingle()
@@ -99,6 +124,8 @@ async function ensureVehicleExists(id: string, projectId: string) {
   if (!data) {
     throw new HttpError(404, 'Vehicle not found for the selected project.')
   }
+
+  return data as Record<string, unknown>
 }
 
 export async function listVehicles(query: VehicleListQuery): Promise<PaginatedResult<VehicleRecord>> {
@@ -140,7 +167,7 @@ export async function listVehiclesForActor(
   }
 
   if (query.search) {
-    const escaped = query.search.replace(/[%_,]/g, '')
+    const escaped = query.search.replace(/[%_,()]/g, '')
     if (escaped) {
       request = request.or(
         `name.ilike.%${escaped}%,registration_number.ilike.%${escaped}%,vehicle_type.ilike.%${escaped}%,base_location.ilike.%${escaped}%`,
@@ -255,11 +282,13 @@ export async function listAssignableDrivers(projectId: string): Promise<Assignab
 }
 
 export async function createVehicle(input: VehicleCreateInput): Promise<VehicleRecord> {
+  if (input.assignedDriverUserId) await ensureProjectMember(input.projectId, input.assignedDriverUserId)
+
   const payload: Record<string, unknown> = {
     project_id: input.projectId,
     name: input.name,
     vehicle_type: input.vehicleType,
-    registration_number: input.registrationNumber ?? null,
+    registration_number: input.registrationNumber || null,
     status: input.status,
     capacity: input.capacity ?? null,
     assigned_driver_user_id: input.assignedDriverUserId ?? null,
@@ -290,14 +319,18 @@ export async function createVehicle(input: VehicleCreateInput): Promise<VehicleR
   }
 
   if (error) {
-    throw error
+    throw vehicleSaveError(error, input.registrationNumber)
   }
 
   return toVehicleRecord(data as Record<string, unknown>)
 }
 
 export async function updateVehicle(vehicleId: string, input: VehicleUpdateInput): Promise<VehicleRecord> {
-  await ensureVehicleExists(vehicleId, input.projectId)
+  const existing = await ensureVehicleExists(vehicleId, input.projectId)
+  // Only a new driver is checked, so a vehicle whose driver has left can still be edited.
+  if (input.assignedDriverUserId && input.assignedDriverUserId !== existing.assigned_driver_user_id) {
+    await ensureProjectMember(input.projectId, input.assignedDriverUserId)
+  }
 
   const updatePayload: Record<string, unknown> = {}
   if (input.name !== undefined) updatePayload.name = input.name
@@ -333,7 +366,7 @@ export async function updateVehicle(vehicleId: string, input: VehicleUpdateInput
   }
 
   if (error) {
-    throw error
+    throw vehicleSaveError(error, input.registrationNumber)
   }
 
   return toVehicleRecord(data as Record<string, unknown>)

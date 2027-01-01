@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   AlertTriangle,
   Check,
@@ -46,6 +46,7 @@ import {
   searchDestinationSuggestions,
   type LocationSuggestion,
 } from '@/modules/transport/location-intelligence'
+import { localDate } from '@/modules/transport/live-tracking'
 import { scanReceiptWithPreprocessing } from '@/modules/transport/utils/receiptOcrClient'
 import { cn, formatCurrency, formatDate } from '@/utils'
 
@@ -128,7 +129,17 @@ function VehicleModalInner({
     }
 
     if (vehicle) {
-      onSubmit({ id: vehicle.id, input: payload })
+      // Left out, a field keeps its value. Sent empty, it is cleared.
+      onSubmit({
+        id: vehicle.id,
+        input: {
+          ...payload,
+          registrationNumber: registrationNumber.trim(),
+          capacity: payload.capacity ?? null,
+          baseLocation: baseLocation.trim(),
+          notes: notes.trim(),
+        },
+      })
     } else {
       onSubmit(payload)
     }
@@ -210,6 +221,10 @@ function VehicleModalInner({
             options={[
               { value: '', label: 'Unassigned' },
               ...drivers.map((d) => ({ value: d.userId, label: d.fullName })),
+              // Someone who left the project, or whose role changed, is still the one assigned.
+              ...(vehicle?.assignedDriverUserId && !drivers.some((d) => d.userId === vehicle.assignedDriverUserId)
+                ? [{ value: vehicle.assignedDriverUserId, label: vehicle.assignedDriverName ?? 'Current driver' }]
+                : []),
             ]}
           />
         </AppFormField>
@@ -455,9 +470,10 @@ function StartTripModalInner({
             onChange={(id) => {
               setVehicleId(id)
               const matched = vehicles.find((v) => v.id === id)
-              if (matched) {
-                if (!isDriver && matched.assignedDriverUserId) setDriverId(matched.assignedDriverUserId)
-                if (matched.lastOdometer) setOdometerKm(String(matched.lastOdometer))
+              if (!isDriver) setDriverId(matched?.assignedDriverUserId ?? '')
+              setOdometerKm(matched?.lastOdometer ? String(matched.lastOdometer) : '')
+              if (coords.latitude == null && origin === (vehicles.find((v) => v.id === vehicleId)?.baseLocation ?? '')) {
+                setOrigin(matched?.baseLocation ?? '')
               }
             }}
             ariaLabel="Vehicle"
@@ -485,6 +501,7 @@ function StartTripModalInner({
             <input
               type="number"
               min={0}
+              step="any"
               value={odometerKm}
               onChange={(e) => setOdometerKm(e.target.value)}
               placeholder="e.g., 42510"
@@ -577,6 +594,7 @@ function StartTripModalInner({
             <input
               type="number"
               min={0}
+              step="any"
               value={odometerKm}
               onChange={(e) => setOdometerKm(e.target.value)}
               placeholder="e.g., 42510"
@@ -679,9 +697,8 @@ function EndTripModalInner({
   onSubmit: (input: EndTripInput) => void
 }) {
   const [destination, setDestination] = useState(trip?.destination ?? '')
-  const [odometerKm, setOdometerKm] = useState(
-    trip?.startOdometerKm != null ? String(trip.startOdometerKm + Math.round(trip.distanceKm || 5)) : '',
-  )
+  // Left for the driver to read off the dashboard. A filled-in guess would be submitted as if it were a reading.
+  const [odometerKm, setOdometerKm] = useState('')
   const [remarks, setRemarks] = useState('')
   const [coords, setCoords] = useState<{ latitude?: number; longitude?: number }>({})
   const [detectingGps, setDetectingGps] = useState(false)
@@ -702,8 +719,9 @@ function EndTripModalInner({
       setCoords({ latitude: point.latitude, longitude: point.longitude })
       const resolved = await reverseGeocode(projectId, point)
       setDestination(resolved)
-    } catch {
-      // Allow manual entry fallback
+      setValidationError(null)
+    } catch (err) {
+      setValidationError(`${err instanceof Error ? err.message : 'GPS is unavailable.'} You can type the address instead.`)
     } finally {
       setDetectingGps(false)
     }
@@ -778,9 +796,10 @@ function EndTripModalInner({
         <input
           type="number"
           min={trip.startOdometerKm ?? 0}
+          step="any"
           value={odometerKm}
           onChange={(e) => setOdometerKm(e.target.value)}
-          placeholder="e.g., 42548"
+          placeholder={trip.startOdometerKm != null ? `Started at ${trip.startOdometerKm}` : 'e.g., 42548'}
           className={cn(FORM_INPUT, 'tabular-nums')}
           autoFocus
         />
@@ -860,6 +879,7 @@ function LogFuelModalInner({
   projectId,
   vehicles,
   trips,
+  fuelLogs,
   initialVehicle,
   initialTrip,
   isSubmitting,
@@ -870,6 +890,7 @@ function LogFuelModalInner({
   projectId: string
   vehicles: Vehicle[]
   trips: TripUI[]
+  fuelLogs: FuelLogUI[]
   initialVehicle: Vehicle | null
   initialTrip: TripUI | null
   isSubmitting: boolean
@@ -881,7 +902,8 @@ function LogFuelModalInner({
   const [vehicleId, setVehicleId] = useState(defaultVehicle?.id ?? '')
   const [tripId, setTripId] = useState(initialTrip?.id ?? '')
   const [fuelType, setFuelType] = useState('diesel')
-  const [logDate, setLogDate] = useState(new Date().toISOString().slice(0, 10))
+  const [logDate, setLogDate] = useState(localDate())
+  const latestFile = useRef<File | null>(null)
   const [liters, setLiters] = useState('')
   const [cost, setCost] = useState('')
   const [odometerReading, setOdometerReading] = useState('')
@@ -905,19 +927,25 @@ function LogFuelModalInner({
   const odometerRollback =
     numOdo != null && Number.isFinite(numOdo) && lastOdometer > 0 && numOdo < lastOdometer
 
+  // From fill to fill, as the server works it out. The last reading may come from a trip, not from a fill.
+  const previousFillKm = Math.max(
+    0,
+    ...fuelLogs
+      .filter((log) => log.vehicleId === vehicleId)
+      .map((log) => log.odometerKm ?? 0)
+      .filter((km) => numOdo != null && km <= numOdo),
+  )
   const previewMileage =
-    numOdo != null &&
-    numLiters != null &&
-    lastOdometer > 0 &&
-    numOdo > lastOdometer &&
-    numLiters > 0
-      ? Number(((numOdo - lastOdometer) / numLiters).toFixed(2))
+    numOdo != null && numLiters != null && numLiters > 0 && previousFillKm > 0 && numOdo > previousFillKm
+      ? Number(((numOdo - previousFillKm) / numLiters).toFixed(2))
       : null
 
   const abnormalMileage = previewMileage != null && (previewMileage < 3 || previewMileage > 35)
 
   const handleReceiptChange = async (file: File | null) => {
+    latestFile.current = file
     setReceiptImage(file)
+    setValidationError(null)
     setOcrResult(null)
     if (!file) {
       setOcrStage('idle')
@@ -929,14 +957,17 @@ function LogFuelModalInner({
       file,
       manualCost: numCost ?? undefined,
       manualLiters: numLiters ?? undefined,
-      onProgress: (stage) => setOcrStage(stage),
+      onProgress: (stage) => latestFile.current === file && setOcrStage(stage),
     })
+    // The photo was changed while this one was being read.
+    if (latestFile.current !== file) return
 
     setOcrResult(res)
     // Auto-populate blank numeric/date inputs cleanly without wiping manual entries
-    if (res.amount != null && !cost.trim()) setCost(String(res.amount))
-    if (res.liters != null && !liters.trim()) setLiters(String(res.liters))
-    if (res.date) setLogDate(res.date)
+    const { amount, liters: litres, date } = res
+    if (amount != null) setCost((typed) => typed.trim() || String(amount))
+    if (litres != null) setLiters((typed) => typed.trim() || String(litres))
+    if (date && date <= localDate()) setLogDate(date)
   }
 
   const handleSubmit = (event: FormEvent) => {
@@ -1007,7 +1038,10 @@ function LogFuelModalInner({
         <AppFormField label="Vehicle" required hint={lastOdometer > 0 ? `Last: ${lastOdometer.toLocaleString()} km` : undefined}>
           <AppSelect
             value={vehicleId}
-            onChange={setVehicleId}
+            onChange={(id) => {
+              setVehicleId(id)
+              setTripId('')
+            }}
             ariaLabel="Vehicle"
             options={vehicles.map((v) => ({
               value: v.id,
@@ -1039,7 +1073,8 @@ function LogFuelModalInner({
           onChange={(file) => {
             void handleReceiptChange(file)
           }}
-          helperText="Receipt photo (PNG, JPG, WEBP) · enhanced automatically for blurry prints"
+          maxSizeMb={8}
+          helperText="Receipt photo up to 8 MB (PNG, JPG, WEBP) · enhanced automatically for blurry prints"
         />
 
         {ocrStage === 'preprocessing' || ocrStage === 'scanning' ? (
@@ -1098,10 +1133,11 @@ function LogFuelModalInner({
           />
         </AppFormField>
 
-        <AppFormField label="Odometer (km)" error={odometerRollback ? `Must be >= ${lastOdometer}` : null}>
+        <AppFormField label="Odometer (km)" hint="For mileage" error={odometerRollback ? `Must be >= ${lastOdometer}` : null}>
           <input
             type="number"
             min={0}
+            step="any"
             value={odometerReading}
             onChange={(e) => setOdometerReading(e.target.value)}
             placeholder={lastOdometer > 0 ? String(lastOdometer + 150) : 'e.g., 42680'}
@@ -1147,6 +1183,7 @@ function LogFuelModalInner({
           <input
             type="date"
             value={logDate}
+            max={localDate()}
             onChange={(e) => setLogDate(e.target.value)}
             className={FORM_INPUT}
           />
@@ -1157,6 +1194,7 @@ function LogFuelModalInner({
         <FileUploadDropzone
           file={odometerImage}
           onChange={setOdometerImage}
+          maxSizeMb={8}
           helperText="Optional meter photo for cross-checking mileage"
         />
       </AppFormField>
@@ -1195,6 +1233,7 @@ export function LogFuelModal(props: {
   projectId: string
   vehicles: Vehicle[]
   trips: TripUI[]
+  fuelLogs: FuelLogUI[]
   initialVehicle: Vehicle | null
   initialTrip: TripUI | null
   isSubmitting: boolean
@@ -1217,6 +1256,7 @@ export function LogFuelModal(props: {
         projectId={props.projectId}
         vehicles={props.vehicles}
         trips={props.trips}
+        fuelLogs={props.fuelLogs}
         initialVehicle={props.initialVehicle}
         initialTrip={props.initialTrip}
         isSubmitting={props.isSubmitting}
@@ -1235,12 +1275,14 @@ export function LogFuelModal(props: {
 function OcrDiffInspectorInner({
   projectId,
   log,
+  canReview,
   isSubmitting,
   serverError,
   onReview,
 }: {
   projectId: string
   log: FuelLogUI
+  canReview: boolean
   isSubmitting: boolean
   serverError: string | null
   onReview: (id: string, input: ReviewFuelInput) => void
@@ -1458,6 +1500,7 @@ function OcrDiffInspectorInner({
               <input
                 type="text"
                 value={approvalNote}
+                readOnly={!canReview}
                 onChange={(e) => setApprovalNote(e.target.value)}
                 placeholder="Verified paper slip in hand / Flagged duplicate receipt..."
                 className={FORM_INPUT}
@@ -1471,7 +1514,7 @@ function OcrDiffInspectorInner({
             ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[color:var(--app-hairline)] pt-3">
+          {canReview ? <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[color:var(--app-hairline)] pt-3">
             <button
               type="button"
               disabled={isSubmitting}
@@ -1523,7 +1566,7 @@ function OcrDiffInspectorInner({
               {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
               <span>Approve Verified</span>
             </button>
-          </div>
+          </div> : null}
         </div>
       </div>
     </div>
@@ -1533,6 +1576,7 @@ function OcrDiffInspectorInner({
 export function OcrReceiptAuditModal({
   projectId,
   log,
+  canReview,
   isSubmitting,
   serverError,
   onClose,
@@ -1540,6 +1584,7 @@ export function OcrReceiptAuditModal({
 }: {
   projectId: string
   log: FuelLogUI | null
+  canReview: boolean
   isSubmitting: boolean
   serverError: string | null
   onClose: () => void
@@ -1560,6 +1605,7 @@ export function OcrReceiptAuditModal({
           key={log.id}
           projectId={projectId}
           log={log}
+          canReview={canReview}
           isSubmitting={isSubmitting}
           serverError={serverError}
           onReview={onReview}

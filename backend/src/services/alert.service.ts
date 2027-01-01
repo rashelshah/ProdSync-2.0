@@ -2,6 +2,7 @@ import { adminClient } from '../config/supabaseClient'
 import type { AlertsListQuery } from '../models/transport.schemas'
 import type { PaginatedResult, TransportAlertRecord } from '../models/transport.types'
 import { emitTransportEvent } from '../realtime/socket'
+import { HttpError } from '../utils/httpError'
 import { rangeFromPagination, toPaginatedResult } from '../utils/pagination'
 import { createTransportApproval } from './transportApproval.service'
 
@@ -43,6 +44,26 @@ export async function listTransportAlerts(query: AlertsListQuery): Promise<Pagin
   return toPaginatedResult((data ?? []).map(item => toAlertRecord(item as Record<string, unknown>)), count ?? 0, query)
 }
 
+export async function resolveTransportAlert(id: string, projectId: string, actorUserId: string): Promise<TransportAlertRecord> {
+  const { data, error } = await adminClient
+    .from('transport_alerts')
+    .update({ status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: actorUserId })
+    .eq('project_id', projectId)
+    .eq('id', id)
+    .select('*')
+    .maybeSingle()
+
+  if (error) {
+    throw error
+  }
+
+  if (!data) {
+    throw new HttpError(404, 'Alert not found.')
+  }
+
+  return toAlertRecord(data as Record<string, unknown>)
+}
+
 export interface CreateAlertInput {
   projectId: string
   vehicleId?: string | null
@@ -80,7 +101,7 @@ export async function createTransportAlert(input: CreateAlertInput): Promise<Tra
   const record = toAlertRecord(data as Record<string, unknown>)
 
   if (input.alertType === 'abnormal_trip' && input.tripId) {
-    void createTransportApproval({
+    await createTransportApproval({
       projectId: input.projectId,
       requestedBy: input.requestedBy ?? null,
       referenceId: input.tripId,
@@ -105,9 +126,10 @@ export async function createTransportAlert(input: CreateAlertInput): Promise<Tra
 
   if (
     input.fuelLogId &&
-    ['fuel_mismatch', 'high_fuel_usage', 'odometer_mismatch'].includes(input.alertType)
+    ['fuel_mismatch', 'high_fuel_usage', 'odometer_mismatch', 'DUPLICATE_RECEIPT', 'IMPOSSIBLE_MILEAGE'].includes(input.alertType)
   ) {
-    void createTransportApproval({
+    // Awaited, so a second alert about the same log finds this request instead of adding another.
+    await createTransportApproval({
       projectId: input.projectId,
       requestedBy: input.requestedBy ?? null,
       referenceId: input.fuelLogId,

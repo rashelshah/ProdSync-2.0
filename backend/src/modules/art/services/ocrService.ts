@@ -119,7 +119,7 @@ function chooseBestCandidate(candidates: AmountCandidate[]) {
       return left.distance - right.distance
     }
 
-    return left.value - right.value
+    return right.value - left.value
   })[0]
 }
 
@@ -130,7 +130,9 @@ export function extractAmount(text: string, manualAmount?: number) {
   for (const line of lines) {
     const matches = line.match(/[\d][\d,.\s]{0,18}\d|\d/g) ?? []
     for (const token of matches) {
-      for (const value of parseNormalizedToken(token)) {
+      const readings = parseNormalizedToken(token)
+      // The other readings guess at a lost decimal point. Without a typed amount to match, only what is printed counts.
+      for (const value of manualAmount == null ? readings.slice(0, 1) : readings) {
         candidates.push({
           value,
           linePriority: linePriority(line),
@@ -157,7 +159,8 @@ export function extractAmount(text: string, manualAmount?: number) {
     return chooseBestCandidate(preferred).value
   }
 
-  return chooseBestCandidate(filtered).value
+  // No total on the receipt: any number left could be a phone or a bill number.
+  return manualAmount == null ? 0 : chooseBestCandidate(filtered).value
 }
 
 export function extractQuantity(text: string, manualQuantity?: number) {
@@ -187,14 +190,20 @@ export function extractQuantity(text: string, manualQuantity?: number) {
   return values[0]
 }
 
+/** The text on a photo. Rejects when the file is not a readable image. */
+export async function readImageText(file: Express.Multer.File) {
+  const buffer = file.buffer ?? await fs.readFile(file.path)
+  // Without a handler, tesseract also throws the failure where nothing can catch it, and one bad upload stops the server.
+  const result = await recognize(buffer, 'eng', { errorHandler: () => undefined })
+  return result.data.text?.trim() ?? ''
+}
+
 export async function runReceiptOcr(
   file: Express.Multer.File,
   options?: { manualAmount?: number; manualQuantity?: number },
 ): Promise<ReceiptOcrResult> {
   try {
-    const buffer = file.buffer ?? await fs.readFile(file.path)
-    const result = await recognize(buffer, 'eng')
-    const text = result.data.text?.trim() ?? ''
+    const text = await readImageText(file)
 
     return {
       success: true,
